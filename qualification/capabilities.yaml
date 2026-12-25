@@ -253,9 +253,11 @@ capabilities:
       - test: internal/cli.TestReplacingTheRootKeyCanBeCutOffAnywhere
         asserts: "from every state that a crash can leave, the command goes on and no key is lost"
         kind: real
+        run: ci-51839820196
       - test: internal/server.TestAServerTakesOverANewRootKey
         asserts: "a server that starts with both keys wraps everything with the new one, then the new one alone is enough; a server that knew the next key goes on; a strange key stops the start"
         kind: real
+        run: ci-51839820196
     unproven: "No external key management. Not rehearsed on several hosts or in a cluster."
   - id: admin.signing_keys
     title: "Replace a signing key on a schedule, and revoke one that was stolen"
@@ -272,9 +274,11 @@ capabilities:
       - test: internal/gateway.TestSigningKeysAreReplacedWhileAgentsWork
         asserts: "agents go on through a planned replacement; a revoked key for tasks ends the tasks that it signed, and a revoked key for policy is left by the gateway"
         kind: real
+        run: ci-51839820196
       - test: internal/keys.TestANewKeyIsKnownBeforeItSigns
         asserts: "a new key is published before it signs, and a stolen one is followed by the next or by a new one"
         kind: real
+        run: ci-51839820196
       - test: internal/evidence.TestKeysRotateAndOldBundlesStayValid
         asserts: "evidence from before and after a replacement verifies with the list of keys"
         kind: real
@@ -456,6 +460,7 @@ capabilities:
         title: "a provider is tested with a real sign-in, shown once, then turned on and off"
         asserts: "an administrator adds, tests and activates a provider in the console and a person signs in through it"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Never used with Entra ID, Okta, Google or another commercial provider. Two providers for one mail domain are not possible."
   - id: admin.sso.saml
     title: "Sign in with a SAML 2.0 identity provider"
@@ -1107,7 +1112,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Google Workspace tenant"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1116,18 +1121,23 @@ capabilities:
       - test: internal/connector/googleworkspace.TestNobodyOutsideTheScopeIsActedFor
         asserts: "with domain-wide delegation, no token is requested for a person outside the configured scope"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/googleworkspace.TestDiscoverListsEachItemOnceWithStableIDs
         asserts: "files, shortcuts and messages are listed once with stable identifiers; subjects and label names are not stored by default"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/googleworkspace.TestAccessAgreesWithAnIndependentEvaluator
         asserts: "the product evaluator agrees with a second one on who can read each file"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/googleworkspace.TestAScanOfChangesEndsTheReaderThatAFileLost
         asserts: "in the product, a scan of changes ends a removed public link and keeps inherited readers"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/googleworkspace.TestCheckNamesTheMissingScopeAndExcess
         asserts: "the missing OAuth scope is named per operation and a delegated write scope is reported as excess"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Never run against a Google Workspace tenant: the stand-in was written from the reference pages, and there is no emulator. Gmail delegation, target audience members and trust rules are not read."
     support:
       group: "source"
@@ -1142,7 +1152,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Google Workspace tenant"
     surfaces:
       docs: [docs/operators/sources/googleworkspace.md]
@@ -1150,9 +1160,11 @@ capabilities:
       - test: internal/connector/googleworkspace.TestRemovingAPermissionAndStoppingLinkSharingAndPuttingThemBack
         asserts: "one permission or link is removed with a second service account, observed and restored"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/googleworkspace.TestChangesRefuseWhatTheyShould
         asserts: "a changed state, a lost answer, a person out of scope and the scanning account are refused"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Never run against a Google Workspace tenant. The change contract has no item that sets an expiry, although the changer can."
   - id: sources.directory.openldap
     title: "Read identities and groups from OpenLDAP"
@@ -1277,7 +1289,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a Microsoft 365 tenant"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1286,21 +1298,27 @@ capabilities:
       - test: internal/connector/microsoft365.TestDiscoverListsEverySortOfObject
         asserts: "sites, libraries, files, lists, channels and mailboxes are listed with stable identifiers"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestMovesRenamesDeletionsAndAnExpiredToken
         asserts: "the feed of changes reports moves, renames and deletions, and an expired token leads to a complete listing"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestEffectiveReadersMatchTheDocumentation
         asserts: "in 60 made-up tenants the readers equal those of an evaluator written separately from the documentation, before and after a removal"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestWhatCannotBeReadIsUnknownNotNobody
         asserts: "groups and site groups that cannot be read are shown with unknown members"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestCheckNamesTheMissingPermissionForEachOperation
         asserts: "the check names the missing application permission for each operation and those that are more than needed"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestReadingSendsOnlyDocumentedReadsAndLeaksNothing
         asserts: "scanning sends only documented read requests, and neither content nor secrets appear in errors"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Never run against a Microsoft 365 tenant: the stand-in was written from the reference pages. The operator page lists what a pilot has to check first."
     support:
       group: "source"
@@ -1315,7 +1333,7 @@ capabilities:
     stage: D2
     roles: [data_engineer, approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a Microsoft 365 tenant"
     surfaces:
       docs: [docs/operators/sources/microsoft365.md]
@@ -1323,12 +1341,15 @@ capabilities:
       - test: internal/connector/microsoft365.TestFromScanToVerifiedChange
         asserts: "through the product: scan, classify, propose, approve, remove, observe, and give a direct grant back"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestADirectGrantComesBackAndALinkDoesNot
         asserts: "the plan says that a removed link cannot return, and a reversal of it is refused"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/connector/microsoft365.TestInheritedSiteAndOwnerPermissionsAreRefused
         asserts: "inherited, site group and owner permissions are refused with the place where they come from"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Never run against a Microsoft 365 tenant. An expiry of a link cannot be set."
   - id: sources.catalog.collaboration
     title: "Discover Slack, Box and Dropbox content and sharing"
@@ -1722,7 +1743,7 @@ capabilities:
     stage: D2
     roles: [security_analyst]
     status: implemented
-    evidence: none
+    evidence: stand_in
     surfaces:
       api: [list-activity]
       docs: [docs/operators/activity.md]
@@ -1730,6 +1751,7 @@ capabilities:
       - test: internal/activity.TestPostgresLogIsStoredExactlyOnceWithoutAnyValue
         asserts: "who read one table and what one account did, with exact counts against the list of what the generator did, on a real PostgreSQL store"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Who could read at a past moment and who did are two questions in two places. No console screen. No record of a recorded run yet. Logs were generated by the test, not written by a live server with pgaudit."
   - id: activity.feeds
     title: "Collect who read, changed and shared data from database, store and imported logs, and say what cannot be seen"
@@ -1737,7 +1759,7 @@ capabilities:
     stage: D2
     roles: [tenant_admin, data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     surfaces:
       api: [list-activity-feeds, create-activity-feed, update-activity-feed, delete-activity-feed, collect-activity, list-activity-gaps, push-activity]
       docs: [docs/operators/activity.md, docs/operators/sources/postgresql.md, docs/operators/sources/mysql.md, docs/operators/sources/s3.md]
@@ -1745,21 +1767,27 @@ capabilities:
       - test: internal/activity.TestLostRecordsAreNamedAsGaps
         asserts: "truncated, vanished and unreadable logs are named gaps"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/activity.TestSilenceAndLostAccessAreNotHealthy
         asserts: "a silent, unreadable or unread feed raises a case that closes only when records arrive"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/activity.TestAReaderStoppedInTheMiddleLosesAndRepeatsNothing
         asserts: "a stopped reader continues without loss or repeat"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/activity.TestS3AccessLogsAndCloudTrail
         asserts: "access logs and CloudTrail files of a bucket, late and broken ones too"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/activity.TestMySQLAndMariaDBAuditLogs
         asserts: "audit logs of both families are attributed to accounts by host pattern"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/activity.TestSignedPushesImportsAndTheGatewayOverTheAPI
         asserts: "signed pushes are stored once and wrong senders and signatures are refused"
         kind: stand_in
+        run: ci-51839820196
     unproven: "No record of a recorded run yet. Never run against a live pgaudit, MySQL or MariaDB audit plugin, S3 logging or CloudTrail, or a vendor's OCSF export: the layouts follow their documentation. No console screen. Coverage assumes that a log is continuous between its oldest and newest record."
     limits: "Only what the source logs is seen. Statement counters are no evidence about an object or a window."
   - id: activity.detection
@@ -1768,7 +1796,7 @@ capabilities:
     stage: D3
     roles: [security_analyst, responder]
     status: implemented
-    evidence: none
+    evidence: stand_in
     surfaces:
       api: [list-activity-alerts, get-activity-baseline, get-activity-settings, set-activity-settings, list-activity-windows, create-activity-window, delete-activity-window]
       docs: [docs/operators/activity.md, docs/operators/cases.md]
@@ -1776,9 +1804,11 @@ capabilities:
       - test: internal/activity.TestUnusualUseIsNoticedAndOrdinaryUseIsNot
         asserts: "exactly the expected alerts from generated days, none from ordinary ones, and none again"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/activity.TestTuningIsCheckedAndRecorded
         asserts: "thresholds have floors and changes are recorded"
         kind: stand_in
+        run: ci-51839820196
     unproven: "No record of a recorded run yet. Thresholds were not tried on real traffic, so the rate of false alarms is unknown. Sharing and deletion rules were tried on database logs only. No console screen."
   - id: activity.gateway_transfers
     title: "Show what left through the gateways"
@@ -1786,7 +1816,7 @@ capabilities:
     stage: D2
     roles: [security_analyst, auditor]
     status: implemented
-    evidence: none
+    evidence: stand_in
     surfaces:
       api: [list-gateway-transfers]
       docs: [docs/operators/activity.md]
@@ -1794,6 +1824,7 @@ capabilities:
       - test: internal/activity.TestSignedPushesImportsAndTheGatewayOverTheAPI
         asserts: "a released request shows with its size and destination"
         kind: stand_in
+        run: ci-51839820196
     unproven: "The decision record in the test was written by the test, not by a gateway. No record of a recorded run yet."
   - id: access.review
     title: "Run access review campaigns with evidence and deadlines"
@@ -1986,7 +2017,7 @@ capabilities:
     stage: D3
     roles: [ai_developer, security_analyst, tenant_admin]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "MCP servers, vLLM, LiteLLM and Ollama"
     surfaces:
       api: [list-ai-assets, get-ai-asset, register-ai-asset, update-ai-asset, get-ai-asset-reach, import-ai-assets, list-ai-discovery-sources, create-ai-discovery-source, update-ai-discovery-source, delete-ai-discovery-source, run-ai-discovery-source]
@@ -1995,18 +2026,23 @@ capabilities:
       - test: internal/ai.TestDiscoveryListsAndNeverCalls
         asserts: "an MCP server built with the official library sees list requests only, and its tools appear with their definitions"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/ai.TestWhatTheGatewaySeesAndWhatWasApproved
         asserts: "agents, models and tools that pass a gateway appear, and those that nobody approved are listed"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/ai.TestAFailedLookIsNeverNoAIHere
         asserts: "a refused, failed, endless or garbled answer is reported as such and removes nothing"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/ai.TestReachJoinsAccountsWithTheAccessGraph
         asserts: "what an agent can reach is listed by class and tier with the path to it, and what is not known is named"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/ai.TestFilesThatShowAI
         asserts: "client configurations, manifests, model files and dependency files show AI in use"
         kind: stand_in
+        run: ci-51839820196
     unproven: "Nothing was tried against vLLM, LiteLLM, Ollama or MCP servers of others. No cloud AI services, no MCP over standard input and output. The console has no page for it. Not measured with many decisions."
   - id: ai.governance
     title: "Approve AI systems, notice what changed about them, and hold tools whose definition nobody approved"
@@ -2014,7 +2050,7 @@ capabilities:
     stage: D3
     roles: [tenant_admin, approver, security_analyst]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a gateway with an MCP server"
     surfaces:
       api: [set-ai-asset-status, approve-ai-asset, get-ai-reconciliation, merge-ai-assets, keep-ai-assets-apart, list-ai-reviews, decide-ai-review]
@@ -2023,12 +2059,15 @@ capabilities:
       - test: internal/ai.TestAChangedOrNewToolIsReviewedOnce
         asserts: "a changed definition and a new tool each open one review, however often and by how many runs they are seen"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/gateway.TestAChangedToolIsHeldByPolicy
         asserts: "through a real gateway, a call of a tool whose definition changed after its approval does not reach the server"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/ai.TestWhoMayReadFilesAndMergeAwayAProhibition
         asserts: "a prohibition cannot be merged away, and reading files needs the right to the source"
         kind: stand_in
+        run: ci-51839820196
     unproven: "The console has no page for it. After a restart a gateway does not know the definitions until a client listed the tools; a rule about them then holds calls."
   - id: ai.gateway.model
     title: "Enforce policy on model requests, responses, streams and attachments"
@@ -2274,7 +2313,7 @@ capabilities:
     stage: D4
     roles: [platform_admin, security_analyst]
     status: implemented
-    evidence: stand_in
+    evidence: real
     counterpart: "Squid"
     surfaces:
       cli: ["datactl gateway"]
@@ -2295,6 +2334,7 @@ capabilities:
       - test: lab/channels.TestSquidSendsUploadsThroughTheGateway
         asserts: "a real Squid sends uploads, addresses and downloads to the gateway and blocks what it refuses; the receiver gets nothing"
         kind: real
+        run: ci-51839820196
     unproven: "Not tried with a commercial secure web gateway. ICAP over TLS was not tried with Squid, whose Debian build crashes on it. HTTPS is visible only where the proxy decrypts it. The Squid test ran on Docker Desktop; its run on a Linux host is new in CI and was not yet seen to pass."
     support:
       group: "channel"
@@ -2337,7 +2377,7 @@ capabilities:
     stage: D4
     roles: [security_analyst, platform_admin]
     status: implemented
-    evidence: stand_in
+    evidence: real
     counterpart: "Postfix"
     surfaces:
       api: [list-mail-holds, get-mail-hold, release-mail-hold, refuse-mail-hold, gateway-mail-sync]
@@ -2363,15 +2403,19 @@ capabilities:
       - test: internal/gateway.TestReviewersAreAskedAboutHeldMailOnce
         asserts: "the people who may release held mail are told once for each hold and round, and the sender is not when the rule wants somebody else"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/gateway.TestAMovedQueueIsTakenOver
         asserts: "a queue moved with its state directory is carried on by the same copy"
         kind: stand_in
+        run: ci-51839820196
       - test: internal/gateway.TestAQueueOfAnotherGatewayIsRefusedWithAReason
         asserts: "a queue that a gateway cannot open stops the relay with the reason and is left as it was"
         kind: stand_in
+        run: ci-51839820196
       - test: lab/channels.TestPostfixHandsMailToTheGateway
         asserts: "a real Postfix hands mail over and gets it back; a held message is delivered once after its release"
         kind: real
+        run: ci-51839820196
     unproven: "Microsoft 365 and Google Workspace were not tried, and their sending addresses are shared by all their customers, which the relay cannot tell apart. The console has no page for held mail. TLS was tested against peers written here. The Postfix test ran on Docker Desktop; its run on a Linux host is new in CI and was not yet seen to pass."
     support:
       group: "channel"

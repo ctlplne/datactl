@@ -39,16 +39,16 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 
 | Area | real counterpart | emulator | stand-in | none | rows |
 |---|---:|---:|---:|---:|---:|
-| access | 2 | 0 | 0 | 2 | 4 |
-| activity | 0 | 0 | 0 | 3 | 3 |
+| access | 2 | 0 | 1 | 1 | 4 |
+| activity | 0 | 0 | 3 | 0 | 3 |
 | admin | 12 | 0 | 1 | 0 | 13 |
-| ai | 2 | 0 | 2 | 2 | 6 |
+| ai | 2 | 0 | 4 | 0 | 6 |
 | assistant | 0 | 0 | 0 | 1 | 1 |
 | audit | 1 | 0 | 0 | 0 | 1 |
 | cases | 1 | 0 | 1 | 0 | 2 |
 | change | 2 | 0 | 0 | 0 | 2 |
 | classify | 5 | 0 | 1 | 1 | 7 |
-| dlp | 0 | 0 | 3 | 3 | 6 |
+| dlp | 2 | 0 | 1 | 3 | 6 |
 | evidence | 1 | 0 | 0 | 0 | 1 |
 | identity | 1 | 0 | 0 | 1 | 2 |
 | install | 2 | 0 | 4 | 0 | 6 |
@@ -62,9 +62,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | privacy | 0 | 0 | 0 | 5 | 5 |
 | risk | 0 | 0 | 0 | 1 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 12 | 2 | 4 | 18 | 36 |
+| sources | 12 | 2 | 8 | 14 | 36 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 52 | 2 | 22 | 46 | 122 |
+| **all** | 54 | 2 | 30 | 36 | 122 |
 
 Rows in total: 122.
 
@@ -73,9 +73,9 @@ Rows in total: 122.
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
-| high | 7 | 0 | 12 | 0 |
+| high | 8 | 0 | 13 | 0 |
 | medium | 1 | 0 | 15 | 0 |
-| low | 2 | 5 | 3 | 0 |
+| low | 2 | 6 | 4 | 0 |
 
 ## Open findings
 
@@ -88,6 +88,7 @@ Rows in total: 122.
 | F-0042 | high | No multi-host failover or disaster recovery has been run |
 | F-0043 | high | No human trial |
 | F-0044 | high | No independent security review |
+| F-0046 | high | A source that belongs to a site is never read |
 | F-0025 | medium | Operator pages describe console functions that do not exist |
 | F-0033 | low | Several roles that the documents name are one process |
 | F-0039 | low | The file format page speaks of text recognition that cannot be set up |
@@ -99,4 +100,5 @@ Rows in total: 122.
 | ci-51813436319 | ac65bd3 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success |
 | ci-51828660235 | b466d52 | go success, packaging success, connectors success, directories success, console failure, lint success, supply_chain success, walkthrough success |
 | ci-51828660193 | b466d52 | chart success |
+| ci-51839820196 | 766f660 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough failure, channels success |
 | trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

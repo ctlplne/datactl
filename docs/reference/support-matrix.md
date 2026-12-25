@@ -26,14 +26,14 @@ What datactl does with each data source and channel, and what that has been trie
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
 | Google BigQuery | implemented | none | A stand-in written here. Never a project. |
 | Snowflake | implemented | none | A stand-in written here. Never an account. |
-| Google Workspace | implemented | none | A stand-in written here. Never a tenant. |
+| Google Workspace | implemented | stand-in | A stand-in written here. Never a tenant. |
 | OpenLDAP | verified | real counterpart | OpenLDAP 2.4.57 |
 | Samba AD | verified | real counterpart | Samba domain controller (amd64, CI) |
 | Microsoft Active Directory | implemented | stand-in | A responder in the tests; Samba AD for the protocol |
 | SQL Server and Oracle | planned | none | Nothing |
 | Elasticsearch and DynamoDB | planned | none | Nothing |
 | Snowflake, BigQuery, Redshift, Databricks | planned | none | Nothing |
-| Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | none | A stand-in written here. Never a tenant. |
+| Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | stand-in | A stand-in written here. Never a tenant. |
 | Slack, Box, Dropbox | planned | none | Nothing |
 | Salesforce, ServiceNow, Jira, Confluence | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |
@@ -238,10 +238,10 @@ What datactl does with each data source and channel, and what that has been trie
 | MCP tools through the gateway | implemented | real counterpart | Official MCP Go SDK; test tool servers |
 | File upload through the gateway | implemented | stand-in | Test receivers |
 | Applications (decision API, Go and TypeScript clients) | implemented | stand-in | Partner exports written for the test |
-| Web proxies (ICAP) | implemented | stand-in | Squid 5.7 |
+| Web proxies (ICAP) | implemented | real counterpart | Squid 5.7 |
 | Managed browsers | planned | none | Nothing |
 | Endpoints | planned | none | Nothing |
-| Outgoing mail (SMTP relay) | implemented | stand-in | Postfix 3.7 |
+| Outgoing mail (SMTP relay) | implemented | real counterpart | Postfix 3.7 |
 | Existing security controls | planned | none | Nothing |
 | Inbox | implemented | real counterpart | datactl with PostgreSQL 16 |
 | Email (SMTP) | implemented | stand-in | Stand-in receivers on the same machine |

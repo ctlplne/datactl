@@ -609,6 +609,59 @@ findings:
     expected: "Every command has a test"
     observed: "datactl scan has none"
     impact: "It can break without notice"
-    fix: "e180e42"
+    fix: "9943e02"
     remaining: "The test runs the command on a folder of invented files; no operator has replayed it. It found that a path that could not be opened ended with exit code 0, that a file that could not be listed was left out, and that --fail-on passed a file that had not been read."
     capabilities: [scan.cli.ondemand]
+  - id: F-0046
+    title: "A source that belongs to a site is never read"
+    severity: high
+    status: open
+    owner: engineering
+    found: "2026-12-26, commit d306ecd"
+    reproduction: "Add a site, choose it for a source, start a scan."
+    expected: "The scan runs, or the console says what is missing"
+    observed: "The job waits in the queue for ever. Jobs of a site are only claimed by a runner of that site, and nothing runs one. No test used a site."
+    impact: "Whoever groups sources by site gets no findings for them, and nothing says why"
+    remaining: "Let the server run the jobs of all sites, and add workers that read the sources of a site from there."
+    capabilities: [sources.manage]
+  - id: F-0047
+    title: "Agents and messages went on for people who were suspended or had left"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, commit b466d52"
+    reproduction: "Suspend a person while an agent works on a task for them, or while a message to them waits."
+    expected: "What acts or speaks for a person ends with the person's access"
+    observed: "The task stayed valid until its end, and waiting messages were still sent. An event for this was written and nobody read it."
+    impact: "Access and information after the end of employment"
+    fix: "5be12d1"
+    regression: [internal/gateway.TestAnAgentStopsWithThePersonBehindIt, internal/notify.TestNobodyWritesToSomebodyWhoLeft, internal/server.TestTheProductEndsWhatActsForAPerson]
+    last_replay: ci-51839820196
+    capabilities: [identity.task_grant, notify.inbox]
+  - id: F-0048
+    title: "A mail server or proxy that sends again at once could be told that the gateway is full"
+    severity: low
+    status: closed
+    owner: engineering
+    found: "CI run 51837437422, commit d306ecd"
+    reproduction: "Run the regression tests named below on a fast machine."
+    expected: "The memory of one message is free again when its answer arrives"
+    observed: "It was given back after the answer, so the next message met a full budget for a moment and got a temporary refusal"
+    impact: "Needless delays under load; nothing was lost, because senders try again"
+    fix: "766f660"
+    regression: [internal/gateway.TestMailBoundsBytesInFlight, internal/gateway.TestICAPBoundsBytesInFlight]
+    last_replay: ci-51839820196
+    capabilities: [dlp.email, dlp.web_proxy]
+  - id: F-0049
+    title: "The judge of the walkthrough took digits that stood together by chance for a date of birth"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "CI run 51839820196, commit 766f660"
+    reproduction: "Search a database dump of 1.5 MB for the digits of every date from 1940 to 2005, without separators: 9 of 24,107 are there."
+    expected: "A leak is reported when somebody could read the value"
+    observed: "Step no-values failed. The date itself was not in the dump; its eight digits were, across the end of one number and the start of another."
+    impact: "One run in about ten fails for no reason, and people learn to ignore the step that matters most"
+    fix: "b7e8018"
+    regression: [lab/services/verify.TestDatesAreFoundInOtherSpellingsAndNotByChance]
+    remaining: "Needs a recorded run."

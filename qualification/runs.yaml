@@ -20,6 +20,12 @@ runs:
     date: "2026-12-25"
     source: "https://github.com/ctlplne/datactl/actions/runs/51828660193"
     suites: {chart: success}
+  - id: ci-51839820196
+    kind: ci
+    commit: 766f660
+    date: "2026-12-26"
+    source: "https://github.com/ctlplne/datactl/actions/runs/51839820196"
+    suites: {go: success, packaging: success, connectors: success, directories: success, console: success, lint: success, supply_chain: success, channels: success, walkthrough: failure}
   - id: trial-20261225T173232Z-walkthrough
     kind: trial
     commit: 5876197
