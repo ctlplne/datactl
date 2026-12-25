@@ -1,0 +1,40 @@
+cases:
+  - name: a large export without approval waits
+    request:
+      action: export.create
+      content: {records: 50000, unique_subjects: 40000}
+    outcome: hold
+    codes: [approval_required]
+  - name: a large export with approval goes ahead and is logged
+    request:
+      action: export.create
+      content: {records: 50000, unique_subjects: 40000}
+      approval: {id: apr_1, status: approved, approved_by: usr_grace, expires_at: "2026-12-31T00:00:00Z"}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: an approval that has run out does not count
+    request:
+      action: export.create
+      content: {records: 50000, unique_subjects: 40000}
+      approval: {id: apr_1, status: approved, approved_by: usr_grace, expires_at: "2026-12-01T00:00:00Z"}
+    outcome: hold
+    codes: [approval_required]
+  - name: a refused approval does not count
+    request:
+      action: export.create
+      content: {records: 50000, unique_subjects: 40000}
+      approval: {id: apr_1, status: refused}
+    outcome: hold
+    codes: [approval_required]
+  - name: a small export goes through
+    request:
+      action: export.create
+      content: {records: 20, unique_subjects: 20}
+    outcome: allow
+    codes: [allowed_by_rule]
+  - name: an export nobody counted is treated as large
+    request:
+      action: export.create
+      content: {records: 20}
+    outcome: hold
+    codes: [unknown_fact, approval_required]

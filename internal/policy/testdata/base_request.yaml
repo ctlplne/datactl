@@ -1,0 +1,19 @@
+# The request every fixture starts from. A fixture overrides single fields;
+# maps merge and lists are replaced.
+schema: datactl.decision/v1
+id: req-fixture
+tenant: tnt_acme
+action: model.submit
+channel: gateway.model
+subject: {kind: human, id: usr_ada, groups: [analysts], roles: [analyst], device_trust: managed, account_type: business, assurance: oidc}
+purpose: customer_support
+resources:
+  - {ref: tbl_orders, kind: table, source: src_orders, classes: [personal.email], tier: internal, tenant_match: true, environment: production}
+destination: {id: dst_model_ext, kind: model, trust: approved_external, provider: acme_ai, account_type: business, region: eu, locality: external}
+content:
+  bytes: 2048
+  inspection: complete
+  fields: [order.status]
+  classes:
+    - {class: personal.email, tier: internal, count: 3, max_confidence: 0.95, state: production}
+context: {time: "2026-12-22T10:30:00Z", region: eu}

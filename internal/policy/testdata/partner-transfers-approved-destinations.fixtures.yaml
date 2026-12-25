@@ -1,0 +1,36 @@
+cases:
+  - name: ordinary file to an approved partner
+    request:
+      action: file.transfer
+      destination: {id: dst_partner_acme, kind: partner, trust: approved_external, locality: external}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: a registered destination that is not an approved partner
+    request:
+      action: file.transfer
+      destination: {id: dst_partner_unknown, kind: partner, trust: unapproved, locality: external}
+    outcome: deny
+    codes: [destination_unapproved]
+  - name: an unregistered destination is never approved
+    request:
+      action: file.transfer
+      destination: {id: "", kind: partner, trust: unapproved, locality: external}
+    outcome: deny
+    codes: [unknown_fact]
+  - name: restricted data to an approved partner waits
+    request:
+      action: file.transfer
+      destination: {id: dst_partner_globex, kind: partner, trust: approved_external, locality: external}
+      content:
+        classes: [{class: personal.gov_id.us_ssn, tier: restricted, count: 9, max_confidence: 0.99, state: production}]
+    outcome: hold
+    codes: [approval_required]
+  - name: restricted data to an approved partner with approval
+    request:
+      action: file.transfer
+      destination: {id: dst_partner_globex, kind: partner, trust: approved_external, locality: external}
+      content:
+        classes: [{class: personal.gov_id.us_ssn, tier: restricted, count: 9, max_confidence: 0.99, state: production}]
+      approval: {id: apr_2, status: approved, approved_by: usr_grace, expires_at: "2026-12-31T00:00:00Z"}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]

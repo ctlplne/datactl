@@ -181,6 +181,9 @@ type Content struct {
 	Fields         []string       `json:"fields,omitempty"` // field names present, for structured content
 	Records        int64          `json:"records,omitempty"`
 	Labels         []string       `json:"labels,omitempty"`
+	// UniqueSubjects is the number of distinct data subjects, nil when the
+	// sender did not count them. A pointer keeps "zero" apart from "unknown".
+	UniqueSubjects *int64 `json:"unique_subjects,omitempty"`
 }
 
 // ClassSummary counts one data class without values.
@@ -296,6 +299,7 @@ const (
 	CodePolicyMissing         = "policy_missing"
 	CodeEvidenceUnavailable   = "evidence_unavailable"
 	CodeOversized             = "content_oversized"
+	CodeObserved              = "observed_only" // the deployment records outcomes without enforcing them
 )
 
 // Codes lists every stable reason code.
@@ -303,7 +307,8 @@ func Codes() []string {
 	c := []string{CodeAllowedByRule, CodeGuardrail, CodeRuleDenied, CodeException, CodeNoMatchingRule, CodeUnknownFact,
 		CodeDestinationUnapproved, CodeDelegationMissing, CodeDelegationExpired, CodeDelegationRevoked, CodeDelegationMismatch,
 		CodeResourceMismatch, CodeTenantMismatch, CodeUninspectable, CodeRestrictedClass, CodeApprovalRequired,
-		CodeApprovalInvalid, CodeJustificationRequired, CodePolicyStale, CodePolicyMissing, CodeEvidenceUnavailable, CodeOversized}
+		CodeApprovalInvalid, CodeJustificationRequired, CodePolicyStale, CodePolicyMissing, CodeEvidenceUnavailable, CodeOversized,
+		CodeObserved}
 	slices.Sort(c)
 	return c
 }

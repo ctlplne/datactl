@@ -1,0 +1,56 @@
+cases:
+  - name: order summary fields only
+    request:
+      action: tool.result
+      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      purpose: order_support
+      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
+      content: {fields: [order.status, order.shipment_window]}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: a customer email is more than the summary
+    request:
+      action: tool.result
+      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      purpose: order_support
+      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
+      content: {fields: [order.status, customer.email]}
+    outcome: deny
+    codes: [no_matching_rule]
+  - name: no delegation
+    request:
+      action: tool.result
+      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      purpose: order_support
+      content: {fields: [order.status]}
+    outcome: deny
+    codes: [delegation_missing]
+  - name: revoked delegation
+    request:
+      action: tool.result
+      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      purpose: order_support
+      delegation: {grant_id: grt_1, status: revoked}
+      content: {fields: [order.status]}
+    outcome: deny
+    codes: [delegation_missing]
+  - name: another tenant's order
+    request:
+      action: tool.result
+      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      purpose: order_support
+      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
+      resources:
+        - {ref: tbl_orders, kind: table, source: src_orders, classes: [personal.email], tier: internal, tenant_match: false}
+      content: {fields: [order.status]}
+    outcome: deny
+    codes: [tenant_mismatch]
+  - name: content that reports no field names is unknown
+    request:
+      action: tool.result
+      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      purpose: order_support
+      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
+      content: {fields: []}
+    outcome: deny
+    codes: [no_matching_rule]

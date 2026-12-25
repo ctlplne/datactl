@@ -1,0 +1,34 @@
+cases:
+  - name: internal data to an approved external model
+    outcome: allow
+    codes: [allowed_by_rule]
+  - name: card number to an external model
+    request:
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 2, max_confidence: 0.99, state: production}]
+    outcome: deny
+    codes: [restricted_class]
+  - name: restricted data to a local model is allowed for local processing only
+    request:
+      destination: {id: dst_model_local, trust: approved, locality: local}
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 2, max_confidence: 0.99, state: production}]
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: partly inspected content to an external model
+    request:
+      content: {inspection: partial}
+    outcome: deny
+    codes: [content_uninspectable]
+  - name: unknown locality restricts
+    request:
+      destination: {locality: ""}
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 2, max_confidence: 0.99, state: production}]
+    outcome: deny
+    codes: [unknown_fact]
+  - name: unapproved model is not allowed
+    request:
+      destination: {trust: unapproved}
+    outcome: deny
+    codes: [no_matching_rule]

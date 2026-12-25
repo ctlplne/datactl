@@ -1,0 +1,49 @@
+# Exports of bulk personal data need approval.
+#
+# Creating an export that holds personal data about many people needs an
+# independent approval of exactly that export. Small exports of ordinary data
+# go through. If the size or the people could not be counted, the export is
+# treated as large.
+schema: datactl.policy/v1
+id: bulk-personal-export-approval
+title: Exports of bulk personal data need approval
+revision: 1
+rules:
+  - id: bulk-export-needs-approval
+    title: A large export of personal data waits for an approval
+    effect: hold
+    code: approval_required
+    owner: privacy
+    reason: This export holds personal data about many people and needs an independent approval first.
+    alternative: Reduce the export to fewer records or ask the data owner to approve it.
+    match:
+      all:
+        - {fact: action, op: eq, value: export.create}
+        - {fact: content.classes, op: has_any, value: ["personal.*"]}
+        - any:
+            - {fact: content.records, op: gt, value: 1000}
+            - {fact: content.unique_subjects, op: gt, value: 500}
+
+  - id: approved-bulk-export
+    title: A large export of personal data with a valid approval
+    effect: allow
+    owner: privacy
+    match:
+      all:
+        - {fact: action, op: eq, value: export.create}
+        - {fact: approval.status, op: eq, value: approved}
+        - {fact: content.classes, op: has_any, value: ["personal.*"]}
+    obligations:
+      - {type: log_reason}
+      - {type: notify}
+
+  - id: small-export
+    title: A small export of ordinary data
+    effect: allow
+    owner: privacy
+    match:
+      all:
+        - {fact: action, op: eq, value: export.create}
+        - {fact: content.records, op: lte, value: 1000}
+        - {fact: content.unique_subjects, op: lte, value: 500}
+        - {fact: content.max_tier, op: lte, value: confidential}

@@ -1,0 +1,62 @@
+# Partner transfers with approved destinations.
+#
+# Files go to partners only through destinations the organisation registered
+# and approved. A transfer of restricted data to an approved partner waits for
+# an independent approval. An unregistered destination is never approved.
+schema: datactl.policy/v1
+id: partner-transfers-approved-destinations
+title: Partner transfers with approved destinations
+revision: 1
+sets:
+  destinations:
+    approved_partners: [dst_partner_acme, dst_partner_globex]
+rules:
+  - id: transfer-only-to-approved-partners
+    title: Transfers go only to approved partner destinations
+    tier: guardrail
+    effect: deny
+    code: destination_unapproved
+    owner: partnerships
+    reason: This destination is not an approved partner destination.
+    alternative: Ask partnerships to register and approve the destination first.
+    match:
+      all:
+        - {fact: action, op: eq, value: file.transfer}
+        - {fact: destination.id, op: not_in, value: ["$approved_partners"]}
+
+  - id: restricted-transfer-needs-approval
+    title: Restricted data to a partner waits for an approval
+    effect: hold
+    code: approval_required
+    owner: partnerships
+    match:
+      all:
+        - {fact: action, op: eq, value: file.transfer}
+        - {fact: destination.id, op: in, value: ["$approved_partners"]}
+        - {fact: content.max_tier, op: gte, value: restricted}
+
+  - id: allow-partner-transfer
+    title: Transfer up to confidential data to an approved partner
+    effect: allow
+    owner: partnerships
+    match:
+      all:
+        - {fact: action, op: eq, value: file.transfer}
+        - {fact: destination.id, op: in, value: ["$approved_partners"]}
+        - {fact: content.max_tier, op: lte, value: confidential}
+    obligations:
+      - {type: log_reason}
+
+  - id: allow-approved-restricted-transfer
+    title: Restricted data to an approved partner once it is approved
+    effect: allow
+    owner: partnerships
+    match:
+      all:
+        - {fact: action, op: eq, value: file.transfer}
+        - {fact: destination.id, op: in, value: ["$approved_partners"]}
+        - {fact: content.max_tier, op: gte, value: restricted}
+        - {fact: approval.status, op: eq, value: approved}
+    obligations:
+      - {type: log_reason}
+      - {type: notify}

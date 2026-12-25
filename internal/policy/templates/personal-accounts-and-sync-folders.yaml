@@ -1,0 +1,45 @@
+# Personal accounts and sync folders.
+#
+# Confidential and restricted content does not go to a personal account or a
+# personal sync folder. Public and internal content may, with a coaching note
+# that business data belongs in the business account. Business destinations
+# that the organisation approved work as usual.
+schema: datactl.policy/v1
+id: personal-accounts-and-sync-folders
+title: Personal accounts and sync folders
+revision: 1
+rules:
+  - id: no-sensitive-to-personal-account
+    title: No confidential data to a personal account
+    tier: guardrail
+    effect: deny
+    code: destination_unapproved
+    owner: security
+    reason: Confidential content may not go to a personal account.
+    alternative: Use your business account or a managed sync folder.
+    match:
+      all:
+        - {fact: action, op: in, value: [file.upload, sync_folder.write, mail.send, form.submit, clipboard.paste, share.create]}
+        - {fact: destination.account_type, op: eq, value: personal}
+        - {fact: content.max_tier, op: gte, value: confidential}
+
+  - id: coach-personal-account
+    title: Coach when business data goes to a personal account
+    mode: coach
+    effect: deny
+    owner: security
+    reason: Business data belongs in your business account. This time it is allowed.
+    match:
+      all:
+        - {fact: action, op: in, value: [file.upload, sync_folder.write, mail.send, form.submit, clipboard.paste, share.create]}
+        - {fact: destination.account_type, op: eq, value: personal}
+
+  - id: allow-approved-destinations
+    title: Approved destinations, up to confidential data
+    effect: allow
+    owner: security
+    match:
+      all:
+        - {fact: action, op: in, value: [file.upload, sync_folder.write, mail.send, form.submit, clipboard.paste, share.create]}
+        - {fact: destination.trust, op: in, value: [approved, approved_external]}
+        - {fact: content.max_tier, op: lte, value: confidential}

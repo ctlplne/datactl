@@ -1,0 +1,50 @@
+# Support agent order summary.
+#
+# An AI support agent acting for a customer-support task may release three
+# fields and nothing else: the order status, the shipment window and the public
+# product description. Anything wider is refused. The agent must hold a valid
+# delegation, and may only touch resources of the customer's own tenant.
+schema: datactl.policy/v1
+id: support-agent-order-summary
+title: Support agent order summary
+revision: 1
+sets:
+  groups:
+    support_agents: [support-agents]
+rules:
+  - id: agent-needs-valid-delegation
+    title: An agent acts only with a valid delegation
+    tier: guardrail
+    effect: deny
+    code: delegation_missing
+    owner: platform-security
+    reason: The agent has no valid delegation for this task.
+    alternative: Ask the person to start the task again so a delegation is issued.
+    match:
+      all:
+        - {fact: subject.kind, op: eq, value: agent}
+        - {fact: delegation.status, op: ne, value: valid}
+
+  - id: no-other-tenant
+    title: Never another customer's resources
+    tier: guardrail
+    effect: deny
+    code: tenant_mismatch
+    owner: platform-security
+    match: {fact: resource.tenant_match, op: eq, value: false}
+
+  - id: order-summary-fields-only
+    title: Support agents may release only the order summary fields
+    effect: allow
+    code: allowed_by_rule
+    owner: support-operations
+    match:
+      all:
+        - {fact: subject.kind, op: eq, value: agent}
+        - {fact: subject.groups, op: has_any, value: ["$support_agents"]}
+        - {fact: purpose, op: eq, value: order_support}
+        - {fact: action, op: in, value: [tool.result, model.submit]}
+        - {fact: content.fields, op: subset_of, value: [order.status, order.shipment_window, product.public_description]}
+    obligations:
+      - type: minimize
+        allow_fields: [order.status, order.shipment_window, product.public_description]

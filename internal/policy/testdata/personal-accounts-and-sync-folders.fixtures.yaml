@@ -1,0 +1,38 @@
+cases:
+  - name: confidential file to a personal account
+    request:
+      action: file.upload
+      destination: {id: dst_personal_drive, kind: storage, trust: unapproved, account_type: personal, locality: external}
+      content:
+        classes: [{class: personal.address, tier: confidential, count: 5, max_confidence: 0.9, state: production}]
+    outcome: deny
+    codes: [destination_unapproved]
+  - name: restricted file to a personal sync folder
+    request:
+      action: sync_folder.write
+      destination: {id: dst_personal_sync, kind: storage, trust: unapproved, account_type: personal, locality: external}
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 1, max_confidence: 0.99, state: production}]
+    outcome: deny
+    codes: [destination_unapproved]
+  - name: internal file to an approved business account
+    request:
+      action: file.upload
+      destination: {id: dst_sharepoint, kind: storage, trust: approved, account_type: business, locality: local}
+    outcome: allow
+    codes: [allowed_by_rule]
+  - name: public file to a personal account that is otherwise approved is coached
+    request:
+      action: file.upload
+      destination: {id: dst_personal_ok, kind: storage, trust: approved_external, account_type: personal, locality: external}
+      content: {classes: [], fields: []}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: unknown destination account type
+    request:
+      action: file.upload
+      destination: {id: dst_unknown, kind: storage, trust: approved_external, account_type: "", locality: external}
+      content:
+        classes: [{class: personal.address, tier: confidential, count: 5, max_confidence: 0.9, state: production}]
+    outcome: deny
+    codes: [unknown_fact]

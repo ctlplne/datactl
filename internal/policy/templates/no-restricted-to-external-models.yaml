@@ -1,0 +1,65 @@
+# No restricted data to external models.
+#
+# Restricted data (national IDs, card numbers, health records, credentials and
+# the like) never goes to a model outside the organisation's control. Content
+# the gateway could not fully inspect is treated the same way: unknown is never
+# clean. Models inside the organisation may receive restricted data, but only
+# for local processing.
+schema: datactl.policy/v1
+id: no-restricted-to-external-models
+title: No restricted data to external models
+revision: 1
+rules:
+  - id: restricted-not-to-external-model
+    title: Restricted data never goes to an external model
+    tier: guardrail
+    effect: deny
+    code: restricted_class
+    owner: security
+    reason: Restricted data may not be sent to a model outside the organisation's control.
+    alternative: Use the internal model, or remove the restricted fields and send again.
+    match:
+      all:
+        - {fact: action, op: in, value: [model.submit, tool.call, tool.result]}
+        - {fact: destination.kind, op: eq, value: model}
+        - {fact: destination.locality, op: ne, value: local}
+        - {fact: content.max_tier, op: gte, value: restricted}
+
+  - id: uninspected-not-to-external-model
+    title: Content that was not fully inspected stays away from external models
+    tier: guardrail
+    effect: deny
+    code: content_uninspectable
+    owner: security
+    reason: The content could not be fully inspected, so it may hold restricted data.
+    alternative: Send a smaller or plainer version that can be inspected completely.
+    match:
+      all:
+        - {fact: action, op: eq, value: model.submit}
+        - {fact: destination.kind, op: eq, value: model}
+        - {fact: destination.locality, op: ne, value: local}
+        - {fact: content.inspection, op: in, value: [partial, uninspectable, not_inspected]}
+
+  - id: allow-approved-models
+    title: Business use of approved models, up to confidential data
+    effect: allow
+    owner: security
+    match:
+      all:
+        - {fact: action, op: eq, value: model.submit}
+        - {fact: destination.kind, op: eq, value: model}
+        - {fact: destination.trust, op: in, value: [approved, approved_external]}
+        - {fact: content.max_tier, op: lte, value: confidential}
+
+  - id: allow-restricted-to-local-model
+    title: Restricted data may go to a model inside the organisation, for local processing only
+    effect: allow
+    owner: security
+    match:
+      all:
+        - {fact: action, op: eq, value: model.submit}
+        - {fact: destination.kind, op: eq, value: model}
+        - {fact: destination.locality, op: eq, value: local}
+        - {fact: destination.trust, op: eq, value: approved}
+    obligations:
+      - {type: local_only}
