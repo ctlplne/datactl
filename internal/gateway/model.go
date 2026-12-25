@@ -35,17 +35,35 @@ type endpoint struct {
 type claims struct {
 	parts   []*part
 	claimed map[*node]bool
+	names   names
 }
 
-func newClaims() *claims { return &claims{claimed: map[*node]bool{}} }
+func newClaims(n names) *claims { return &claims{claimed: map[*node]bool{}, names: n} }
 
-// text claims a string that may hold a structured record.
+// text claims a string that may hold structured records between prose.
 func (c *claims) text(where string, n *node) {
 	if n == nil || n.kind != kindString || c.claimed[n] {
 		return
 	}
 	c.claimed[n] = true
-	c.parts = append(c.parts, &part{where: where, node: n, doc: embedded(n.text)})
+	ps := records(n.text)
+	if len(ps) == 1 {
+		c.parts = append(c.parts, &part{where: where, node: n, doc: ps[0].doc, names: c.names})
+		return
+	}
+	m := &message{node: n}
+	for _, p := range ps {
+		x := str(p.text)
+		m.pieces = append(m.pieces, x)
+		c.parts = append(c.parts, &part{where: where, node: x, doc: p.doc, names: c.names, whole: m})
+	}
+}
+
+// record claims a structure that is part of the message itself.
+func (c *claims) record(where string, n *node) {
+	c.claimed[n] = true
+	walk(n, "", func(_ string, l *node) { c.claimed[l] = true })
+	c.parts = append(c.parts, &part{where: where, doc: n, names: c.names})
 }
 
 // file claims an attachment.
@@ -188,9 +206,7 @@ func anthropicContent(c *claims, where string, n *node) {
 			anthropicContent(c, w, p.get("content"))
 		case "tool_use":
 			if in := p.get("input"); in != nil {
-				c.claimed[in] = true
-				c.parts = append(c.parts, &part{where: w + ".input", doc: in, prefix: ""})
-				walk(in, "", func(_ string, l *node) { c.claimed[l] = true })
+				c.record(w+".input", in)
 			}
 		case "", "redacted_thinking":
 		default:
@@ -305,16 +321,17 @@ func (g *Gateway) serveModel(w http.ResponseWriter, r *http.Request, s *state, r
 	stream := body.get("stream") != nil && body.get("stream").text == "true"
 	req.Resources = []decision.Resource{{Ref: clip(model, 200), Kind: "model"}}
 	req.Context.Streaming = stream
-	cl := newClaims()
+	cl := newClaims(s.names[c.agentID])
 	ep.request(body, cl)
 	cl.rest(body)
-	in := inspect(r.Context(), s.eng, g.tainter(c), g.cfg.Limits, cl.parts)
+	guard := g.guard(c)
+	in := inspect(r.Context(), s.eng, guard.find, g.cfg.Parse, g.cfg.Limits, cl.parts)
 	req.Content = &in.summary
 	o := g.decide(s, req)
 	if !g.permit(w, rt.Protocol, o) {
 		return
 	}
-	tr := in.apply(o.dec.Obligations, rt.dest.Locality == "local", g.withholder(c))
+	tr := in.apply(o.dec.Obligations, rt.dest.Locality == "local", guard)
 	if tr.refused != "" {
 		o.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for this request.")
 		g.withhold(w, rt.Protocol, o)
@@ -368,14 +385,21 @@ func (g *Gateway) withhold(w http.ResponseWriter, protocol string, o *outcome) {
 	writeError(w, protocol, status, code, msg, &o.dec)
 }
 
-func (g *Gateway) tainter(c *caller) func(string) []hit {
-	task := c.task()
-	return func(text string) []hit { return g.ledger.find(task, text, g.now()) }
+// taskGuard is the ledger as one task sees it.
+type taskGuard struct {
+	ledger *ledger
+	task   string
+	until  time.Time
+	now    func() time.Time
 }
 
-func (g *Gateway) withholder(c *caller) func(field, value string) {
-	task, until := c.task(), c.until()
-	return func(field, value string) { g.ledger.add(task, field, value, until, g.now()) }
+func (t *taskGuard) find(text string) []hit { return t.ledger.find(t.task, text, t.now()) }
+func (t *taskGuard) withhold(field, value string) {
+	t.ledger.add(t.task, field, value, t.until, t.now())
+}
+
+func (g *Gateway) guard(c *caller) *taskGuard {
+	return &taskGuard{ledger: g.ledger, task: c.task(), until: c.until(), now: g.now}
 }
 
 var errNotSent = errors.New("gateway: not sent")
@@ -474,7 +498,7 @@ func (g *Gateway) answer(w http.ResponseWriter, r *http.Request, s *state, rt *r
 	}
 	body, err := parseJSON(raw)
 	var parts []*part
-	cl := newClaims()
+	cl := newClaims(s.names[c.agentID])
 	if err != nil {
 		n := str(string(raw))
 		parts = []*part{{where: "body", node: n}}
@@ -484,13 +508,13 @@ func (g *Gateway) answer(w http.ResponseWriter, r *http.Request, s *state, rt *r
 		cl.rest(body)
 		parts = cl.parts
 	}
-	in := inspect(r.Context(), s.eng, nil, g.cfg.Limits, parts)
+	in := inspect(r.Context(), s.eng, nil, g.cfg.Parse, g.cfg.Limits, parts)
 	req.Content = &in.summary
 	o := g.decide(s, req)
 	if !g.permit(w, rt.Protocol, o) {
 		return
 	}
-	tr := in.apply(o.dec.Obligations, true, g.withholder(c))
+	tr := in.apply(o.dec.Obligations, true, g.guard(c))
 	if tr.refused != "" {
 		o.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for this answer.")
 		g.withhold(w, rt.Protocol, o)
@@ -525,9 +549,9 @@ func clip(s string, n int) string {
 	return strings.ToValidUTF8(s[:n], "") + "…"
 }
 
-// classPatterns lists the class patterns that can change a decision or an
-// obligation of the policy. A rule on tiers concerns every class.
-func classPatterns(p *policy.Policy) []string {
+// classPatterns lists the class patterns that can change a decision on an
+// action or its obligations. A rule on tiers concerns every class.
+func classPatterns(p *policy.Policy, action decision.Action) []string {
 	if p == nil {
 		return []string{"*"}
 	}
@@ -573,6 +597,9 @@ func classPatterns(p *policy.Policy) []string {
 		visit(c.Not)
 	}
 	for i := range doc.Rules {
+		if !doc.Rules[i].CanApply(string(action)) {
+			continue
+		}
 		visit(doc.Rules[i].Match)
 		for _, o := range doc.Rules[i].Obligations {
 			out = append(out, o.Classes...)
@@ -595,7 +622,7 @@ const maxWindowSpan = 256
 // whole document can only be judged at the end, so a policy that depends on
 // them holds the stream unless the operator chose the window explicitly.
 func planStream(s *state, detectors []classify.Detector, setting string) streamPlan {
-	patterns := classPatterns(s.pol)
+	patterns := classPatterns(s.pol, decision.ActionModelResponse)
 	relevant := func(classes []string) bool {
 		return slices.ContainsFunc(classes, func(c string) bool {
 			return slices.ContainsFunc(patterns, func(p string) bool { return taxonomy.Within(c, p) })

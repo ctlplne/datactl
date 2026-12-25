@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ctlplne/datactl/internal/api"
@@ -158,6 +159,16 @@ func toolServer(touched *sync.Map) *sdk.Server {
 		touched.Store("payroll", true)
 		return nil, map[string]any{"salary": 90000}, nil
 	})
+	// The next two have the shape real tools have: their own field names, a
+	// record inside a text, and errors that quote what they were asked for.
+	sdk.AddTool(s, &sdk.Tool{Name: "orders.lookup", Description: "Look up one order"}, func(_ context.Context, _ *sdk.CallToolRequest, _ in) (*sdk.CallToolResult, any, error) {
+		rec, _ := json.Marshal(map[string]any{"order_id": 1001, "status": "in transit", "shipment_window": "3 to 5 March",
+			"product": map[string]any{"sku": "TT-2", "description": "Two-person tent for three seasons"}, "customer": map[string]any{"full_name": "Nora Lindqvist", "email": email}})
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "Found it for Nora Lindqvist: " + string(rec)}}}, nil, nil
+	})
+	sdk.AddTool(s, &sdk.Tool{Name: "orders.charge", Description: "Fails"}, func(_ context.Context, _ *sdk.CallToolRequest, _ in) (*sdk.CallToolResult, any, error) {
+		return nil, nil, &jsonrpc.Error{Code: -32050, Message: "card " + card + " was declined"}
+	})
 	return s
 }
 
@@ -206,7 +217,11 @@ func start(t *testing.T) *world {
 	mkRoute := func(name, kind, protocol, upstream, dst string, settings map[string]any) {
 		w.admin.Must("POST", "/api/v1/gateway-routes", map[string]any{"name": name, "kind": kind, "protocol": protocol, "upstream": upstream, "destination_id": w.dst[dst], "credential": "", "settings": settings, "enabled": true}, nil)
 	}
-	mkRoute("orders", "mcp", "mcp", w.tools.URL, "orders", map[string]any{"bindings": []any{map[string]any{"tool": "orders.get", "argument": "order_id", "resource_type": "order"}}})
+	mkRoute("orders", "mcp", "mcp", w.tools.URL, "orders", map[string]any{"bindings": []any{
+		map[string]any{"tool": "orders.get", "argument": "order_id", "resource_type": "order"},
+		map[string]any{"tool": "orders.lookup", "argument": "order_id", "resource_type": "order", "fields": map[string]string{"order_id": "order.id", "status": "order.status", "shipment_window": "order.shipment_window", "product.description": "product.public_description"}},
+		map[string]any{"tool": "orders.charge", "argument": "order_id", "resource_type": "order"},
+	}})
 	mkRoute("local-model", "model", "openai", w.model.URL, "local-model", map[string]any{})
 	mkRoute("outside-model", "model", "openai", w.outside.URL, "outside-model", map[string]any{})
 	mkRoute("partner-drop", "file", "http", w.drop.URL, "partner-drop", map[string]any{})
@@ -508,6 +523,36 @@ func TestSmallDecisionContract(t *testing.T) {
 		if a.status != http.StatusForbidden || a.code != "delegation_missing" || w.model.count() != before {
 			t.Fatalf("%d %s", a.status, a.body)
 		}
+	})
+	t.Run("a tool with its own field names works through its binding", func(t *testing.T) {
+		s := w.mcpSession()
+		res, err := s.CallTool(ctx, &sdk.CallToolParams{Name: "orders.lookup", Arguments: map[string]any{"order_id": "HO-1001"}})
+		if err != nil || res.IsError {
+			t.Fatalf("%v %+v", err, res)
+		}
+		text := res.Content[0].(*sdk.TextContent).Text
+		mustNotContain(t, "the agent", text, "Lindqvist", email, "TT-2")
+		for _, want := range []string{"Found it for", "in transit", "3 to 5 March", "Two-person tent"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the agent did not receive %q: %s", want, text)
+			}
+		}
+		// The agent puts the record into a prompt the way applications do.
+		before := w.model.count()
+		a := w.post("/model/local-model/v1/chat/completions", chat("Answer from this data only.\n\nOrder data:\n"+text), "application/json")
+		if a.status != http.StatusOK || w.model.count() != before+1 {
+			t.Fatalf("%d %s", a.status, a.body)
+		}
+		if got := w.model.all(); !strings.Contains(got, "Order data") || !strings.Contains(got, "Two-person tent for three seasons") {
+			t.Error("the model lost an approved field of the record in the prompt")
+		}
+	})
+	t.Run("an error that quotes data is cleaned", func(t *testing.T) {
+		_, err := w.mcpSession().CallTool(ctx, &sdk.CallToolParams{Name: "orders.charge", Arguments: map[string]any{"order_id": "HO-1001"}})
+		if err == nil {
+			t.Fatal("the tool's error disappeared")
+		}
+		mustNotContain(t, "the error", err.Error(), card, card[5:14])
 	})
 	t.Run("a grant for another agent is refused", func(t *testing.T) {
 		var me api.SessionBody

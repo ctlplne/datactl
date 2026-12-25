@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
+	"io"
 	"mime"
 	"slices"
 	"strings"
@@ -19,11 +20,62 @@ import (
 // part is one piece of content inside a protocol message. Text parts point at
 // the JSON node that holds them, so a transformation writes back in place.
 type part struct {
-	where  string // safe location such as "messages[2]"
-	node   *node  // string node, nil for attachments
-	doc    *node  // parsed structure when the text is JSON
-	prefix string // field prefix for structured values
-	file   *attachment
+	where string   // safe location such as "messages[2]"
+	node  *node    // string node, nil for attachments
+	doc   *node    // parsed structure when the text is JSON
+	names names    // policy names of the structure's fields
+	whole *message // the message this part was cut from, when prose and records mix
+	file  *attachment
+}
+
+// message is a text that was split into prose and records.
+type message struct {
+	node   *node
+	pieces []*node
+}
+
+// names maps the paths a tool uses to the field names policies use. A path
+// that several tools name differently must satisfy the policy under each name.
+type names map[string][]string
+
+func newNames(maps ...map[string]string) names {
+	n := names{}
+	for _, m := range maps {
+		for from, to := range m {
+			k := classify.NormalizeField(from)
+			if !slices.Contains(n[k], to) {
+				n[k] = append(n[k], to)
+			}
+		}
+	}
+	return n
+}
+
+// of returns the policy names of a path. The longest mapped parent decides.
+func (n names) of(path string) []string {
+	for at := len(path); at > 0; at = strings.LastIndexByte(path[:at], '.') {
+		if to, ok := n[path[:at]]; ok {
+			out := make([]string, len(to))
+			for i, t := range to {
+				out[i] = t + path[at:]
+			}
+			return out
+		}
+	}
+	return []string{path}
+}
+
+func (n names) allowed(allow []string, path string) bool {
+	return !slices.ContainsFunc(n.of(path), func(f string) bool { return !fieldAllowed(allow, f) })
+}
+
+// parser reads one attachment.
+type parser func(ctx context.Context, name string, r io.Reader, lim parse.Limits, sink parse.Sink) (parse.Result, error)
+
+// guard remembers and finds the values withheld during one task.
+type guard interface {
+	withhold(field, value string)
+	find(text string) []hit
 }
 
 type attachment struct {
@@ -63,7 +115,7 @@ const (
 // inspect classifies every part. Attachments pass through the document
 // parsers; content that cannot be read marks the whole message partial or
 // uninspectable, never clean.
-func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit, limits parse.Limits, parts []*part) *inspection {
+func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit, read parser, limits parse.Limits, parts []*part) *inspection {
 	ctx, cancel := context.WithTimeout(ctx, inspectTime)
 	defer cancel()
 	in := &inspection{eng: eng}
@@ -121,7 +173,7 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 				continue
 			}
 			insp := eng.Inspect(p.file.name, nil)
-			res, err := parse.Parse(ctx, p.file.name, strings.NewReader(string(p.file.data)), limits, func(s parse.Segment) error { insp.Segment(s); return nil })
+			res, err := read(ctx, p.file.name, strings.NewReader(string(p.file.data)), limits, func(s parse.Segment) error { insp.Segment(s); return nil })
 			for _, f := range insp.Report().Findings {
 				note(f.Class, f.Confidence, f.State)
 				bundle[f.Class] = max(bundle[f.Class], f.Confidence)
@@ -135,8 +187,10 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 				in.degrade("partial", p.where+": part of the file could not be read")
 			}
 		case p.doc != nil:
-			walk(p.doc, p.prefix, func(field string, n *node) {
-				fields[field] = true
+			walk(p.doc, "", func(field string, n *node) {
+				for _, f := range p.names.of(field) {
+					fields[f] = true
+				}
 				if n.kind == kindString || n.kind == kindLiteral && n.text != "null" {
 					scanText(ip, n, field)
 				}
@@ -219,8 +273,9 @@ type transformation struct {
 }
 
 // apply performs the obligations on the inspected parts in place. A value that
-// minimisation removes goes to the ledger through withhold.
-func (in *inspection) apply(obs []decision.Obligation, local bool, withhold func(field, value string)) transformation {
+// minimisation removes from a record is remembered and also cut from the prose
+// of the same message.
+func (in *inspection) apply(obs []decision.Obligation, local bool, g guard) transformation {
 	var t transformation
 	redact := map[string]string{} // class pattern to strategy
 	var allow []string
@@ -255,14 +310,36 @@ func (in *inspection) apply(obs []decision.Obligation, local bool, withhold func
 			}
 			continue
 		}
+		var changed int
 		if minimize && p.doc != nil {
-			t.removed = append(t.removed, prune(p.doc, p.prefix, allow, withhold)...)
+			gone := prune(p.doc, "", p.names, allow, g.withhold)
+			t.removed = append(t.removed, gone...)
+			changed = len(gone)
 		}
 		for _, x := range p.texts {
-			t.redacted += x.rewrite(redact)
+			n := x.rewrite(redact)
+			t.redacted += n
+			changed += n
 		}
-		if p.doc != nil && p.node != nil {
+		if p.doc != nil && p.node != nil && changed > 0 {
 			p.node.text = string(p.doc.encode())
+		}
+	}
+	if len(t.removed) > 0 {
+		for _, p := range in.parts {
+			if p.doc == nil && p.node != nil {
+				x := inspectedText{node: p.node, taints: g.find(p.node.text)}
+				t.redacted += x.rewrite(nil)
+			}
+		}
+	}
+	for _, p := range in.parts {
+		if p.whole != nil {
+			var b strings.Builder
+			for _, x := range p.whole.pieces {
+				b.WriteString(x.text)
+			}
+			p.whole.node.text = b.String()
 		}
 	}
 	slices.Sort(t.removed)
@@ -288,7 +365,7 @@ func strategyFor(patterns map[string]string, class string) (string, bool) {
 
 // prune removes every leaf that the allowlist does not name, and containers
 // that become empty.
-func prune(n *node, prefix string, allow []string, withhold func(field, value string)) []string {
+func prune(n *node, prefix string, nm names, allow []string, withhold func(field, value string)) []string {
 	var removed []string
 	switch n.kind {
 	case kindObject:
@@ -296,16 +373,17 @@ func prune(n *node, prefix string, allow []string, withhold func(field, value st
 			field := join(prefix, classify.NormalizeField(n.keys[i]))
 			k := n.kids[i]
 			if k.kind == kindObject || k.kind == kindArray {
-				removed = append(removed, prune(k, field, allow, withhold)...)
-				if len(k.kids) > 0 || fieldAllowed(allow, field) {
+				removed = append(removed, prune(k, field, nm, allow, withhold)...)
+				if len(k.kids) > 0 || nm.allowed(allow, field) {
 					continue
 				}
-			} else if fieldAllowed(allow, field) {
+			} else if nm.allowed(allow, field) {
 				continue
 			} else {
-				removed = append(removed, field)
+				name := nm.of(field)[0]
+				removed = append(removed, name)
 				if k.text != "null" {
-					withhold(field, k.text)
+					withhold(name, k.text)
 				}
 			}
 			n.keys = append(n.keys[:i:i], n.keys[i+1:]...)
@@ -316,15 +394,16 @@ func prune(n *node, prefix string, allow []string, withhold func(field, value st
 		for i := 0; i < len(n.kids); i++ {
 			k := n.kids[i]
 			if k.kind == kindObject || k.kind == kindArray {
-				removed = append(removed, prune(k, prefix, allow, withhold)...)
+				removed = append(removed, prune(k, prefix, nm, allow, withhold)...)
 				if len(k.kids) > 0 {
 					continue
 				}
-			} else if fieldAllowed(allow, prefix) {
+			} else if nm.allowed(allow, prefix) {
 				continue
 			} else {
-				removed = append(removed, prefix)
-				withhold(prefix, k.text)
+				name := nm.of(prefix)[0]
+				removed = append(removed, name)
+				withhold(name, k.text)
 			}
 			n.kids = append(n.kids[:i:i], n.kids[i+1:]...)
 			i--

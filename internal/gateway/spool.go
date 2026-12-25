@@ -105,7 +105,7 @@ func (s *spool) replay(path string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	r := bufio.NewReaderSize(f, 1<<20)
 	var good int64
 	for {

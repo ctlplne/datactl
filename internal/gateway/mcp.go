@@ -241,7 +241,8 @@ func (h *mcpHook) toolCall(ctx context.Context, s *state, rt *route, c *caller, 
 			return ev.Refuse(mcpInvalidRequest, "The tool arguments are not valid JSON.", nil)
 		}
 	}
-	in := inspect(ctx, s.eng, h.g.tainter(c), h.g.cfg.Limits, []*part{{where: "arguments", doc: args}})
+	guard := h.g.guard(c)
+	in := inspect(ctx, s.eng, guard.find, h.g.cfg.Parse, h.g.cfg.Limits, []*part{{where: "arguments", doc: args}})
 	in.summary.Fields = nil // argument names are not data fields
 	req.Content = &in.summary
 	o := h.g.decide(s, req)
@@ -254,7 +255,7 @@ func (h *mcpHook) toolCall(ctx context.Context, s *state, rt *route, c *caller, 
 	if !o.dec.Outcome.Permits() {
 		return h.refuseCall(ev, o)
 	}
-	tr := in.apply(withoutMinimize(o.dec.Obligations), rt.dest.Locality == "local", h.g.withholder(c))
+	tr := in.apply(withoutMinimize(o.dec.Obligations), rt.dest.Locality == "local", guard)
 	if tr.refused != "" {
 		o.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for a tool call.")
 		return h.refuseCall(ev, o)
@@ -306,12 +307,13 @@ func (h *mcpHook) clientAnswer(ctx context.Context, s *state, rt *route, c *call
 	}
 	doc, err := parseJSON(ev.Msg.Result)
 	if err != nil {
-		return mcp.Drop(), nil
+		return mcp.Drop(), nil //nolint:nilerr // a message nobody can read is dropped, not passed
 	}
-	cl := newClaims()
+	cl := newClaims(nil)
 	cl.rest(doc)
 	req := h.g.request(s, c, rt, decision.ActionToolCall, decision.ChannelGatewayMCP)
-	in := inspect(ctx, s.eng, h.g.tainter(c), h.g.cfg.Limits, cl.parts)
+	guard := h.g.guard(c)
+	in := inspect(ctx, s.eng, guard.find, h.g.cfg.Parse, h.g.cfg.Limits, cl.parts)
 	req.Content = &in.summary
 	req.Delegation.ResourceMatch = "unknown"
 	o := h.g.decide(s, req)
@@ -319,7 +321,7 @@ func (h *mcpHook) clientAnswer(ctx context.Context, s *state, rt *route, c *call
 		h.g.finish(o, gatewayctl.Release{Status: "withheld"})
 		return mcp.Drop(), nil
 	}
-	tr := in.apply(withoutMinimize(o.dec.Obligations), rt.dest.Locality == "local", h.g.withholder(c))
+	tr := in.apply(withoutMinimize(o.dec.Obligations), rt.dest.Locality == "local", guard)
 	if tr.refused != "" {
 		h.g.finish(o, gatewayctl.Release{Status: "withheld"})
 		return mcp.Drop(), nil
@@ -354,7 +356,7 @@ func (h *mcpHook) toClient(ctx context.Context, s *state, rt *route, ev *mcp.Eve
 		return mcp.Drop(), nil // an answer to nothing the gateway let through
 	}
 	if m.Kind == mcp.KindError {
-		return mcp.Pass(), nil
+		return h.failure(ctx, s, rt, p, ev)
 	}
 	switch p.method {
 	case mcp.MethodToolsCall, "resources/read", "prompts/get":
@@ -369,14 +371,70 @@ func (h *mcpHook) toClient(ctx context.Context, s *state, rt *route, ev *mcp.Eve
 func (h *mcpHook) notice(ctx context.Context, s *state, ev *mcp.Event) (mcp.Verdict, error) {
 	doc, err := parseJSON(ev.Msg.Params)
 	if err != nil {
-		return mcp.Drop(), nil
+		return mcp.Drop(), nil //nolint:nilerr // a message nobody can read is dropped, not passed
 	}
-	cl := newClaims()
+	cl := newClaims(nil)
 	cl.rest(doc)
-	if in := inspect(ctx, s.eng, nil, h.g.cfg.Limits, cl.parts); len(in.summary.Classes) > 0 {
+	if in := inspect(ctx, s.eng, nil, h.g.cfg.Parse, h.g.cfg.Limits, cl.parts); len(in.summary.Classes) > 0 {
 		return mcp.Drop(), nil
 	}
 	return mcp.Pass(), nil
+}
+
+// failure decides on an error a tool server returned. Its text can quote data
+// just like a result.
+func (h *mcpHook) failure(ctx context.Context, s *state, rt *route, p *pendingCall, ev *mcp.Event) (mcp.Verdict, error) {
+	raw, err := json.Marshal(ev.Msg.Error)
+	if err != nil {
+		return mcp.Verdict{}, err
+	}
+	doc, err := parseJSON(raw)
+	if err != nil {
+		return ev.Refuse(codeRefused, "The tool answered with something that is not valid.", nil)
+	}
+	cl := newClaims(rt.fields(p.tool))
+	cl.rest(doc)
+	guard := h.g.guard(p.caller)
+	in := inspect(ctx, s.eng, guard.find, h.g.cfg.Parse, h.g.cfg.Limits, cl.parts)
+	if len(in.summary.Classes) == 0 && len(in.tainted) == 0 {
+		return mcp.Pass(), nil
+	}
+	req := h.g.resultRequest(s, rt, p)
+	req.Content = &in.summary
+	o := h.g.decide(s, req)
+	if !o.dec.Outcome.Permits() {
+		return h.refuseResult(ev, o)
+	}
+	tr := in.apply(withoutMinimize(o.dec.Obligations), true, guard)
+	if tr.refused != "" {
+		o.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for a tool error.")
+		return h.refuseResult(ev, o)
+	}
+	out := doc.encode()
+	o.added = time.Since(o.started)
+	rel := gatewayctl.Release{Status: "forwarded", Digest: digest(out), Bytes: int64(len(out)), Redacted: tr.redacted}
+	verdict := mcp.Pass()
+	if tr.redacted > 0 {
+		rel.Status = "transformed"
+		m, err := ev.Msg.With("error", out)
+		if err != nil {
+			return mcp.Verdict{}, err
+		}
+		verdict = mcp.Replace(m)
+	}
+	h.g.finish(o, rel)
+	return verdict, nil
+}
+
+// resultRequest describes the release of a tool's answer to the agent.
+func (g *Gateway) resultRequest(s *state, rt *route, p *pendingCall) *decision.Request {
+	req := g.request(s, p.caller, rt, decision.ActionToolResult, decision.ChannelGatewayMCP)
+	req.Destination = decision.Destination{ID: p.caller.agentID, Kind: "application", Trust: "approved", Locality: "local"}
+	req.Resources = p.resource
+	if p.outcome != nil && p.outcome.req.Delegation != nil {
+		req.Delegation.ResourceMatch = p.outcome.req.Delegation.ResourceMatch
+	}
+	return req
 }
 
 // result decides on a tool result, resource or prompt before the agent sees it.
@@ -385,25 +443,16 @@ func (h *mcpHook) result(ctx context.Context, s *state, rt *route, p *pendingCal
 	if err != nil {
 		return ev.Refuse(codeRefused, "The tool answered with something that is not valid.", nil)
 	}
-	req := h.g.request(s, p.caller, rt, decision.ActionToolResult, decision.ChannelGatewayMCP)
-	req.Destination = decision.Destination{ID: p.caller.agentID, Kind: "application", Trust: "approved", Locality: "local"}
-	req.Resources = p.resource
-	if p.outcome != nil && p.outcome.req.Delegation != nil {
-		req.Delegation.ResourceMatch = p.outcome.req.Delegation.ResourceMatch
-	}
-	cl := newClaims()
-	var texts []*node
+	req := h.g.resultRequest(s, rt, p)
+	cl := newClaims(rt.fields(p.tool))
 	if sc := doc.get("structuredContent"); sc != nil {
-		cl.claimed[sc] = true
-		walk(sc, "", func(_ string, l *node) { cl.claimed[l] = true })
-		cl.parts = append(cl.parts, &part{where: "structuredContent", doc: sc})
+		cl.record("structuredContent", sc)
 	}
 	content := func(where string, n *node) {
 		each(n, func(i int, c *node) {
 			w := fmt.Sprintf("%s[%d]", where, i)
 			switch c.get("type").str() {
 			case "text":
-				texts = append(texts, c.get("text"))
 				cl.text(w, c.get("text"))
 			case "image", "audio":
 				cl.file(w, c.get("data"), decodeBase64(c.get("data").str(), c.get("mimeType").str(), ""))
@@ -420,28 +469,18 @@ func (h *mcpHook) result(ctx context.Context, s *state, rt *route, p *pendingCal
 		content(fmt.Sprintf("messages[%d]", i), &node{kind: kindArray, kids: []*node{m.get("content")}})
 	})
 	cl.rest(doc)
-	in := inspect(ctx, s.eng, nil, h.g.cfg.Limits, cl.parts)
+	in := inspect(ctx, s.eng, nil, h.g.cfg.Parse, h.g.cfg.Limits, cl.parts)
 	req.Content = &in.summary
 	o := h.g.decide(s, req)
 	if !o.dec.Outcome.Permits() {
 		return h.refuseResult(ev, o)
 	}
-	tr := in.apply(o.dec.Obligations, true, h.g.withholder(p.caller))
+	// Prose next to a record can repeat what minimisation removes; apply cuts
+	// it there too.
+	tr := in.apply(o.dec.Obligations, true, h.g.guard(p.caller))
 	if tr.refused != "" {
 		o.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for a tool result.")
 		return h.refuseResult(ev, o)
-	}
-	if minimizes(o.dec.Obligations) {
-		// Free text next to a record can repeat what minimisation removed. A
-		// text that is not itself a record is checked against the removed
-		// values and cut there.
-		for _, t := range texts {
-			if embedded(t.text) != nil {
-				continue
-			}
-			x := inspectedText{node: t, taints: h.g.ledger.find(p.caller.task(), t.text, h.g.now())}
-			tr.redacted += x.rewrite(nil)
-		}
 	}
 	out := doc.encode()
 	rel := gatewayctl.Release{Status: "forwarded", Digest: digest(out), Bytes: int64(len(out)), Removed: tr.removed, Redacted: tr.redacted}
@@ -488,7 +527,7 @@ func embeddedResource(cl *claims, where string, n *node) {
 func (h *mcpHook) tools(rt *route, ev *mcp.Event) (mcp.Verdict, error) {
 	doc, err := parseJSON(ev.Msg.Result)
 	if err != nil {
-		return mcp.Drop(), nil
+		return mcp.Drop(), nil //nolint:nilerr // a message nobody can read is dropped, not passed
 	}
 	list := doc.get("tools")
 	if list == nil {
@@ -566,10 +605,6 @@ func withMember(params json.RawMessage, key string, value json.RawMessage) json.
 	}
 	n.set(key, v)
 	return n.encode()
-}
-
-func minimizes(obs []decision.Obligation) bool {
-	return slices.ContainsFunc(obs, func(o decision.Obligation) bool { return o.Type == "minimize" })
 }
 
 // withoutMinimize drops field allowlists, which describe records and not call

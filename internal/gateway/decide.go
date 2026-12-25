@@ -87,10 +87,10 @@ func (g *Gateway) serveDecide(w http.ResponseWriter, r *http.Request, s *state) 
 			}
 		}
 	}
-	var parts []*part
+	cl := newClaims(s.names[c.agentID])
 	text := str(in.Text)
 	if in.Text != "" {
-		parts = append(parts, &part{where: "text", node: text})
+		cl.text("text", text)
 	}
 	var rec *node
 	if len(in.Record) > 0 {
@@ -98,19 +98,20 @@ func (g *Gateway) serveDecide(w http.ResponseWriter, r *http.Request, s *state) 
 			writeError(w, "openai", http.StatusBadRequest, "invalid_request", "The record is not valid JSON.", nil)
 			return
 		}
-		parts = append(parts, &part{where: "record", doc: rec})
+		cl.record("record", rec)
 	}
 	if in.File != nil {
 		a := decodeBase64(in.File.Data, "", in.File.Name)
-		parts = append(parts, &part{where: "file", file: a})
+		cl.file("file", nil, a)
 	}
-	ins := inspect(r.Context(), s.eng, g.tainter(c), g.cfg.Limits, parts)
+	guard := g.guard(c)
+	ins := inspect(r.Context(), s.eng, guard.find, g.cfg.Parse, g.cfg.Limits, cl.parts)
 	req.Content = &ins.summary
 	o := g.decide(s, req)
 	out := DecideResponse{Decision: o.dec}
 	status := "advised"
 	if o.dec.Outcome.Permits() {
-		tr := ins.apply(o.dec.Obligations, rt.dest.Locality == "local", g.withholder(c))
+		tr := ins.apply(o.dec.Obligations, rt.dest.Locality == "local", guard)
 		if tr.refused != "" {
 			o.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for this content.")
 			out.Decision, status = o.dec, "withheld"

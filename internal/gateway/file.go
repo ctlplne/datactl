@@ -48,7 +48,8 @@ func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, s *state, rt
 	if oversize {
 		file.err = "larger than the route allows"
 	}
-	in := inspect(r.Context(), s.eng, g.tainter(c), g.cfg.Limits, []*part{{where: "file", file: file}})
+	guard := g.guard(c)
+	in := inspect(r.Context(), s.eng, guard.find, g.cfg.Parse, g.cfg.Limits, []*part{{where: "file", file: file}})
 	in.summary.MediaType = r.Header.Get("Content-Type")
 	in.summary.Digest = digest(data)
 	req.Content = &in.summary
@@ -59,7 +60,7 @@ func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, s *state, rt
 	if !g.permit(w, rt.Protocol, o) {
 		return
 	}
-	if tr := in.apply(o.dec.Obligations, rt.dest.Locality == "local", g.withholder(c)); tr.refused != "" {
+	if tr := in.apply(o.dec.Obligations, rt.dest.Locality == "local", guard); tr.refused != "" {
 		o.refuse(decision.CodeRuleDenied, "The policy requires a change to the file that this gateway cannot make, so the file was not sent.")
 		g.withhold(w, rt.Protocol, o)
 		return

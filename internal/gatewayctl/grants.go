@@ -15,7 +15,7 @@ import (
 )
 
 // GrantTokenType is the type of a signed task grant.
-const GrantTokenType = "datactl-grant+jwt"
+const GrantTokenType = "datactl-grant+jwt" //nolint:gosec // a media type, not a credential
 
 // GrantClaims is the signed content of a task grant. Gateways verify it
 // offline and check revocation in their bundle.

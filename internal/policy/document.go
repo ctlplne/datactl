@@ -158,6 +158,59 @@ type Rule struct {
 	Line        int
 }
 
+// CanApply reports whether the rule could match some request for the action.
+// Conditions on other facts count as open, so the answer errs toward yes.
+func (r *Rule) CanApply(action string) bool {
+	var eval func(c *Cond) (known, value bool)
+	eval = func(c *Cond) (bool, bool) {
+		switch {
+		case c == nil:
+			return false, false
+		case c.Not != nil:
+			k, v := eval(c.Not)
+			return k, !v
+		case len(c.All) > 0:
+			all := true
+			for _, x := range c.All {
+				k, v := eval(x)
+				if k && !v {
+					return true, false
+				}
+				all = all && k
+			}
+			return all, true
+		case len(c.Any) > 0:
+			none := true
+			for _, x := range c.Any {
+				k, v := eval(x)
+				if k && v {
+					return true, true
+				}
+				none = none && k
+			}
+			return none, false
+		case c.Fact != "action":
+			return false, false
+		}
+		var in bool
+		switch v := c.Value.(type) {
+		case string:
+			in = v == action
+		case []any:
+			in = slices.Contains(v, any(action))
+		}
+		switch c.Op {
+		case "eq", "in":
+			return true, in
+		case "ne", "not_in":
+			return true, !in
+		}
+		return false, false
+	}
+	known, value := eval(r.Match)
+	return !known || value
+}
+
 // Document is a parsed policy in datactl.policy/v1 form. It is syntactically
 // valid; Compile checks it against the fact schema.
 type Document struct {

@@ -99,6 +99,8 @@ type Binding struct {
 	Argument     string `json:"argument" maxLength:"200"`
 	ResourceType string `json:"resource_type" maxLength:"60"`
 	Write        bool   `json:"write,omitempty" doc:"The tool changes something"`
+	// Fields translate the tool's own result paths into the names policies use.
+	Fields map[string]string `json:"fields,omitempty" maxProperties:"500" doc:"Policy field name for each result path of this tool, for example status: order.status. A path without an entry keeps its own name."`
 }
 
 // Agent is an identity that may use the gateway.

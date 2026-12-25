@@ -5,7 +5,6 @@ package gateway
 
 import (
 	"fmt"
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ type state struct {
 	routes  map[string]*route
 	agents  map[string]*bundle.Agent // by token hash
 	dests   map[string]*bundle.Destination
+	names   map[string]names // by agent: field names of every tool the agent may use
 	keys    []crypto.PublicKey
 	revoked map[string]bool
 }
@@ -39,11 +39,9 @@ type route struct {
 	upstream *url.URL
 }
 
-func sum(b []byte) [32]byte { return [32]byte(crypto.HashBytes(b)) }
-
 // compile prepares a verified bundle for use.
 func compile(b *bundle.Bundle, detectors []classify.Detector, bundleRule classify.BundleFunc) (*state, error) {
-	s := &state{b: b, routes: map[string]*route{}, agents: map[string]*bundle.Agent{}, dests: map[string]*bundle.Destination{}, revoked: map[string]bool{}}
+	s := &state{b: b, routes: map[string]*route{}, agents: map[string]*bundle.Agent{}, dests: map[string]*bundle.Destination{}, names: map[string]names{}, revoked: map[string]bool{}}
 	if len(b.Policy) > 0 {
 		doc, err := policy.Parse(b.Policy)
 		if err != nil {
@@ -77,7 +75,19 @@ func compile(b *bundle.Bundle, detectors []classify.Detector, bundleRule classif
 		s.routes[r.Name] = &route{Route: r, dest: d, upstream: u}
 	}
 	for i := range b.Agents {
-		s.agents[b.Agents[i].TokenHash] = &b.Agents[i]
+		a := &b.Agents[i]
+		s.agents[a.TokenHash] = a
+		// A record keeps the shape of the tool it came from when the agent
+		// passes it on to a model or another destination.
+		var maps []map[string]string
+		for _, name := range a.Routes {
+			if r := s.routes[name]; r != nil {
+				for _, t := range r.Settings.Bindings {
+					maps = append(maps, t.Fields)
+				}
+			}
+		}
+		s.names[a.ID] = newNames(maps...)
 	}
 	for _, k := range b.GrantKeys {
 		pub, err := crypto.ParsePublicKey(k)
@@ -124,6 +134,17 @@ func hostPort(u *url.URL) (string, int) {
 	return u.Hostname(), port
 }
 
+// fields returns the policy names of one tool's result fields.
+func (r *route) fields(tool string) names {
+	var maps []map[string]string
+	for _, b := range r.Settings.Bindings {
+		if b.Tool == tool {
+			maps = append(maps, b.Fields)
+		}
+	}
+	return newNames(maps...)
+}
+
 // permitted reports whether the destination still lists the upstream host.
 func (r *route) permitted() bool {
 	host, port := hostPort(r.upstream)
@@ -134,5 +155,3 @@ func (r *route) permitted() bool {
 	}
 	return false
 }
-
-func addr(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }

@@ -333,7 +333,7 @@ func (g *Gateway) answerStream(w http.ResponseWriter, r *http.Request, s *state,
 			err = st.releaseWhole(w, rc, begin, held)
 		}
 	}
-	st.finish(w, rt, started, begin, err)
+	st.finish(w, rt, started, err)
 	_ = rc.Flush()
 }
 
@@ -345,7 +345,7 @@ func (st *streamer) event(ctx context.Context, name string, n *node, d *delta) e
 		// Events without text, such as starts, usage and pings. Their strings
 		// are inspected like everything else, because a start event may carry
 		// a first piece of text.
-		cl := newClaims()
+		cl := newClaims(nil)
 		cl.rest(n)
 		return st.passthrough(ctx, name, n, cl.parts)
 	}
@@ -474,7 +474,7 @@ func (st *streamer) flush(ctx context.Context, ch *channel, end bool) error {
 	} else {
 		ch.nextFull = limit + fullEvery
 	}
-	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Limits, []*part{{where: "answer", node: str(text[from:])}})
+	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, []*part{{where: "answer", node: str(text[from:])}})
 	st.merge(in.summary.Classes)
 	matches := in.parts[0].texts[0].matches
 	for i := range matches {
@@ -530,13 +530,15 @@ func (st *streamer) releaseArguments(ctx context.Context, ch *channel, text stri
 		return nil
 	}
 	n := str(text)
-	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Limits, []*part{{where: "tool_call", node: n, doc: embedded(text)}})
+	cl := newClaims(st.s.names[st.c.agentID])
+	cl.text("tool_call", n)
+	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, cl.parts)
 	st.merge(in.summary.Classes)
 	o := st.decide(int64(len(text)))
 	if !o.dec.Outcome.Permits() {
 		return errRefused
 	}
-	tr := in.apply(o.dec.Obligations, true, func(string, string) {})
+	tr := in.apply(o.dec.Obligations, true, st.g.guard(st.c))
 	if tr.refused != "" {
 		return st.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for a tool call.")
 	}
@@ -599,14 +601,14 @@ func (st *streamer) flushAll(ctx context.Context) error {
 
 // passthrough releases an event that adds no channel text.
 func (st *streamer) passthrough(ctx context.Context, name string, n *node, parts []*part) error {
-	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Limits, parts)
+	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, parts)
 	if len(in.summary.Classes) > 0 {
 		st.merge(in.summary.Classes)
 		o := st.decide(st.bytes)
 		if !o.dec.Outcome.Permits() {
 			return errRefused
 		}
-		tr := in.apply(o.dec.Obligations, true, func(string, string) {})
+		tr := in.apply(o.dec.Obligations, true, st.g.guard(st.c))
 		if tr.refused != "" {
 			return st.refuse(decision.CodeRuleDenied, "The policy requires "+tr.refused+", which this gateway cannot do for a stream.")
 		}
@@ -623,7 +625,7 @@ func (st *streamer) collectWhole(n *node) {
 		ch = &channel{}
 		st.chans["whole"] = ch
 	}
-	cl := newClaims()
+	cl := newClaims(nil)
 	cl.rest(n)
 	for _, p := range cl.parts {
 		ch.text.WriteString(p.node.text)
@@ -636,7 +638,7 @@ func (st *streamer) collectWhole(n *node) {
 
 func (st *streamer) releaseWhole(w http.ResponseWriter, rc *http.ResponseController, begin func(), held []frame) error {
 	text := st.chans["whole"].text.String()
-	in := inspect(context.Background(), st.s.eng, nil, st.g.cfg.Limits, []*part{{where: "answer", node: str(text)}})
+	in := inspect(context.Background(), st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, []*part{{where: "answer", node: str(text)}})
 	st.merge(in.summary.Classes)
 	o := st.decide(int64(len(text)))
 	if !o.dec.Outcome.Permits() {
@@ -666,7 +668,7 @@ func patternsOf(o decision.Obligation) map[string]string {
 }
 
 // finish records the stream and tells the client when it was stopped.
-func (st *streamer) finish(w http.ResponseWriter, rt *route, started bool, begin func(), err error) {
+func (st *streamer) finish(w http.ResponseWriter, rt *route, started bool, err error) {
 	if st.last == nil {
 		st.decide(0)
 		if !st.last.dec.Outcome.Permits() && err == nil {

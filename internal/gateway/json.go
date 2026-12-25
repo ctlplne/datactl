@@ -173,16 +173,6 @@ func (n *node) set(key string, v *node) {
 	n.kids = append(n.kids, v)
 }
 
-func (n *node) remove(key string) {
-	for i, k := range n.keys {
-		if k == key {
-			n.keys = append(n.keys[:i:i], n.keys[i+1:]...)
-			n.kids = append(n.kids[:i:i], n.kids[i+1:]...)
-			return
-		}
-	}
-}
-
 func (n *node) str() string {
 	if n == nil || n.kind != kindString {
 		return ""
@@ -190,16 +180,52 @@ func (n *node) str() string {
 	return n.text
 }
 
-// embedded parses a string that holds a JSON object or array, which is how
-// tools usually return records to a model.
-func embedded(s string) *node {
-	t := strings.TrimSpace(s)
-	if len(t) < 2 || t[0] != '{' && t[0] != '[' {
-		return nil
+// piece is a run of prose or one record of a text.
+type piece struct {
+	text string
+	doc  *node
+}
+
+// records splits a text into prose and the JSON objects and lists of objects
+// in it, which is how tools and applications hand records to a model. The
+// pieces joined together are the text. The work is bounded, so brackets that
+// never close cost little.
+func records(s string) []piece {
+	var out []piece
+	at, budget := 0, 8*len(s)+4096
+	for i := 0; i < len(s) && budget > 0; i++ {
+		if s[i] != '{' && s[i] != '[' {
+			continue
+		}
+		dec := json.NewDecoder(strings.NewReader(s[i:]))
+		dec.UseNumber()
+		n, err := parseNode(dec, 0)
+		budget -= int(dec.InputOffset()) + 16
+		if err != nil || !isRecord(n) {
+			continue
+		}
+		end := i + int(dec.InputOffset())
+		if i > at {
+			out = append(out, piece{text: s[at:i]})
+		}
+		out = append(out, piece{text: s[i:end], doc: n})
+		at, i = end, end-1
 	}
-	n, err := parseJSON([]byte(t))
-	if err != nil {
-		return nil
+	if at < len(s) || len(out) == 0 {
+		out = append(out, piece{text: s[at:]})
 	}
-	return n
+	return out
+}
+
+// isRecord tells data from brackets in prose such as "[1]".
+func isRecord(n *node) bool {
+	if n.kind == kindObject {
+		return len(n.keys) > 0
+	}
+	for _, k := range n.kids {
+		if (k.kind == kindObject || k.kind == kindArray) && isRecord(k) {
+			return true
+		}
+	}
+	return false
 }
