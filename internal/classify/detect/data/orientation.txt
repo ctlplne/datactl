@@ -1,0 +1,29 @@
+# Terms for sexual orientation and gender identity used as value words, lower case.
+# Written for datactl. Same licence as the repository.
+gay
+lesbian
+bisexual
+heterosexual
+homosexual
+straight
+asexual
+pansexual
+queer
+transgender
+non-binary
+nonbinary
+schwul
+lesbisch
+bisexuell
+heterosexuell
+homosexuell
+gai
+lesbienne
+bisexuel
+hétérosexuel
+homosexuel
+heterosexual
+homosexual
+bisexual
+eterosessuale
+omosessuale

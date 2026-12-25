@@ -1,0 +1,39 @@
+# Generic political affiliation terms and widely known party names, lower case.
+# Written for datactl. Same licence as the repository.
+democrat
+democratic party
+republican
+republican party
+libertarian
+green party
+labour
+labour party
+conservative
+conservative party
+liberal democrat
+liberal party
+socialist
+social democrat
+communist
+nationalist
+christian democrat
+cdu
+csu
+spd
+fdp
+afd
+die linke
+die grünen
+bündnis 90
+parti socialiste
+les républicains
+rassemblement national
+la france insoumise
+psoe
+partido popular
+podemos
+vox
+lega
+fratelli d'italia
+movimento 5 stelle
+partito democratico

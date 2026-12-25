@@ -54,6 +54,12 @@ type Input struct {
 	Container string
 	// Lang is a BCP 47 tag when known, otherwise empty.
 	Lang string
+	// Kind is the parse.Segment kind as a string ("cell", "code", "text" and so
+	// on), empty when unknown. It lets detectors weigh a segment; classify does
+	// not import parse.
+	Kind string
+
+	scan *Scan // built lazily by Scan
 }
 
 // DetectorInfo identifies a detector and how it may be used.

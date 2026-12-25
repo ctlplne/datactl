@@ -1,0 +1,106 @@
+# Medical conditions, symptoms and diagnoses (English plus common German, French, Spanish names), lower case.
+# Written for datactl from general knowledge; no patient data. Same licence as the repository.
+diabetes
+type 2 diabetes
+type 1 diabetes
+hypertension
+high blood pressure
+asthma
+copd
+cancer
+breast cancer
+lung cancer
+prostate cancer
+leukemia
+leukaemia
+lymphoma
+melanoma
+tumor
+tumour
+depression
+anxiety disorder
+bipolar disorder
+schizophrenia
+ptsd
+adhd
+autism
+dementia
+alzheimer's
+alzheimer
+parkinson's
+parkinson
+epilepsy
+multiple sclerosis
+stroke
+heart failure
+heart attack
+myocardial infarction
+atrial fibrillation
+coronary artery disease
+angina
+hiv
+aids
+hepatitis
+tuberculosis
+covid-19
+covid
+pneumonia
+influenza
+arthritis
+rheumatoid arthritis
+osteoporosis
+fibromyalgia
+migraine
+chronic kidney disease
+kidney failure
+cirrhosis
+crohn's disease
+ulcerative colitis
+celiac disease
+anemia
+anaemia
+hypothyroidism
+hyperthyroidism
+obesity
+eating disorder
+anorexia
+bulimia
+sleep apnea
+glaucoma
+cataract
+psoriasis
+eczema
+lupus
+sepsis
+fracture
+pregnancy
+miscarriage
+infertility
+addiction
+alcoholism
+opioid use disorder
+schizoaffective disorder
+panic disorder
+obsessive compulsive disorder
+diabetes mellitus
+bluthochdruck
+krebs
+depression
+demenz
+herzinsuffizienz
+herzinfarkt
+schlaganfall
+tuberkulose
+hépatite
+cancer du sein
+diabète
+hypertension artérielle
+dépression
+infarctus
+asthme
+diabetes tipo 2
+hipertensión
+cáncer
+depresión
+insuficiencia cardíaca
+infarto

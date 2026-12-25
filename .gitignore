@@ -28,3 +28,5 @@
 *.p12
 /lab/.state/
 coverage.out
+*.test
+*.prof
