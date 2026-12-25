@@ -125,3 +125,15 @@ func CertificateThumbprints(pemText []byte) (sha1Thumb, sha256Thumb string, err 
 
 // HMACSHA256 is the keyed hash that Azure shared key signing uses.
 func HMACSHA256(key, message []byte) []byte { return MAC(key, message) }
+
+// PublicKeyFingerprint names the public half of the key as Snowflake does:
+// "SHA256:" and the base64 of the SHA-256 of its DER encoded
+// SubjectPublicKeyInfo. It is a label of the key and holds no secret.
+func (s *RSASigner) PublicKeyFingerprint() (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(&s.key.PublicKey)
+	if err != nil {
+		return "", errors.New("crypto: the public key cannot be encoded")
+	}
+	sum := sha256.Sum256(der)
+	return "SHA256:" + base64.StdEncoding.EncodeToString(sum[:]), nil
+}

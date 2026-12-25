@@ -193,6 +193,11 @@ type LabelReader interface {
 	ReadLabels(ctx context.Context, scope Scope, emit func(ObjectLabel) error) error
 }
 
+// Lagging is implemented by a Connector whose scanning identity sees a change
+// only later, because the provider builds its views of permissions with a
+// delay. The effect of a change is looked at after this delay.
+type Lagging interface{ ObservationDelay() time.Duration }
+
 // DeltaReader reads changes since a provider cursor. ErrCursorExpired tells the
 // caller to reconcile with a full listing.
 //

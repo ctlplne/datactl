@@ -995,6 +995,112 @@ capabilities:
       works: "Listing, bucket settings and ranged reads against the emulator."
       partial: "IAM, ACLs, soft delete, managed folders, workload identity: fakes only."
       missing: "A real Google account. Organisation and folder IAM, deny policies and group membership are not read."
+  - id: sources.bigquery
+    title: "Discover BigQuery datasets and tables, sample rows and tell who can read them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Google Cloud project"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/bigquery.md]
+    proof:
+      - test: internal/connector/bigquery.TestDiscoverPagesResumesAndKeepsStates
+        asserts: "paging, resume and denied datasets"
+        kind: stand_in
+      - test: internal/connector/bigquery.TestRowsAreListedWithoutAQueryAndTaggedColumnsAreNotAskedFor
+        asserts: "rows are listed without a query, tagged columns are not requested and a filtered table is not empty"
+        kind: stand_in
+      - test: internal/connector/bigquery.TestReadersAgreeWithAnIndependentEvaluator
+        asserts: "the product evaluator agrees with a second one on who can read a table"
+        kind: stand_in
+      - test: internal/connector/bigquery.TestAScanStoresFindingsAndReadersAndNeverCallsATaggedOrFilteredTableClean
+        asserts: "in the product, a scan stores findings and grants and marks tagged tables partial"
+        kind: stand_in
+    unproven: "Never run against Google Cloud: the stand-in was written from the reference pages. Error reasons, row access behaviour of tabledata.list and some field names are assumed where the pages are silent."
+    support:
+      group: "source"
+      name: "Google BigQuery"
+      tried: "A stand-in written here. Never a project."
+      works: "Discovery, sampling, access facts, activity and changes against the stand-in."
+      partial: "Inherited IAM, authorised views and listings follow the reference pages only."
+      missing: "A real project. Deny policies, group members, policy tag readers, row policy grantees and delta."
+  - id: sources.bigquery.changes
+    title: "Remove one BigQuery binding member or dataset entry after review, and put it back"
+    section: "12"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Google Cloud project"
+    surfaces:
+      docs: [docs/operators/sources/bigquery.md]
+    proof:
+      - test: internal/connector/bigquery.TestRemoveOneMemberOrEntryAndPutItBack
+        asserts: "one member or entry is removed with a second service account, observed and restored"
+        kind: stand_in
+      - test: internal/connector/bigquery.TestAColleagueWinsAndALostAnswerIsUncertain
+        asserts: "a stale etag changes nothing and a lost answer is looked up"
+        kind: stand_in
+    unproven: "Never run against Google Cloud."
+  - id: sources.snowflake
+    title: "Discover Snowflake databases, tables, stages and shares, sample rows and tell who can read them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Snowflake account"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/snowflake.md]
+    proof:
+      - test: internal/connector/snowflake.TestDiscoverListsTheCatalogueWithStatesPoliciesAndStableIDs
+        asserts: "the catalogue is listed with stable identifiers, policies, states and quoted names"
+        kind: stand_in
+      - test: internal/connector/snowflake.TestSamplesAreBoundedAndMaskedColumnsAreNeverRead
+        asserts: "samples are bounded, masked columns are not selected and a filtered table is not reported as empty"
+        kind: stand_in
+      - test: internal/connector/snowflake.TestReadersAgreeWithAnIndependentEvaluator
+        asserts: "the product evaluator agrees with a second one on who can read a table"
+        kind: stand_in
+      - test: internal/connector/snowflake.TestAScanStoresFindingsAndReadersAndNeverCallsAMaskedOrFilteredTableClean
+        asserts: "in the product, a scan stores findings and grants and marks masked tables partial"
+        kind: stand_in
+      - test: internal/connector/snowflake.TestCheckNamesWhatIsMissingPerOperationAndWhatIsTooMuch
+        asserts: "missing rights are named per operation and excess rights are listed"
+        kind: stand_in
+    unproven: "Never run against a Snowflake account: the stand-in was written from the reference pages, and there is no emulator. Error codes, the output of SHOW and the rows of the account views are assumed where the pages are silent."
+    support:
+      group: "source"
+      name: "Snowflake"
+      tried: "A stand-in written here. Never an account."
+      works: "Discovery, sampling, access facts, activity and changes against the stand-in."
+      partial: "Masking through tags, database roles and shares follow the reference pages only."
+      missing: "A real account. Secure views, procedures, policy logic and future grants are not evaluated."
+  - id: sources.snowflake.changes
+    title: "Revoke one Snowflake privilege or role after review, and grant it again"
+    section: "12"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Snowflake account"
+    surfaces:
+      docs: [docs/operators/sources/snowflake.md]
+    proof:
+      - test: internal/connector/snowflake.TestRevokeAndGiveBackEveryKind
+        asserts: "one privilege, role or database role is revoked with a second user, observed and granted again"
+        kind: stand_in
+      - test: internal/connector/snowflake.TestChangesRefuseWhatTheyShould
+        asserts: "forged references, grants of Snowflake itself and cut lists are refused"
+        kind: stand_in
+      - test: internal/changes.TestAProviderThatShowsChangesLateIsObservedLate
+        asserts: "the effect is looked at after the delay of the provider"
+        kind: stand_in
+    unproven: "Never run against a Snowflake account."
   - id: sources.googleworkspace
     title: "Discover Google Workspace drives, mailboxes and who can reach them"
     section: "6"

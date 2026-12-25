@@ -52,6 +52,12 @@ type world struct {
 
 func newWorld(t *testing.T, lines ...string) *world {
 	t.Helper()
+	return newWorldOf(t, "estate", lines...)
+}
+
+// newWorldOf is newWorld with a source of another registered kind.
+func newWorldOf(t *testing.T, kind string, lines ...string) *world {
+	t.Helper()
 	w := &world{t: t}
 	estate.Reset(lines...)
 	w.Env = apitest.New(t, func(e *apitest.Env) []api.Extension {
@@ -79,7 +85,7 @@ func newWorld(t *testing.T, lines ...string) *world {
 		t.Fatal(err)
 	}
 	var src sources.Source
-	w.admin.Must("POST", "/api/v1/sources", map[string]any{"kind": "estate", "name": "Estate", "description": "", "site_id": "", "environment": "production",
+	w.admin.Must("POST", "/api/v1/sources", map[string]any{"kind": kind, "name": "Estate", "description": "", "site_id": "", "environment": "production",
 		"settings": map[string]string{"label": "x", "change_user": "fixer"}, "secrets": map[string]string{"change_password": "correct horse"}, "scope": map[string]any{}, "budget": map[string]any{},
 		"read_mode": "metadata", "schedule": "manual", "quiet_hours": []any{}, "version": 0}, &src)
 	w.admin.Must("POST", "/api/v1/sources/"+src.ID+"/check", map[string]any{}, nil)

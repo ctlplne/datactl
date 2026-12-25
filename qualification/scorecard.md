@@ -31,9 +31,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | privacy | 5 | 0 | 0 | 5 |
 | risk | 1 | 0 | 0 | 1 |
 | scan | 0 | 1 | 0 | 1 |
-| sources | 9 | 12 | 11 | 32 |
+| sources | 9 | 16 | 11 | 36 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 30 | 53 | 35 | 118 |
+| **all** | 30 | 57 | 35 | 122 |
 
 ## Rows by strongest evidence
 
@@ -62,11 +62,11 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | privacy | 0 | 0 | 0 | 5 | 5 |
 | risk | 0 | 0 | 0 | 1 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 12 | 2 | 4 | 14 | 32 |
+| sources | 12 | 2 | 4 | 18 | 36 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 52 | 2 | 22 | 42 | 118 |
+| **all** | 52 | 2 | 22 | 46 | 122 |
 
-Rows in total: 118.
+Rows in total: 122.
 
 ## Findings by severity
 

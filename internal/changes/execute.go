@@ -397,7 +397,7 @@ func (s *Service) halt(ctx context.Context, tx db.Tx, tenant ids.UUID, r *row, n
 		return err
 	}
 	if name == "canary" {
-		if err := s.enqueue(ctx, tx, tenant, r.site, r.id, JobObserve, 8); err != nil {
+		if err := s.observeLater(ctx, tx, tenant, r); err != nil {
 			return err
 		}
 	}

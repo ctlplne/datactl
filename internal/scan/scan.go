@@ -750,7 +750,18 @@ func (r *run) inspectTable(ctx context.Context, s connector.Session, eng *classi
 		out.Detail["nested_values"] = nested
 	}
 	out.Report = insp.Report()
+	// What a policy hides from this reader was not inspected, so the table is
+	// never reported as read, let alone as empty.
+	var masked []string
+	for _, c := range it.Columns {
+		if c.Masked != "" {
+			masked = append(masked, c.Name)
+		}
+	}
 	switch {
+	case len(masked) > 0:
+		out.State, out.Reason = "partial", "masked_columns"
+		out.Detail["masked"] = masked
 	case stats.Rows == 0 && stats.Complete:
 		out.State = "empty"
 	case stats.Complete:

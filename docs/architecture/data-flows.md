@@ -63,6 +63,8 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `microsoft365` | The hosts of the chosen cloud: `login.microsoftonline.com` and `graph.microsoft.com` for the public one, and for downloads the tenant's own `<name>.sharepoint.com` and `<name>-my.sharepoint.com`. See [the source page](../operators/sources/microsoft365.md) |
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
 | `googleworkspace` | `oauth2.googleapis.com`, `www.googleapis.com`, `admin.googleapis.com`, `gmail.googleapis.com` when mail is read, `drivelabels.googleapis.com` with labels, the STS and IAM Credentials hosts with federation. See [the source page](../operators/sources/googleworkspace.md) |
+| `bigquery` | `bigquery.googleapis.com`, `cloudresourcemanager.googleapis.com`, `iam.googleapis.com`, `analyticshub.googleapis.com` when listings are read, and Google's token hosts or the metadata server. See [the source page](../operators/sources/bigquery.md) |
+| `snowflake` | The account host below `snowflakecomputing.com` or `snowflakecomputing.cn`: statements and, with OAuth, the token request. See [the source page](../operators/sources/snowflake.md) |
 
 ## Parser child
 
@@ -170,6 +172,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/netx` | The allow list that the others dial through |
 | `internal/connector` | Gives each connector its egress policy |
 | `internal/connector/azureblob` | Source reads and token requests |
+| `internal/connector/bigquery` | Source reads and reviewed removals |
 | `internal/connector/cloudhttp` | HTTP client and token requests of the cloud connectors |
 | `internal/connector/files` | Holds the egress type; opens no connection |
 | `internal/connector/gcs` | Source reads and token requests |
@@ -181,6 +184,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/postgres` | Source reads and reviewed changes |
 | `internal/connector/redis` | Source reads |
 | `internal/connector/s3` | Source reads and account reads |
+| `internal/connector/snowflake` | Source reads, token requests and reviewed revocations |
 | `internal/scan` | Builds the egress policy of a source |
 | `internal/sources` | Checks the addresses of a source |
 | `internal/gateway` | Destinations and the control plane |

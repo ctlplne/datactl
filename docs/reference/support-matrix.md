@@ -24,6 +24,8 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Blob Storage | implemented | emulator | Azurite 3.35.0 (emulator) and fakes |
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
+| Google BigQuery | implemented | none | A stand-in written here. Never a project. |
+| Snowflake | implemented | none | A stand-in written here. Never an account. |
 | Google Workspace | implemented | none | A stand-in written here. Never a tenant. |
 | OpenLDAP | verified | real counterpart | OpenLDAP 2.4.57 |
 | Samba AD | verified | real counterpart | Samba domain controller (amd64, CI) |
@@ -157,6 +159,26 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real Google account. Organisation and folder IAM, deny policies and group membership are not read. |
 | Ledger row | `sources.gcs` |
 | Read | [gcs.md](../operators/sources/gcs.md) |
+
+### Google BigQuery
+
+| | |
+|---|---|
+| Works | Discovery, sampling, access facts, activity and changes against the stand-in. |
+| Partial | Inherited IAM, authorised views and listings follow the reference pages only. |
+| Missing or unproven | A real project. Deny policies, group members, policy tag readers, row policy grantees and delta. |
+| Ledger row | `sources.bigquery` |
+| Read | [bigquery.md](../operators/sources/bigquery.md) |
+
+### Snowflake
+
+| | |
+|---|---|
+| Works | Discovery, sampling, access facts, activity and changes against the stand-in. |
+| Partial | Masking through tags, database roles and shares follow the reference pages only. |
+| Missing or unproven | A real account. Secure views, procedures, policy logic and future grants are not evaluated. |
+| Ledger row | `sources.snowflake` |
+| Read | [snowflake.md](../operators/sources/snowflake.md) |
 
 ### Google Workspace
 

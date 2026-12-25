@@ -27,6 +27,7 @@ import (
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/azureblob"
+	"github.com/ctlplne/datactl/internal/connector/bigquery"
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
 	"github.com/ctlplne/datactl/internal/connector/googleworkspace"
@@ -37,6 +38,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/s3"
+	"github.com/ctlplne/datactl/internal/connector/snowflake"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/evidence"
@@ -75,6 +77,8 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	gcs.Register()
 	microsoft365.Register()
 	googleworkspace.Register()
+	snowflake.Register()
+	bigquery.Register()
 })
 
 // App is the assembled product.

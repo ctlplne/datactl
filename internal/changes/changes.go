@@ -438,6 +438,24 @@ func (s *Service) enqueue(ctx context.Context, tx db.Tx, tenant, site, id ids.UU
 	return err
 }
 
+// observeLater queues the look at the effect of a change. A source whose
+// scanning account sees changes late is looked at after that delay, or every
+// change would be reported as not confirmed.
+func (s *Service) observeLater(ctx context.Context, tx db.Tx, tenant ids.UUID, r *row) error {
+	var kind string
+	if err := tx.QueryRow(ctx, "SELECT kind FROM sources WHERE id = $1", r.source.String()).Scan(&kind); err != nil {
+		return err
+	}
+	spec := jobs.Spec{Kind: JobObserve, Site: r.site, Payload: payload{ids.Format("chg", r.id)}, DedupeKey: r.id.String(), Priority: 10, MaxAttempts: 8}
+	if c, ok := connector.Lookup(kind); ok {
+		if l, ok := c.(connector.Lagging); ok {
+			spec.RunAt = s.now().Add(l.ObservationDelay())
+		}
+	}
+	_, _, err := jobs.Enqueue(ctx, tx, tenant, spec)
+	return err
+}
+
 func target(id ids.UUID) audit.Target {
 	return audit.Target{Type: "change", ID: ids.Format("chg", id)}
 }
@@ -780,7 +798,7 @@ func (s *Service) close(ctx context.Context, tx db.Tx, tenant ids.UUID, r *row, 
 		return err
 	}
 	if applied != nil {
-		if err := s.enqueue(ctx, tx, tenant, r.site, r.id, JobObserve, 8); err != nil {
+		if err := s.observeLater(ctx, tx, tenant, r); err != nil {
 			return err
 		}
 	}

@@ -24,7 +24,7 @@ import (
 
 // ContentKinds are object kinds whose content can be inspected. Containers
 // such as databases and buckets have no content of their own.
-var ContentKinds = []string{"table", "view", "materialized_view", "file", "message", "collection", "index", "keyspace", "document", "record_type"}
+var ContentKinds = []string{"table", "view", "materialized_view", "external_table", "snapshot", "file", "message", "collection", "index", "keyspace", "document", "record_type"}
 
 // HasContent reports whether an object kind is inspected.
 func HasContent(kind string) bool { return slices.Contains(ContentKinds, kind) }

@@ -75,6 +75,10 @@ func rulesFor(kind string) *rules {
 		return &mongoRules
 	case "microsoft365":
 		return &microsoft365Rules
+	case "snowflake":
+		return &snowflakeRules
+	case "bigquery":
+		return &bigqueryRules
 	}
 	return &genericRules
 }
@@ -493,4 +497,77 @@ var microsoft365Rules = rules{
 		return audience.Attributes["excludes_outside"] != "true" || !p.Outside()
 	},
 	missing: "Members of SharePoint site groups, site collection administrators, mailbox delegates, permissions of lists and policies such as conditional access or sharing restrictions of the tenant are not read, so further people may have access, and a policy may stop some who are listed.",
+}
+
+// Snowflake ---------------------------------------------------------------------
+
+// Rights are additive and there are no denials. A role holds what the roles
+// and database roles granted to it hold. A user holds at sign-in what PUBLIC
+// and the active roles hold; another granted role needs USE ROLE. PUBLIC is a
+// role that every user and role has, so what was granted to it comes along.
+// Reading a table or stage also needs USAGE, or ownership, on its database and
+// schema. A right on a database or schema passes on only where the connector
+// says so, such as MANAGE GRANTS or IMPORTED PRIVILEGES. Row access and masking
+// policies limit what a reader sees; their logic is not evaluated.
+var snowflakeRules = rules{
+	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, !e.Inherits, e.Condition },
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	joins: func(audience, p *Principal) bool { return audience.Kind == "everyone" && p.Kind != "external" },
+	limits: func(e *Evaluator, _ *Grant, _ *Principal, _ map[ids.UUID]hold) []string {
+		var out []string
+		if p := e.o.Protection["row_access_policy"]; p != "" {
+			out = append(out, "only the rows that the row access policy "+p+" allows")
+		} else if e.o.Protection["row_level_security"] == "unknown" {
+			out = append(out, "whether a row access policy hides rows is unknown")
+		}
+		return out
+	},
+	needs: func(o *Object, action string) []need {
+		if o.Kind == "database" || o.Kind == "schema" || action == "admin" || action == "share" {
+			return nil
+		}
+		var out []need
+		for _, c := range o.Within {
+			if c.Kind == "database" || c.Kind == "schema" {
+				out = append(out, need{what: "USAGE on " + c.Kind + " " + c.Name, on: c, ok: func(g *Grant) bool {
+					return g.Native == "USAGE" || g.Native == "OWNERSHIP" || g.Native == "IMPORTED PRIVILEGES"
+				}})
+			}
+		}
+		return out
+	},
+	missing: "Secure views, stored procedures with owner's rights, the logic of row access and masking policies, session policies, network policies and future grants are not evaluated, and ACCOUNT_USAGE shows grants up to three hours late.",
+}
+
+// BigQuery ---------------------------------------------------------------------
+
+// IAM and dataset entries add up, and a right on a project or dataset covers
+// what is in it. Conditions stay as text and keep the answer open. A group of
+// people that stands for an authorised view passes on what it may read under
+// that condition. Deny policies are not read. Row access policies and policy
+// tags limit what a reader gets; who they let through is not read.
+var bigqueryRules = rules{
+	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Condition },
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	limits: func(e *Evaluator, _ *Grant, _ *Principal, _ map[ids.UUID]hold) []string {
+		var out []string
+		switch e.o.Protection["row_level_security"] {
+		case "enabled":
+			out = append(out, "only the rows that the row access policies allow, which may be none")
+		case "unknown":
+			out = append(out, "whether a row access policy hides rows is unknown")
+		}
+		return out
+	},
+	missing: "IAM deny policies, principal access boundaries, VPC Service Controls, the members of groups and domains, who may read columns with a policy tag and the grantees of row access policies are not read.",
 }
