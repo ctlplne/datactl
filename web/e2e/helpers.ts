@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readState, writeState, type Person } from "./state";
 
@@ -33,13 +33,19 @@ export function totpAt(secret: string, step: number): string {
   return String(n).padStart(6, "0");
 }
 
-const lastStep = new Map<string, number>();
+// The last step used with each secret. It is kept in a file, because every browser engine runs in a process of its own,
+// and the server remembers what the one before has used.
+const stepsFile = () => path.join(stateDir(), "used-steps.json");
+const usedSteps = (): Record<string, number> => (existsSync(stepsFile()) ? (JSON.parse(readFileSync(stepsFile(), "utf8")) as Record<string, number>) : {});
+function markUsed(secret: string, step: number): void {
+  writeFileSync(stepsFile(), JSON.stringify({ ...usedSteps(), [secret]: step }), { mode: 0o600 });
+}
 /** A code the server has not seen yet: it refuses a step it already accepted, so wait for the next one when needed. */
 export async function freshCode(secret: string): Promise<string> {
   for (;;) {
     const step = Math.floor(Date.now() / 30_000);
-    if (step > (lastStep.get(secret) ?? 0)) {
-      lastStep.set(secret, step);
+    if (step > (usedSteps()[secret] ?? 0)) {
+      markUsed(secret, step);
       return totpAt(secret, step);
     }
     await new Promise((r) => setTimeout(r, 1000));
@@ -47,7 +53,7 @@ export async function freshCode(secret: string): Promise<string> {
 }
 /** Marks the step the server accepted while enrolling, so that the next sign in waits for a later one. */
 export function noteUsed(secret: string): void {
-  lastStep.set(secret, Math.floor(Date.now() / 30_000));
+  markUsed(secret, Math.floor(Date.now() / 30_000));
 }
 
 export function person(key: string): Person {
