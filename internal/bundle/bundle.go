@@ -1,0 +1,157 @@
+// Package bundle defines what an enforcement point needs to decide on its own:
+// the approved policy, registered destinations, routes, agents, grant keys,
+// revocations and the tenant's classification rules, signed as one document.
+package bundle
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/canon"
+	"github.com/ctlplne/datactl/internal/classifiers"
+	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/decision"
+)
+
+// Schema identifies the format.
+const Schema = "datactl.bundle/v1"
+
+// Bundle is the signed content.
+type Bundle struct {
+	Schema         string              `json:"schema"`
+	Tenant         string              `json:"tenant"`
+	Group          string              `json:"group"`
+	Sequence       int64               `json:"sequence"`
+	IssuedAt       time.Time           `json:"issued_at"`
+	NotAfter       time.Time           `json:"not_after"`
+	StaleAfter     int64               `json:"stale_after_seconds"`
+	OnStale        string              `json:"on_stale"` // deny or continue
+	Mode           decision.Mode       `json:"mode"`
+	Policy         json.RawMessage     `json:"policy,omitempty"` // canonical policy document; absent before the first deployment
+	PolicySet      string              `json:"policy_set,omitempty"`
+	PolicyRevision int64               `json:"policy_revision,omitempty"`
+	PolicyDigest   string              `json:"policy_digest,omitempty"`
+	Destinations   []Destination       `json:"destinations"`
+	Routes         []Route             `json:"routes"`
+	Agents         []Agent             `json:"agents"`
+	GrantKeys      []string            `json:"grant_keys"`
+	RevokedGrants  []string            `json:"revoked_grants"`
+	Rules          classifiers.RuleSet `json:"rules"`
+}
+
+// Destination is a place data may go.
+type Destination struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Trust       string `json:"trust"`
+	Locality    string `json:"locality"`
+	Provider    string `json:"provider,omitempty"`
+	Account     string `json:"account,omitempty"`
+	AccountType string `json:"account_type,omitempty"`
+	Region      string `json:"region,omitempty"`
+	Hosts       []Host `json:"hosts"`
+}
+
+// Host is one network address of a destination.
+type Host struct {
+	Host string `json:"host" maxLength:"253"`
+	Port int    `json:"port" minimum:"1" maximum:"65535"`
+}
+
+// Route is one path through the gateway to an upstream.
+type Route struct {
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Kind          string        `json:"kind"`     // model, mcp or file
+	Protocol      string        `json:"protocol"` // openai, anthropic, ollama, mcp or http
+	Upstream      string        `json:"upstream"`
+	DestinationID string        `json:"destination_id"`
+	Credential    string        `json:"credential,omitempty"`
+	Settings      RouteSettings `json:"settings"`
+}
+
+// RouteSettings tune one route.
+type RouteSettings struct {
+	// CredentialHeader carries the upstream credential; Authorization with a
+	// Bearer prefix when empty.
+	CredentialHeader string `json:"credential_header,omitempty" maxLength:"100"`
+	MaxRequestBytes  int64  `json:"max_request_bytes,omitempty" minimum:"0" maximum:"268435456"`
+	MaxResponseBytes int64  `json:"max_response_bytes,omitempty" minimum:"0" maximum:"268435456"`
+	// Stream is "window" (hold back enough text to catch a split value) or
+	// "hold" (release only after full inspection).
+	Stream string `json:"stream,omitempty" enum:"window,hold,"`
+	// Models restricts which model names callers may ask for; empty allows any.
+	Models []string `json:"models,omitempty" maxItems:"100"`
+	// Bindings tie tool arguments to the resource a grant must name.
+	Bindings []Binding `json:"bindings,omitempty" maxItems:"200"`
+	// Tools pins approved tool definitions by digest. A changed definition is
+	// held until someone reviews it.
+	Tools map[string]string `json:"tools,omitempty"`
+}
+
+// Binding says which argument of a tool identifies the resource.
+type Binding struct {
+	Tool         string `json:"tool" maxLength:"200"`
+	Argument     string `json:"argument" maxLength:"200"`
+	ResourceType string `json:"resource_type" maxLength:"60"`
+	Write        bool   `json:"write,omitempty" doc:"The tool changes something"`
+}
+
+// Agent is an identity that may use the gateway.
+type Agent struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Kind      string   `json:"kind"` // agent or application
+	TokenHash string   `json:"token_hash"`
+	Purpose   string   `json:"purpose"`
+	Routes    []string `json:"routes"` // route names; empty allows none
+	Owner     string   `json:"owner,omitempty"`
+}
+
+// Signed is a bundle with its signature as delivered.
+type Signed struct {
+	Payload   string `json:"payload"` // exact canonical JSON that was signed
+	KeyID     string `json:"key_id"`
+	Signature string `json:"signature"` // base64
+}
+
+// Lifetime is how long a gateway may keep using a bundle without any contact.
+const Lifetime = 30 * 24 * time.Hour
+
+// Sign serialises and signs a bundle.
+func Sign(b *Bundle, key crypto.SigningKey) (*Signed, error) {
+	payload, err := canon.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	return &Signed{Payload: string(payload), KeyID: key.Public().ID(), Signature: base64.StdEncoding.EncodeToString(key.Sign(payload))}, nil
+}
+
+// ErrUntrusted means a bundle is not signed by a trusted key.
+var ErrUntrusted = errors.New("bundle: the signature does not verify with a trusted key")
+
+// Verify checks the signature and decodes the bundle.
+func Verify(s *Signed, trusted []crypto.PublicKey) (*Bundle, error) {
+	sig, err := base64.StdEncoding.DecodeString(s.Signature)
+	if err != nil {
+		return nil, ErrUntrusted
+	}
+	for _, k := range trusted {
+		if k.Purpose != crypto.PurposeBundle || k.ID() != s.KeyID || !k.Verify([]byte(s.Payload), sig) {
+			continue
+		}
+		var b Bundle
+		if err := json.Unmarshal([]byte(s.Payload), &b); err != nil {
+			return nil, fmt.Errorf("bundle: %w", err)
+		}
+		if b.Schema != Schema {
+			return nil, fmt.Errorf("bundle: this version reads %s, the bundle is %s", Schema, b.Schema)
+		}
+		return &b, nil
+	}
+	return nil, ErrUntrusted
+}
