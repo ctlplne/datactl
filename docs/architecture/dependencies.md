@@ -53,12 +53,28 @@ Avro files are read by our own bounded reader in `internal/parse/avro.go`. The c
 
 ## Console
 
+Direct runtime dependencies of the console in `web/`. Exact versions are in `web/package.json` and `web/package-lock.json`. Fonts are served from the binary; the console loads nothing from another host.
+
 | Package | Licence | Used for |
 |---|---|---|
+| `react`, `react-dom` | MIT | The user interface. |
+| `react-router-dom` | MIT | Routes, deep links and filters kept in the address. |
+| `@tanstack/react-query` | MIT | Loading, paging and refreshing API data with one cache. |
+| `react-hook-form`, `@hookform/resolvers`, `zod` | MIT | Forms with real validation (setup, invitation) and one schema per form. |
+| `lucide-react` | ISC | Icons. Only the icons used are bundled. |
+| `clsx`, `tailwind-merge` | MIT | Composing class names without conflicts. |
+| `yaml` | ISC | Reading and writing policy documents in the rule builder, so that the builder and the text show the same document. The server stays the authority and checks every document. |
+| `qrcode-generator` | MIT | Drawing the authenticator QR code in the browser as SVG, so the secret never leaves the page. |
+| `@fontsource-variable/sora`, `@fontsource-variable/syne`, `@fontsource/dm-mono` | OFL-1.1 (font files), MIT (packaging) | The interface typeface, the wordmark typeface and the machine data typeface, served from the binary. |
 
 ## Development and test only
 
 | Tool or module | Licence | Used for |
 |---|---|---|
+| `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/postcss`, `postcss`, `terser`, `typescript` | MIT, Apache-2.0 | Building the console into `internal/webui/dist`. |
+| `openapi-typescript` | MIT | Generating `web/src/lib/api.gen.ts` from `api/openapi.json`; the build fails when the file is stale. |
+| `vitest`, `jsdom`, `@testing-library/*` | MIT | Unit and component tests of the console. |
+| `@playwright/test`, `@axe-core/playwright` | Apache-2.0, MPL-2.0 | Browser tests against the real binary, and accessibility checks of every screen. |
+| `eslint`, `typescript-eslint`, `eslint-plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`, `globals` | MIT, ISC | Static checks of the console. |
 | MinIO server and `mc` | AGPL-3.0 | A real S3-compatible store for connector tests and the evaluation lab, run as separate programs. Never linked, never shipped. |
 | `github.com/modelcontextprotocol/go-sdk` | MIT and Apache-2.0 | `internal/mcp/conformance` only: the official Model Context Protocol SDK, used as an independent client and server to prove `internal/mcp`. No product package imports it. Its transitive modules (`google/jsonschema-go`, `golang.org/x/oauth2`, `segmentio/encoding`, `yosida95/uritemplate`) are permissive and test-only. |

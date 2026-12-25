@@ -10,7 +10,7 @@ The connector never changes the directory. A session sends a bind, searches, the
 |---|---|
 | OpenLDAP 2.4.57 (`osixia/openldap:1.5.0`) over LDAPS, StartTLS and clear text | Run against the real server: check, principals, memberships, comparison with the server's own answers, wire audit, failures, the default size limit, a connection cut in the middle, scale. |
 | Active Directory, protocol shape | Simulated. An in-process LDAP responder returns AD-shaped entries (binary SID and GUID values built at run time, `member;range=` chunks, `msDS-User-Account-Control-Computed`, tokenGroups, a Deleted Objects container). It proves the connector's reading of AD responses. It does not prove AD behaves that way. |
-| Samba AD | **Not run yet.** A test compares nested membership with `tokenGroups` and the in-chain matching rule (`1.2.840.113556.1.4.1941`) of a Samba domain controller (`samba_test.go`, build tag `connectors`). It needs an amd64 host and has not been executed. Treat the Active Directory connector as unproven until this line changes. |
+| Samba AD | Real domain controller, in CI on amd64 (`samba_test.go`, build tag `connectors`): nested membership of 120 accounts equals `tokenGroups`, and that of 120 accounts and 20 groups in a cycle equals the in-chain matching rule (`1.2.840.113556.1.4.1941`); a group that needs range retrieval is read completely; the bind account is found and its administrative rights are reported. |
 | 389 Directory Server | Presets and attribute handling are written from the product documentation. Not run against a server. |
 | Incremental reads | `uSNChanged`, `invocationId` and Deleted Objects: simulated only. `modifyTimestamp` and `contextCSN`: simulated only (the OpenLDAP container was not used for them). |
 | Referral following | Simulated only. |
@@ -205,7 +205,7 @@ The target is 200,000 users and 50,000 groups with one group of 100,000 members.
 | Loading the server | 200,000 users and 50,006 groups took 4 min 42 s and 6 min 16 s with six writers. These are test-setup times, not connector times. |
 | Machine | Apple silicon, 10 cores, 32 GiB for the Docker VM, shared and heavily loaded throughout: load average between 57 and 67 on 10 cores. Times are therefore an upper bound for an idle machine and carry no promise. |
 
-Active Directory ranges were exercised at 4 values per range in the simulated tests and at the real 1,500 only in a Samba test that has not run (see above). A 100,000-member group was read from OpenLDAP in one entry, not through ranges.
+Active Directory ranges were exercised at 4 values per range in the simulated tests and at the real 1,500 against a Samba domain controller. A 100,000-member group was read from OpenLDAP in one entry, not through ranges.
 
 OpenLDAP's default limit of 500 entries applies to paged searches. A bind account with the default limits against 700 users returned 529 principals and the read ended as incomplete with `size_limit`; that was run against the real server.
 

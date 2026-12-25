@@ -42,7 +42,17 @@ func TestSignInLifecycle(t *testing.T) {
 	if status, code := second.Do("DELETE", "/api/v1/session", nil, nil); status != http.StatusForbidden || code != "csrf" {
 		t.Fatalf("unsafe request without a CSRF token: %d %s", status, code)
 	}
-	second.CSRF = s.CSRF
+	// A page that was loaded again asks for the token. Another session has another.
+	var again api.SessionBody
+	second.Must("GET", "/api/v1/session", nil, &again)
+	if again.CSRF != s.CSRF || again.CSRF == "" || again.CSRF == me.CSRF {
+		t.Fatalf("the token of a session: %q, then %q; of another one %q", s.CSRF, again.CSRF, me.CSRF)
+	}
+	second.CSRF = me.CSRF
+	if status, code := second.Do("DELETE", "/api/v1/session", nil, nil); status != http.StatusForbidden || code != "csrf" {
+		t.Fatalf("the token of another session: %d %s", status, code)
+	}
+	second.CSRF = again.CSRF
 	second.Must("DELETE", "/api/v1/session", nil, nil)
 	if status, _ := second.Do("GET", "/api/v1/session", nil, nil); status != http.StatusUnauthorized {
 		t.Fatalf("a signed-out session still works: %d", status)

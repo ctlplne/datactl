@@ -112,7 +112,7 @@ type Principal struct {
 	Site           ids.UUID
 
 	Session     ids.UUID // set for cookie sessions
-	CSRFHash    []byte
+	CSRF        string   // for a session; what its unsafe requests have to carry
 	Token       ids.UUID // set for API tokens
 	Method      string
 	MFAAt       *time.Time

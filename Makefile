@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint fmt vet check console console-test ledgers vuln secrets test-connectors test-directories help
+.PHONY: all build test race lint fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-directories help
 
 all: build
 
@@ -43,11 +43,14 @@ ledgers: ## Validate the qualification ledgers
 vuln: ## Check dependencies for known vulnerabilities
 	govulncheck ./...
 
-console: ## Build the web console into web/dist
+console: ## Build the web console into internal/webui/dist, where the binary embeds it
 	cd web && npm ci && npm run build
 
 console-test: ## Type check, lint and unit test the console
 	cd web && npm run check
+
+console-e2e: ## Run the browser tests against the real binary (needs initdb on PATH or E2E_POSTGRES_BIN)
+	cd web && npm run e2e
 
 secrets: ## Look for credentials in the history of this branch, as CI does
 	$(GO) run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner --log-opts=HEAD .

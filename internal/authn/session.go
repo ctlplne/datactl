@@ -65,11 +65,9 @@ type ClaimInput struct {
 	UserAgent  string
 }
 
-// SignedIn is a new session. Token goes into the cookie and CSRF into the
-// response body; neither is stored.
+// SignedIn is a new session. Token goes into the cookie and is not stored.
 type SignedIn struct {
 	Token     string
-	CSRF      string
 	ExpiresAt time.Time
 	Principal *Principal
 }
@@ -273,12 +271,12 @@ func (s *Service) startSession(ctx context.Context, tx db.Tx, tenant, user ids.U
 	if err := s.loadUser(ctx, tx, p); err != nil {
 		return nil, err
 	}
-	token, csrf := crypto.NewToken(TokenSession), crypto.NewToken("csrf")
+	token := crypto.NewToken(TokenSession)
 	now := s.now()
 	expires := now.Add(s.cfg.SessionLifetime)
-	p.CSRFHash = crypto.HashToken(csrf)
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions (tenant_id, id, user_id, token_hash, csrf_hash, method, created_at, last_seen_at, expires_at, idle_until, ip, user_agent)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,$11)`, tenant.String(), p.Session.String(), user.String(), crypto.HashToken(token), p.CSRFHash, method,
+	p.CSRF = csrfOf(token)
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions (tenant_id, id, user_id, token_hash, method, created_at, last_seen_at, expires_at, idle_until, ip, user_agent)
+		VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10)`, tenant.String(), p.Session.String(), user.String(), crypto.HashToken(token), method,
 		now, expires, now.Add(s.cfg.SessionIdle), clip(hostOnly(remote), 100), clip(agent, 300)); err != nil {
 		return nil, err
 	}
@@ -289,7 +287,7 @@ func (s *Service) startSession(ctx context.Context, tx db.Tx, tenant, user ids.U
 		Target: audit.Target{Type: "session", ID: ids.Format("ses", p.Session)}, Detail: map[string]any{"method": method, "second_factor": p.MFAState()}}); err != nil {
 		return nil, err
 	}
-	return &SignedIn{Token: token, CSRF: csrf, ExpiresAt: expires, Principal: p}, nil
+	return &SignedIn{Token: token, ExpiresAt: expires, Principal: p}, nil
 }
 
 // Authenticate resolves a bearer or cookie token.
@@ -328,12 +326,12 @@ func (s *Service) session(ctx context.Context, token string) (*Principal, error)
 	if err != nil {
 		return nil, err
 	}
-	p := &Principal{Tenant: tenant, Session: sid}
+	p := &Principal{Tenant: tenant, Session: sid, CSRF: csrfOf(token)}
 	err = s.inTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
 		var user string
 		var idle, seen time.Time
-		err := tx.QueryRow(ctx, "SELECT user_id::text, csrf_hash, method, mfa_at, idle_until, last_seen_at FROM sessions WHERE id = $1 AND revoked_at IS NULL", sid.String()).
-			Scan(&user, &p.CSRFHash, &p.Method, &p.MFAAt, &idle, &seen)
+		err := tx.QueryRow(ctx, "SELECT user_id::text, method, mfa_at, idle_until, last_seen_at FROM sessions WHERE id = $1 AND revoked_at IS NULL", sid.String()).
+			Scan(&user, &p.Method, &p.MFAAt, &idle, &seen)
 		if db.IsNoRows(err) {
 			return ErrUnauthorized
 		}
@@ -370,9 +368,14 @@ func (s *Service) session(ctx context.Context, token string) (*Principal, error)
 
 var errIdle = errors.New("authn: session idle")
 
+// csrfOf is the token that a page has to send with unsafe requests. It follows
+// from the session token, which a page cannot read, so a page that was loaded
+// again can ask for it instead of keeping it where scripts find it later.
+func csrfOf(token string) string { return crypto.SubToken(token, "csrf") }
+
 // CheckCSRF compares the header value with the session.
 func (p *Principal) CheckCSRF(header string) bool {
-	return p.Session.IsNil() || header != "" && crypto.EqualHash(crypto.HashToken(header), p.CSRFHash)
+	return p.Session.IsNil() || p.CSRF != "" && crypto.EqualHash([]byte(header), []byte(p.CSRF))
 }
 
 // VerifyFactor completes or refreshes the second factor with a code from an

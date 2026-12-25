@@ -30,3 +30,11 @@
 coverage.out
 *.test
 *.prof
+
+# Console build output and test artefacts; README.txt must stay so that a
+# checkout without a console build still compiles.
+/internal/webui/dist/*
+!/internal/webui/dist/README.txt
+/web/.artifacts/
+/web/test-results/
+/web/playwright-report/

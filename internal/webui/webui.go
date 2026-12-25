@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// The build copies web/dist here. A build without the console still works and
-// says so.
+// "make console" writes the built console here. A binary without it still works
+// and says so.
 //
 //go:embed all:dist
 var dist embed.FS
@@ -22,6 +22,10 @@ func Handler() http.Handler {
 	if err != nil {
 		panic(err)
 	}
+	return serve(root)
+}
+
+func serve(root fs.FS) http.Handler {
 	files := http.FileServerFS(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

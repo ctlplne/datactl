@@ -144,6 +144,52 @@ jobs:
           version: v2.16.0
           args: --build-tags connectors
 
+  console:
+    name: Console checks, build and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install console dependencies
+        run: npm ci
+        working-directory: web
+      - name: Type check, lint and unit tests, and generated API types are current
+        run: npm run check
+        working-directory: web
+      - name: Build the console into the embedded directory
+        run: npm run build
+        working-directory: web
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+        working-directory: web
+      - name: Browser tests against the real server
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          export E2E_POSTGRES_BIN="$pgbin"
+          E2E_SKIP_BUILD=1 npm run e2e
+        working-directory: web
+      - name: Keep screenshots and traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: console-e2e
+          path: |
+            web/test-results
+            web/.artifacts
+          retention-days: 7
+      - name: The binary still builds and serves the console
+        run: go test -count=1 ./internal/webui ./internal/server
+
   supply-chain:
     name: Vulnerabilities, secrets and workflow checks
     runs-on: ubuntu-24.04

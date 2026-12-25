@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -47,9 +46,10 @@ type Extension interface {
 
 // API is the operation registry.
 type API struct {
-	huma   huma.API
-	deps   Deps
-	routes []Route
+	huma        huma.API
+	deps        Deps
+	routes      []Route
+	registering string // the operation whose schemas are being named
 }
 
 // Route describes one operation for the capability inventory and tests.
@@ -166,12 +166,12 @@ func New(mux *http.ServeMux, deps Deps) *API {
 	cfg.CreateHooks = nil // no $schema links in bodies
 	cfg.Info.Description = "Every console feature is available here. Errors are problem documents with a stable code. " +
 		"Send an Idempotency-Key header with POST requests that create or change something to make retries safe."
-	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer())
+	a := &API{deps: deps}
+	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer(func() string { return a.registering }))
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"token":   {Type: "http", Scheme: "bearer", Description: "API token (dctl_api_…) or service token (dctl_svc_…)"},
 		"session": {Type: "apiKey", In: "cookie", Name: "__Host-datactl", Description: "Console session. Unsafe methods also need the X-CSRF-Token header."},
 	}
-	a := &API{deps: deps}
 	a.huma = humago.New(mux, cfg)
 	a.registerInstallation()
 	a.registerSession()
@@ -182,29 +182,6 @@ func New(mux *http.ServeMux, deps Deps) *API {
 		e.Register(a)
 	}
 	return a
-}
-
-// schemaNamer keeps short schema names and adds the package name when two
-// packages use the same type name. Registration order is fixed, so the names
-// are stable between builds.
-func schemaNamer() func(t reflect.Type, hint string) string {
-	taken := map[string]reflect.Type{}
-	return func(t reflect.Type, hint string) string {
-		for t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-		name := huma.DefaultSchemaNamer(t, hint)
-		if prev, ok := taken[name]; !ok || prev == t || t.Name() == "" {
-			taken[name] = t
-			return name
-		}
-		pkg := t.PkgPath()
-		pkg = pkg[strings.LastIndex(pkg, "/")+1:]
-		if pkg == "" {
-			return name
-		}
-		return strings.ToUpper(pkg[:1]) + pkg[1:] + name
-	}
 }
 
 // OpenAPI returns the generated document.
@@ -274,6 +251,7 @@ func Register[I, O any](a *API, o Op, handler func(ctx context.Context, p *authn
 	}
 	hop.Middlewares = huma.Middlewares{a.guard(o)}
 	a.routes = append(a.routes, Route{ID: o.ID, Method: o.Method, Path: o.Path, Permission: o.Permission, Access: access, StepUp: o.StepUp})
+	a.registering = o.ID
 	huma.Register(a.huma, hop, func(ctx context.Context, in *I) (*O, error) {
 		p := PrincipalFrom(ctx)
 		var out *O

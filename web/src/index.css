@@ -1,0 +1,196 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-border: hsl(var(--border));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-focus: hsl(var(--focus));
+  --color-caution: hsl(var(--caution));
+  --color-info: hsl(var(--info));
+  --color-risk-critical: hsl(var(--risk-critical));
+  --color-risk-high: hsl(var(--risk-high));
+  --color-risk-medium: hsl(var(--risk-medium));
+  --color-risk-low: hsl(var(--risk-low));
+  --color-sidebar: hsl(var(--sidebar));
+  --color-sidebar-hover: hsl(var(--sidebar-hover));
+  --color-sidebar-active: hsl(var(--sidebar-active));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+
+  --font-sans: "Sora Variable", Sora, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: "Syne Variable", Syne, "Sora Variable", Sora, ui-sans-serif, sans-serif;
+
+  --radius-control: 0.375rem;
+  --radius-panel: 0.5rem;
+
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-data: 0.875rem;
+  --text-data--line-height: 1.25rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.375rem;
+  --text-title: 1rem;
+  --text-title--line-height: 1.5rem;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.75rem;
+  --text-display: 1.5rem;
+  --text-display--line-height: 2rem;
+
+  --animate-overlay-in: overlay-in 160ms ease-out both;
+  @keyframes overlay-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+@layer base {
+  :root {
+    --background: 45 33% 95%;
+    --foreground: 167 16% 11%;
+    --card: 48 100% 99%;
+    --card-foreground: 167 16% 11%;
+    --muted: 75 12% 94%;
+    --muted-foreground: 163 7% 36%;
+    --primary: 166 55% 20%;
+    --primary-foreground: 48 100% 99%;
+    --destructive: 3 53% 35%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 120 7% 84%;
+    --focus: 167 48% 33%;
+    --caution: 40 86% 28%;
+    --info: 199 49% 28%;
+    --risk-critical: 3 53% 35%;
+    --risk-high: 24 70% 36%;
+    --risk-medium: 40 86% 28%;
+    --risk-low: 166 55% 20%;
+    --sidebar: 60 15% 92%;
+    --sidebar-hover: 108 10% 89%;
+    --sidebar-active: 150 20% 86%;
+    --sidebar-foreground: 163 14% 20%;
+    --scrim: 167 16% 11% / 0.45;
+    color-scheme: light;
+  }
+  .dark {
+    --background: 165 17% 7%;
+    --foreground: 45 22% 93%;
+    --card: 160 16% 10%;
+    --card-foreground: 45 22% 93%;
+    --muted: 156 13% 15%;
+    --muted-foreground: 156 7% 72%;
+    --primary: 162 34% 68%;
+    --primary-foreground: 165 20% 8%;
+    --destructive: 0 100% 74%;
+    --destructive-foreground: 0 45% 6%;
+    --border: 156 10% 24%;
+    --focus: 171 77% 64%;
+    --caution: 45 93% 62%;
+    --info: 199 80% 72%;
+    --risk-critical: 0 100% 74%;
+    --risk-high: 24 95% 62%;
+    --risk-medium: 45 93% 60%;
+    --risk-low: 171 70% 62%;
+    --sidebar: 165 18% 8%;
+    --sidebar-hover: 160 16% 12%;
+    --sidebar-active: 159 18% 17%;
+    --sidebar-foreground: 156 7% 76%;
+    --scrim: 0 0% 0% / 0.6;
+    color-scheme: dark;
+  }
+
+  * { border-color: hsl(var(--border)); }
+  html { font-family: var(--font-sans); }
+  body {
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    margin: 0;
+  }
+  h1, h2, h3 { letter-spacing: -0.01em; }
+  table { font-variant-numeric: tabular-nums; }
+  button, [role="button"], summary, label[for] { cursor: pointer; }
+  :disabled { cursor: default; }
+  button, input, select, textarea { font: inherit; font-variant-numeric: normal; }
+  input, select, textarea { min-width: 0; max-width: 100%; }
+  :focus-visible { outline: 2px solid hsl(var(--focus)); outline-offset: 2px; border-radius: 4px; }
+  h1[tabindex="-1"]:focus, h1[tabindex="-1"]:focus-visible { outline: none; }
+  input[type="checkbox"], input[type="radio"] { accent-color: hsl(var(--primary)); width: 1rem; height: 1rem; }
+  ::selection { background: hsl(var(--primary) / 0.3); }
+  /* A grid with no columns named would size its one column to its widest child and push the page sideways.
+     Utilities such as sm:grid-cols-2 sit in a later layer and still win. */
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  dialog { color: inherit; }
+  dialog::backdrop { background: hsl(var(--scrim)); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@utility ui-input {
+  display: block;
+  width: 100%;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-control);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: var(--text-body);
+  &::placeholder { color: hsl(var(--muted-foreground) / 0.8); }
+  &:hover:not(:disabled):not(:focus-visible) { border-color: hsl(var(--primary) / 0.5); }
+  &:disabled { opacity: 0.55; cursor: not-allowed; }
+  &[aria-invalid="true"] { border-color: hsl(var(--destructive)); }
+  &textarea { height: auto; min-height: 5rem; padding: 0.5rem 0.75rem; }
+  &select {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: linear-gradient(45deg, transparent 50%, hsl(var(--muted-foreground)) 50%), linear-gradient(135deg, hsl(var(--muted-foreground)) 50%, transparent 50%);
+    background-position: calc(100% - 1rem) 55%, calc(100% - 0.7rem) 55%;
+    background-size: 0.3rem 0.3rem, 0.3rem 0.3rem;
+    background-repeat: no-repeat;
+  }
+  &select option { background: hsl(var(--card)); color: hsl(var(--foreground)); }
+}
+
+@utility ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-data);
+  & thead th {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    font-size: var(--text-caption);
+    font-weight: 600;
+    color: hsl(var(--muted-foreground));
+    border-bottom: 1px solid hsl(var(--border));
+    white-space: nowrap;
+  }
+  & tbody td { padding: 0.625rem 0.75rem; border-bottom: 1px solid hsl(var(--border)); vertical-align: top; }
+  & tbody tr:last-child td { border-bottom: 0; }
+  & tbody tr:hover td { background: hsl(var(--foreground) / 0.03); }
+}
+
+@utility skeleton {
+  background: linear-gradient(90deg, hsl(var(--muted)), hsl(var(--border) / 0.6), hsl(var(--muted)));
+  background-size: 200% 100%;
+  border-radius: var(--radius-control);
+  @media (prefers-reduced-motion: no-preference) { animation: shimmer 1.6s linear infinite; }
+}
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }

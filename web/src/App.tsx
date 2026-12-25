@@ -1,0 +1,115 @@
+import { lazy, Suspense, type ComponentType } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useSession } from "@/auth/session";
+import { PageSkeleton, ErrorState } from "@/components/feedback";
+import { Shell } from "@/components/Shell";
+import { PageHeader } from "@/components/page";
+import { linkButtonClass } from "@/components/ui";
+import { Link } from "react-router-dom";
+import { t } from "@/i18n";
+import { Enroll } from "@/pages/auth/Enroll";
+import { Factor } from "@/pages/auth/Factor";
+import { Invite } from "@/pages/auth/Invite";
+import { Setup } from "@/pages/auth/Setup";
+import { SignIn } from "@/pages/auth/SignIn";
+
+// Every area is its own chunk: the sign in screens stay small.
+const page = <T extends object>(load: () => Promise<T>, name: keyof T) => lazy(async () => ({ default: (await load())[name] as unknown as ComponentType }));
+
+const Home = page(() => import("@/pages/home/Home"), "Home");
+const Explore = page(() => import("@/pages/explorer/Explore"), "Explore");
+const FindingDetail = page(() => import("@/pages/explorer/FindingDetail"), "FindingDetail");
+const ObjectDetail = page(() => import("@/pages/explorer/ObjectDetail"), "ObjectDetail");
+const AccessExplanation = page(() => import("@/pages/access/ObjectAccess"), "AccessExplanation");
+const Principals = page(() => import("@/pages/access/Principals"), "Principals");
+const Changes = page(() => import("@/pages/changes/Changes"), "Changes");
+const ChangeDetail = page(() => import("@/pages/changes/ChangeDetail"), "ChangeDetail");
+const Sources = page(() => import("@/pages/sources/Sources"), "Sources");
+const SourceWizard = page(() => import("@/pages/sources/SourceWizard"), "SourceWizard");
+const SourceDetail = page(() => import("@/pages/sources/SourceDetail"), "SourceDetail");
+const Policies = page(() => import("@/pages/policies/Policies"), "Policies");
+const PolicyNew = page(() => import("@/pages/policies/PolicyNew"), "PolicyNew");
+const PolicyDetail = page(() => import("@/pages/policies/PolicyDetail"), "PolicyDetail");
+const RevisionDetail = page(() => import("@/pages/policies/RevisionDetail"), "RevisionDetail");
+const PolicyEdit = page(() => import("@/pages/policies/PolicyEdit"), "PolicyEdit");
+const Gateway = page(() => import("@/pages/gateway/Gateway"), "Gateway");
+const DecisionDetail = page(() => import("@/pages/gateway/DecisionDetail"), "DecisionDetail");
+const Classification = page(() => import("@/pages/classification/Classification"), "Classification");
+const People = page(() => import("@/pages/people/People"), "People");
+const Audit = page(() => import("@/pages/audit/Audit"), "Audit");
+const Account = page(() => import("@/pages/account/Account"), "Account");
+
+function Gate() {
+  const { status, session } = useSession();
+  const loc = useLocation();
+  if (status === "loading") {
+    return (
+      <div className="p-8">
+        <PageSkeleton />
+      </div>
+    );
+  }
+  if (status === "offline") {
+    return (
+      <div className="p-8">
+        <ErrorState error={{ code: "offline" }} onRetry={() => window.location.reload()} />
+      </div>
+    );
+  }
+  if (status === "anonymous") {
+    const next = loc.pathname + loc.search;
+    return <Navigate to={next === "/" ? "/signin" : `/signin?next=${encodeURIComponent(next)}`} replace />;
+  }
+  if (status === "pending") return <Navigate to={session?.second_factor === "enrollment_required" ? "/enroll" : "/factor"} replace />;
+  return <Shell />;
+}
+
+function NotFound() {
+  return (
+    <div>
+      <PageHeader title={t("page.notFound.title")} intro={t("page.notFound.body")} />
+      <Link to="/" className={linkButtonClass("primary")}>
+        {t("page.notFound.home")}
+      </Link>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <Suspense fallback={<div className="p-8"><PageSkeleton /></div>}>
+      <Routes>
+        <Route path="/setup" element={<Setup />} />
+        <Route path="/signin" element={<SignIn />} />
+        <Route path="/factor" element={<Factor />} />
+        <Route path="/enroll" element={<Enroll />} />
+        <Route path="/invite" element={<Invite />} />
+        <Route element={<Gate />}>
+          <Route index element={<Home />} />
+          <Route path="explore" element={<Explore />} />
+          <Route path="explore/findings/:id" element={<FindingDetail />} />
+          <Route path="explore/objects/:id" element={<ObjectDetail />} />
+          <Route path="explore/objects/:id/access/:principal" element={<AccessExplanation />} />
+          <Route path="principals/*" element={<Principals />} />
+          <Route path="changes" element={<Changes />} />
+          <Route path="changes/:id" element={<ChangeDetail />} />
+          <Route path="sources" element={<Sources />} />
+          <Route path="sources/new" element={<SourceWizard />} />
+          <Route path="sources/:id/*" element={<SourceDetail />} />
+          <Route path="policies" element={<Policies />} />
+          <Route path="policies/new" element={<PolicyNew />} />
+          <Route path="policies/:id" element={<PolicyDetail />} />
+          <Route path="policies/:id/edit" element={<PolicyEdit />} />
+          <Route path="policies/:id/revisions/:revision" element={<RevisionDetail />} />
+          <Route path="gateway/decisions/:id" element={<DecisionDetail />} />
+          <Route path="gateway/*" element={<Gateway />} />
+          <Route path="classification/*" element={<Classification />} />
+          <Route path="people/*" element={<People />} />
+          <Route path="audit/*" element={<Audit />} />
+          <Route path="account/*" element={<Account />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}

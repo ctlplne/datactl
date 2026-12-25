@@ -141,7 +141,6 @@ CREATE TABLE datactl.sessions (
   id             uuid NOT NULL,
   user_id        uuid NOT NULL,
   token_hash     bytea NOT NULL UNIQUE,
-  csrf_hash      bytea NOT NULL,
   method         text NOT NULL,
   created_at     timestamptz NOT NULL DEFAULT now(),
   last_seen_at   timestamptz NOT NULL DEFAULT now(),

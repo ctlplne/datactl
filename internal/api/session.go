@@ -25,7 +25,7 @@ type SessionBody struct {
 	Scoped       []authz.Permission `json:"scoped_permissions" doc:"Permissions limited to some sites or sources"`
 	SecondFactor string             `json:"second_factor" enum:"verified,required,enrollment_required,optional,not_applicable" doc:"What the session still needs"`
 	StepUpFresh  bool               `json:"step_up_fresh" doc:"The second factor was confirmed recently enough for sensitive actions"`
-	CSRF         string             `json:"csrf,omitempty" doc:"Send as X-CSRF-Token with unsafe requests; returned only when the session starts"`
+	CSRF         string             `json:"csrf,omitempty" doc:"Send as X-CSRF-Token with unsafe requests of this session; absent for tokens"`
 }
 
 // MeUser is the caller.
@@ -44,11 +44,11 @@ type MeTenant struct {
 	Platform bool   `json:"platform" doc:"This tenant holds the platform administrators"`
 }
 
-func (a *API) sessionBody(p *authn.Principal, csrf string) SessionBody {
+func (a *API) sessionBody(p *authn.Principal) SessionBody {
 	b := SessionBody{
 		User:   MeUser{ID: ids.Format("usr", p.ID), Name: p.Name, Email: p.Email, TimeZone: p.TimeZone},
 		Tenant: MeTenant{ID: ids.Format("ten", p.Tenant), Slug: p.TenantSlug, Name: p.TenantName, Platform: p.PlatformTenant},
-		Roles:  p.Access.Roles(), SecondFactor: p.MFAState(), StepUpFresh: a.deps.Authn.Fresh(p), CSRF: csrf,
+		Roles:  p.Access.Roles(), SecondFactor: p.MFAState(), StepUpFresh: a.deps.Authn.Fresh(p), CSRF: p.CSRF,
 	}
 	b.Permissions = p.Access.Permissions()
 	b.Scoped = p.Access.ScopedPermissions()
@@ -73,7 +73,7 @@ type sessionOut struct {
 }
 
 func (a *API) signedIn(in *authn.SignedIn) *sessionOut {
-	return &sessionOut{SetCookie: a.cookie(in.Token, in.ExpiresAt), Body: a.sessionBody(in.Principal, in.CSRF)}
+	return &sessionOut{SetCookie: a.cookie(in.Token, in.ExpiresAt), Body: a.sessionBody(in.Principal)}
 }
 
 func (a *API) cookie(value string, expires time.Time) http.Cookie {
@@ -148,7 +148,7 @@ func (a *API) registerSession() {
 	Register(a, Op{ID: "get-session", Method: http.MethodGet, Path: "/api/v1/session", Tag: "Session", SignedIn: true, PendingMFA: true,
 		Summary: "Show who is signed in and what they may do"},
 		func(_ context.Context, p *authn.Principal, _ *empty) (*struct{ Body SessionBody }, error) {
-			return &struct{ Body SessionBody }{a.sessionBody(p, "")}, nil
+			return &struct{ Body SessionBody }{a.sessionBody(p)}, nil
 		})
 	Register(a, Op{ID: "sign-out", Method: http.MethodDelete, Path: "/api/v1/session", Tag: "Session", SignedIn: true, PendingMFA: true,
 		Summary: "Sign out", Status: http.StatusNoContent},
@@ -173,7 +173,7 @@ func (a *API) registerSession() {
 			if err := a.deps.Authn.VerifyFactor(ctx, p, in.Body.Code); err != nil {
 				return nil, err
 			}
-			return &struct{ Body SessionBody }{a.sessionBody(p, "")}, nil
+			return &struct{ Body SessionBody }{a.sessionBody(p)}, nil
 		})
 	Register(a, Op{ID: "start-second-factor", Method: http.MethodPost, Path: "/api/v1/session/factor/enroll", Tag: "Session", SignedIn: true, PendingMFA: true,
 		Summary: "Create a pending authenticator secret"},

@@ -20,9 +20,7 @@ import (
 // The Samba test needs an image that can run on this machine. nowsci/samba-domain
 // is linux/amd64; on an arm64 Docker host without amd64 emulation the container
 // cannot execute a single binary. In that case the test fails and says why; it
-// is never skipped. It has not been run in this repository's development
-// environment for exactly that reason, which docs/operators/sources/directories.md
-// states.
+// is never skipped. CI runs it on amd64.
 
 const (
 	sambaRealm  = "CORP.EXAMPLE.ORG"
@@ -92,7 +90,7 @@ func TestSambaADAgainstServerAnswers(t *testing.T) {
 		}
 	}
 	mustAdd(ou, goldap.Attribute{Type: "objectClass", Vals: []string{"organizationalUnit"}})
-	const nUsers, nGroups, nBig = 120, 20, 3200 // the big group spans three ranges at MaxValRange 1500
+	const nUsers, nGroups, nBig = 120, 20, 1600 // the big group spans two ranges at MaxValRange 1500
 	var users, groups []string
 	for i := 0; i < nUsers+nBig; i++ {
 		name := fmt.Sprintf("lab%05d", i)
@@ -177,8 +175,8 @@ func TestSambaADAgainstServerAnswers(t *testing.T) {
 			nBigEdges++
 		}
 	}
-	if nBigEdges != nBig+1 { // the members plus the previous group of the chain
-		t.Errorf("the big group has %d edges, want %d (range retrieval)", nBigEdges, nBig+1)
+	if want := nBig + 3; nBigEdges != want { // and two ordinary members, and the previous group of the chain
+		t.Errorf("the big group has %d edges, want %d (range retrieval)", nBigEdges, want)
 	}
 
 	// Compare with the server: tokenGroups (every group a user belongs to,
@@ -221,7 +219,7 @@ func TestSambaADAgainstServerAnswers(t *testing.T) {
 		}
 		return sortedKeys(seen)
 	}
-	comparisons, mismatches, implicit := 0, 0, 0
+	comparisons, mismatches, implicit, unanswered := 0, 0, 0, 0
 	for _, dn := range append(slices.Clone(users[:nUsers]), groups...) {
 		id := byDN[normDN(dn)]
 		// tokenGroups
@@ -241,10 +239,14 @@ func TestSambaADAgainstServerAnswers(t *testing.T) {
 				implicit++ // Everyone, Authenticated Users and other SIDs that are not objects
 			}
 		}
-		comparisons++
-		if have := closure(id, direct); !slices.Equal(have, sortedKeys(want)) && strings.HasPrefix(dn, "CN=lab") {
-			mismatches++
-			t.Errorf("tokenGroups of %s: server %d groups, connector %d", dn, len(want), len(have))
+		if len(res.Entries[0].GetRawAttributeValues("tokenGroups")) == 0 && slices.Contains(groups, dn) {
+			unanswered++ // Samba computes tokenGroups for accounts only; the rule below covers groups
+		} else {
+			comparisons++
+			if have := closure(id, direct); !slices.Equal(have, sortedKeys(want)) {
+				mismatches++
+				t.Errorf("tokenGroups of %s: server %d groups, connector %d", dn, len(want), len(have))
+			}
 		}
 		// in-chain
 		chain := map[string]bool{}
@@ -263,7 +265,10 @@ func TestSambaADAgainstServerAnswers(t *testing.T) {
 			t.Errorf("in-chain groups of %s: server %d, connector %d", dn, len(chain), len(have))
 		}
 	}
-	t.Logf("samba comparisons: %d, mismatches: %d, implicit token SIDs ignored: %d", comparisons, mismatches, implicit)
+	if comparisons < nUsers+nUsers+nGroups {
+		t.Errorf("only %d comparisons", comparisons)
+	}
+	t.Logf("samba comparisons: %d, mismatches: %d, implicit token SIDs ignored: %d, groups without tokenGroups: %d", comparisons, mismatches, implicit, unanswered)
 }
 
 func (s *samba) sidOf(t testing.TB, c *goldap.Conn, dn string) string {

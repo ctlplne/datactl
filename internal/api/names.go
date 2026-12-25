@@ -1,0 +1,200 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"path"
+	"reflect"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+)
+
+// publicNames are the schema names of types whose own name says too little
+// outside their package, or that another package uses as well. Schema names
+// are public: clients generate code from them. So they are written down here
+// instead of being derived from the order in which packages register, where a
+// new type could take the name of an old one.
+var publicNames = map[string]string{
+	"access.Approval":        "AccessApproval",
+	"access.Explanation":     "AccessExplanation",
+	"access.Fix":             "AccessFix",
+	"access.FixStep":         "AccessFixStep",
+	"access.Impact":          "AccessImpact",
+	"access.LinkInput":       "IdentityLinkInput",
+	"access.Loss":            "AccessLoss",
+	"access.PathInfo":        "AccessPath",
+	"access.Reach":           "AccessReach",
+	"access.Reached":         "AccessReached",
+	"access.Reader":          "AccessReader",
+	"api.VerifyOut":          "AuditChainCheck",
+	"audit.Actor":            "AuditActor",
+	"audit.Break":            "AuditChainBreak",
+	"audit.Record":           "AuditRecord",
+	"audit.Target":           "AuditTarget",
+	"authn.Invited":          "UserInvited",
+	"bundle.Binding":         "PolicyBinding",
+	"bundle.Host":            "UpstreamHost",
+	"bundle.Signed":          "SignedBundle",
+	"cases.Asked":            "CaseAsked",
+	"cases.Calendar":         "CaseCalendar",
+	"cases.Event":            "CaseEvent",
+	"cases.Example":          "CaseExample",
+	"cases.Exception":        "CaseException",
+	"cases.Facts":            "CaseFacts",
+	"cases.Goal":             "CaseGoal",
+	"cases.Link":             "CaseLink",
+	"cases.New":              "NewCase",
+	"cases.Plan":             "CasePlan",
+	"cases.Room":             "CaseRoom",
+	"cases.Rule":             "CaseRule",
+	"cases.Step":             "CasePlanStep",
+	"cases.Told":             "CaseMessage",
+	"changes.Decision":       "ChangeDecision",
+	"changes.Event":          "ChangeEvent",
+	"changes.Goal":           "ChangeGoal",
+	"changes.Item":           "ChangeItem",
+	"changes.Keeper":         "ChangeKeeper",
+	"changes.Observation":    "ChangeObservation",
+	"changes.Plan":           "ChangePlan",
+	"changes.PlanItem":       "ChangePlanItem",
+	"changes.Progress":       "ChangeProgress",
+	"changes.Proposal":       "ChangeProposal",
+	"changes.Readiness":      "ChangeReadiness",
+	"changes.StepInfo":       "ChangeStepInfo",
+	"classifiers.Impact":     "ClassifierRuleImpact",
+	"classifiers.Rule":       "ClassifierRule",
+	"classify.Location":      "FindingLocation",
+	"classify.Signal":        "FindingSignal",
+	"connector.Column":       "ObjectColumn",
+	"connector.Estimate":     "ScanEstimate",
+	"connector.Operation":    "ConnectorOperation",
+	"connector.Permission":   "ConnectorPermission",
+	"connector.Scope":        "SourceScope",
+	"connector.Setting":      "ConnectorSetting",
+	"connector.Target":       "ConnectorTarget",
+	"decision.Approval":      "DecisionApproval",
+	"decision.Channel":       "DecisionChannel",
+	"decision.Content":       "DecisionContent",
+	"decision.Context":       "DecisionContext",
+	"decision.Delegation":    "DecisionDelegation",
+	"decision.Destination":   "DecisionDestination",
+	"decision.Obligation":    "DecisionObligation",
+	"decision.Observed":      "DecisionObserved",
+	"decision.Outcome":       "DecisionOutcome",
+	"decision.Reason":        "DecisionReason",
+	"decision.Request":       "DecisionRequest",
+	"decision.Resource":      "DecisionResource",
+	"decision.Subject":       "DecisionSubject",
+	"evidence.Export":        "EvidenceExport",
+	"evidence.FileSummary":   "EvidenceFile",
+	"evidence.RequestIn":     "EvidenceRequest",
+	"evidence.Scope":         "EvidenceScope",
+	"explorer.Ref":           "ObjectRef",
+	"explorer.Review":        "FindingReview",
+	"explorer.ReviewInput":   "FindingReviewInput",
+	"explorer.ReviewOut":     "FindingReviewed",
+	"explorer.Similar":       "SimilarFindings",
+	"gatewayctl.Accepted":    "GatewayRecordsAccepted",
+	"gatewayctl.Batch":       "GatewayRecordBatch",
+	"gatewayctl.Destination": "Destination",
+	"gatewayctl.Group":       "GatewayGroup",
+	"gatewayctl.Heartbeat":   "GatewayHeartbeat",
+	"gatewayctl.Issued":      "GrantIssued",
+	"gatewayctl.KeysOut":     "GatewayKeys",
+	"gatewayctl.Record":      "GatewayRecord",
+	"gatewayctl.Release":     "GatewayRelease",
+	"gatewayctl.Route":       "GatewayRoute",
+	"notify.Channel":         "NotifyChannel",
+	"notify.Contact":         "NotifyContact",
+	"notify.Created":         "NotifyChannelCreated",
+	"notify.Delivery":        "NotifyDelivery",
+	"notify.InboxOut":        "Inbox",
+	"notify.Overview":        "NotifyOverview",
+	"notify.ReadAll":         "InboxReadAll",
+	"notify.Ref":             "NotifyChannelRef",
+	"notify.Retarget":        "NotifyChannelRetarget",
+	"notify.Rotated":         "NotifySecretRotated",
+	"notify.SecretState":     "NotifySecretState",
+	"notify.Settings":        "NotifySettings",
+	"notify.Uncovered":       "NotifyUncovered",
+	"policies.CheckOut":      "PolicyCheck",
+	"policies.CompareOut":    "PolicyComparison",
+	"policies.CreateOut":     "PolicyCreated",
+	"policies.Revision":      "PolicyRevision",
+	"policies.Set":           "PolicySet",
+	"policy.Change":          "PolicyChange",
+	"policy.Fact":            "PolicyFact",
+	"policy.Finding":         "PolicyFinding",
+	"policy.Group":           "PolicyGroup",
+	"policy.PosError":        "PolicyProblem",
+	"policy.Transition":      "PolicyTransition",
+	"sources.Alert":          "SourceAlert",
+	"sources.Input":          "SourceInput",
+	"sources.QuietWindow":    "SourceQuietWindow",
+	"sources.Removed":        "SourceRemoval",
+	"stewards.Person":        "ResponsiblePerson",
+	"stewards.Proposal":      "StewardshipProposal",
+	"stewards.Route":         "ResponsiblePeople",
+	"stewards.Suggestion":    "OwnerSuggestion",
+	"stewards.Target":        "StewardshipTarget",
+	"stewards.Unowned":       "UnownedObject",
+}
+
+// schemaNamer names the schemas of the API document. Two types with one name
+// stop the program at its start, and with it every test. A body that is written
+// inside an operation is named after the operation that is being registered.
+func schemaNamer(operation func() string) func(t reflect.Type, hint string) string {
+	taken := map[string]reflect.Type{}
+	return func(t reflect.Type, hint string) string {
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		name := publicName(t, hint, operation())
+		if t == reflect.TypeFor[json.RawMessage]() {
+			return name // stands for any JSON and gets no schema of its own
+		}
+		if prev, ok := taken[name]; ok && prev != t {
+			panic(fmt.Sprintf("api: the schema name %s stands for %s and for %s; give one of them another name in publicNames", name, prev, t))
+		}
+		taken[name] = t
+		return name
+	}
+}
+
+func publicName(t reflect.Type, hint, operation string) string {
+	if t.Name() == "" {
+		var name string
+		for _, word := range strings.Split(operation, "-") {
+			if word != "" {
+				name += strings.ToUpper(word[:1]) + word[1:]
+			}
+		}
+		if strings.HasSuffix(hint, "Body") {
+			return name + "Request"
+		}
+		return name + huma.DefaultSchemaNamer(t, hint)
+	}
+	base, args, generic := strings.Cut(t.Name(), "[")
+	name := renamed(path.Base(t.PkgPath()) + "." + base)
+	if generic {
+		for _, arg := range strings.Split(strings.TrimSuffix(args, "]"), ",") {
+			if inner, ok := strings.CutPrefix(arg, "[]"); ok {
+				name, arg = name+"List", inner
+			}
+			name += renamed(path.Base(strings.TrimPrefix(arg, "*")))
+		}
+	}
+	return name
+}
+
+// renamed looks up a name such as cases.Plan. Types inside a function start
+// with a small letter and are listed like the others.
+func renamed(qualified string) string {
+	i := strings.LastIndexByte(qualified, '.') + 1
+	name := strings.ToUpper(qualified[i:i+1]) + qualified[i+1:]
+	if n, ok := publicNames[qualified[:i]+name]; ok {
+		return n
+	}
+	return name
+}

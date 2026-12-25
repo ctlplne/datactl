@@ -56,6 +56,14 @@ func NewToken(kind string) string {
 	return body + checksum(body)
 }
 
+// SubToken derives a second secret from a token, for one purpose. Whoever has
+// the token can always derive it again, and nobody gets from it to the token.
+func SubToken(token, purpose string) string {
+	m := hmac.New(sha256.New, []byte(token))
+	m.Write([]byte("datactl/" + purpose + "/v1"))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
 // ValidToken reports whether text has the shape and checksum of a token of the
 // given kind. It lets a server reject junk before a database lookup.
 func ValidToken(kind, token string) bool {
