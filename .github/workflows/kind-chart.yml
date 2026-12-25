@@ -2,8 +2,9 @@ name: Chart on kind
 
 # Installs the Helm chart on a throwaway kind cluster with the locally built image: no registry,
 # nothing published, nothing uploaded. It enforces network policies (kindnet does since kind 0.24),
-# claims the first administrator, scans a lab database, turns on the gateway with TLS, runs a
-# backup job, upgrades and uninstalls.
+# claims the first administrator, scans a lab database, turns on the gateway with TLS (which stays
+# unready until its group has a policy), deploys a first policy with two more people, proves that
+# the gateway refuses and allows, runs two copies of it and a backup job, upgrades and uninstalls.
 on:
   workflow_dispatch:
   push:
@@ -42,6 +43,17 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Restore the Helm used for the chart
+        id: helm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/helm-bin
+          key: helm-v4.2.2-${{ runner.os }}-${{ runner.arch }}
+      - name: Build Helm from its pinned source
+        if: steps.helm.outputs.cache-hit != 'true'
+        run: GOBIN="$HOME/helm-bin" GOFLAGS='' go install helm.sh/helm/v4/cmd/helm@v4.2.2
+      - name: Use that Helm
+        run: echo "$HOME/helm-bin" >> "$GITHUB_PATH"
       - name: Console and release files for linux/amd64 (they stay on this runner)
         run: |
           (cd web && npm ci && npm run build)
@@ -63,7 +75,7 @@ jobs:
           kubectl create namespace "$NS"
           LAB=$(cat deploy/postgres.image)
           sed "s#LAB_IMAGE#$LAB#" packaging/tests/kind-lab.yaml | kubectl -n "$NS" apply -f -
-          kubectl -n "$NS" wait --for=condition=Ready pod/lab --timeout=180s
+          kubectl -n "$NS" wait --for=condition=Ready pod/lab pod/receiver --timeout=180s
           sleep 5
           kubectl -n "$NS" exec -i lab -- psql -U postgres -v ON_ERROR_STOP=1 -q < packaging/tests/lab.sql
       - name: Server certificate for the cluster (a private authority made here)
@@ -96,14 +108,49 @@ jobs:
           fi
           # ... and the server, which is allowed, does (the scan and the claim above prove it).
           kubectl -n "$NS" exec datactl-postgresql-0 -- pg_isready -h 127.0.0.1
-      - name: Turn on the gateway with TLS
+      - name: Turn on the gateway with TLS; without a policy it runs and is not ready
         run: |
           kubectl -n "$NS" create secret generic gwtoken --from-file=token="$RUNNER_TEMP/gw.token"
+          # No --wait here: a gateway is not ready until its group has a policy, so that a new copy
+          # gets no traffic that it would refuse.
           helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values \
-            --set gateway.enabled=true --set gateway.tokenSecret=gwtoken --set gateway.replicas=1 --wait --timeout 5m
-          kubectl -n "$NS" get deploy datactl-gateway
-          kubectl -n "$NS" logs deploy/datactl-gateway | tail -5
-          kubectl -n "$NS" exec deploy/datactl-gateway -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8480/readyz
+            --set gateway.enabled=true --set gateway.tokenSecret=gwtoken --set gateway.replicas=1 --timeout 2m
+          said=""
+          for _ in $(seq 60); do
+            said=$(kubectl -n "$NS" exec deploy/datactl-gateway -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8480/readyz 2>&1 || true)
+            case "$said" in *"no policy is deployed"*) break ;; esac
+            sleep 3
+          done
+          echo "$said"
+          case "$said" in *"no policy is deployed"*) ;; *) echo "the gateway did not say that it waits for a policy"; exit 1 ;; esac
+          test "$(kubectl -n "$NS" get deploy datactl-gateway -o jsonpath='{.status.readyReplicas}')" = ""
+      - name: A first policy, written by one person and approved by another
+        run: |
+          pkill -f 'port-forward svc/datactl-server' || true
+          kubectl -n "$NS" port-forward svc/datactl-server 8470:8470 >/dev/null 2>&1 &
+          for _ in $(seq 30); do curl -sf --cacert "$RUNNER_TEMP/ca.crt" https://localhost:8470/healthz && break; sleep 2; done
+          "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --state "$RUNNER_TEMP/state.json" \
+            --first-policy --receiver "http://receiver.$NS.svc:8080"
+          kubectl -n "$NS" rollout status deploy/datactl-gateway --timeout 4m
+      - name: The gateway refuses and allows, seen from outside and at the receiver
+        run: |
+          kubectl -n "$NS" port-forward deploy/datactl-gateway 8480:8480 >/dev/null 2>&1 &
+          for _ in $(seq 30); do curl -sf http://localhost:8480/healthz && break; sleep 2; done
+          "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --state "$RUNNER_TEMP/state.json" \
+            --check-gateway http://localhost:8480 --copies 1
+          kubectl -n "$NS" logs receiver > "$RUNNER_TEMP/received"
+          cat "$RUNNER_TEMP/received"
+          grep -q '^received POST .* card=no$' "$RUNNER_TEMP/received"
+          if grep -q 'card=yes' "$RUNNER_TEMP/received"; then echo "a refused request reached the receiver"; exit 1; fi
+      - name: Two copies of the gateway, each its own
+        run: |
+          helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values --set gateway.replicas=2 --wait --timeout 5m
+          pkill -f 'port-forward deploy/datactl-gateway' || true
+          kubectl -n "$NS" port-forward deploy/datactl-gateway 8480:8480 >/dev/null 2>&1 &
+          for _ in $(seq 30); do curl -sf http://localhost:8480/healthz && break; sleep 2; done
+          "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --state "$RUNNER_TEMP/state.json" \
+            --check-gateway http://localhost:8480 --copies 2
+          kubectl -n "$NS" get pods -l app.kubernetes.io/component=gateway -o wide
       - name: A backup job
         run: |
           cd "$RUNNER_TEMP"
@@ -111,7 +158,9 @@ jobs:
           kubectl -n "$NS" create configmap recovery --from-file=recovery.pub=keys/recovery.pub
           printf '%s\n' 'apiVersion: v1' 'kind: PersistentVolumeClaim' 'metadata: {name: backups}' 'spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}' | kubectl -n "$NS" apply -f -
           ADMIN=$(kubectl -n "$NS" get secret datactl-db -o jsonpath='{.data.admin-password}' | base64 -d)
-          BK=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+          BK=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+          echo "::add-mask::$BK"
+          echo "::add-mask::$ADMIN"
           kubectl -n "$NS" exec datactl-postgresql-0 -- env PGPASSWORD="$ADMIN" psql -h 127.0.0.1 -U postgres -d datactl -v ON_ERROR_STOP=1 -c "ALTER ROLE datactl_backup LOGIN PASSWORD '$BK'"
           kubectl -n "$NS" create secret generic backupdb --from-literal=url="postgres://datactl_backup:$BK@datactl-postgresql:5432/datactl?sslmode=disable"
           cd - >/dev/null
@@ -123,8 +172,8 @@ jobs:
       - name: Upgrade keeps the data
         run: |
           helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values --set server.podAnnotations.rehearsal=upgraded --wait --timeout 8m
-          kubectl -n "$NS" port-forward svc/datactl-server 8471:8470 &
-          sleep 5
+          kubectl -n "$NS" port-forward svc/datactl-server 8471:8470 >/dev/null 2>&1 &
+          for _ in $(seq 30); do curl -sf --cacert "$RUNNER_TEMP/ca.crt" --resolve localhost:8471:127.0.0.1 https://localhost:8471/healthz && break; sleep 2; done
           curl -s --cacert "$RUNNER_TEMP/ca.crt" --resolve localhost:8471:127.0.0.1 https://localhost:8471/api/v1/installation | grep '"claimed":true'
       - name: Uninstall keeps the secrets and the volume
         run: |
@@ -132,3 +181,6 @@ jobs:
           kubectl -n "$NS" get secret datactl-root-key datactl-db
           kubectl -n "$NS" get pvc
           kubectl delete namespace "$NS" --wait=true
+      - name: What happened, when something failed
+        if: failure()
+        run: sh packaging/tests/kind-diagnose.sh "$NS"

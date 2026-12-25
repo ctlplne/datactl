@@ -46,7 +46,7 @@ func (c *client) do(ctx context.Context, method, path string, in, out any) error
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if method != http.MethodGet {
+	if method != http.MethodGet && c.csrf != "" {
 		c.n++
 		req.Header.Set("X-CSRF-Token", c.csrf)
 		req.Header.Set("Idempotency-Key", fmt.Sprintf("smoke-%d-%d", time.Now().UnixNano(), c.n))
@@ -90,11 +90,28 @@ func main() {
 	labPassword := flag.String("lab-password", "lab-scan-password-only", "password of the lab scanning role")
 	wait := flag.Duration("wait", 3*time.Minute, "how long to wait for the scan")
 	state := flag.String("state", "", "file where the administrator's email, password and authenticator secret are kept (mode 0600), so that a later run can sign in")
-	gwToken := flag.String("gateway-token-file", "", "after the scan, create a gateway identity and write its token to this file (mode 0600)")
+	gwToken := flag.String("gateway-token-file", "", "after the claim, create a gateway identity and write its token to this file (mode 0600)")
+	firstPolicy := flag.Bool("first-policy", false, "with --state: invite an author and an approver, deploy a first policy to the group default and register a receiver, a route and an application")
+	receiver := flag.String("receiver", "", "with --first-policy: address of the receiving service as the gateway reaches it, for example http://receiver.datactl.svc:8080")
+	checkGW := flag.String("check-gateway", "", "with --state: address of a gateway; one request must be refused and one must reach the receiver")
+	copies := flag.Int("copies", 0, "with --check-gateway: the gateway groups view must show this many copies of the gateway")
 	release := flag.Bool("release", false, "sign in with --state on a restored installation, release the hold and look for the findings again")
 	flag.Parse()
 	statePath = *state
 	gatewayTokenFile = *gwToken
+	if *firstPolicy || *checkGW != "" {
+		var err error
+		if *firstPolicy {
+			err = runFirstPolicy(*base, *ca, *receiver)
+		} else {
+			err = runCheckGateway(*base, *ca, *checkGW, *copies)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "datactl-smoke:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *release {
 		if err := runRelease(*base, *ca); err != nil {
 			fmt.Fprintln(os.Stderr, "datactl-smoke:", err)
@@ -208,6 +225,16 @@ func run(base, ca, code, codeFile, email, pass, labHost, labPassword string, wai
 		c.csrf = me.CSRF
 	}
 	step("signed in; second factor %s; roles %v", me.SecondFactor, me.Roles)
+	if gatewayTokenFile != "" {
+		var svc struct{ Token string }
+		if err := c.do(ctx, "POST", "/api/v1/services", map[string]any{"kind": "gateway", "name": gatewayName}, &svc); err != nil {
+			return err
+		}
+		if err := os.WriteFile(gatewayTokenFile, []byte(svc.Token), 0o600); err != nil {
+			return err
+		}
+		step("a gateway identity was created; its token is in %s", gatewayTokenFile)
+	}
 	if labHost == "" {
 		fmt.Println("skip no lab database given: the scan was not run")
 		return nil
@@ -275,16 +302,6 @@ func run(base, ca, code, codeFile, email, pass, labHost, labPassword string, wai
 		classes[f.Class]++
 	}
 	step("the scan produced %d finding(s) by class: %v", len(findings.Items), classes)
-	if gatewayTokenFile != "" {
-		var svc struct{ Token string }
-		if err := c.do(ctx, "POST", "/api/v1/services", map[string]any{"kind": "gateway", "name": "rehearsal-gateway"}, &svc); err != nil {
-			return err
-		}
-		if err := os.WriteFile(gatewayTokenFile, []byte(svc.Token), 0o600); err != nil {
-			return err
-		}
-		step("a gateway identity was created; its token is in %s", gatewayTokenFile)
-	}
 	return nil
 }
 
@@ -345,30 +362,8 @@ func runRelease(base, ca string) error {
 		return errors.New("the restored installation is not held; a restore must come back held")
 	}
 	fmt.Println("ok   the restored installation is held until an administrator releases it")
-	var sess struct{ CSRF string }
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/session", strings.NewReader(mustJSON(map[string]string{"email": st.Email, "password": st.Password})))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
+	if err := c.signIn(ctx, st.Email, st.Password, st.Totp); err != nil {
 		return err
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("sign in: %d %s", resp.StatusCode, firstLine(raw))
-	}
-	_ = json.Unmarshal(raw, &sess)
-	c.csrf = sess.CSRF
-	otp, err := crypto.TOTPCode(st.Totp, time.Now())
-	if err != nil {
-		return err
-	}
-	if err := c.do(ctx, "POST", "/api/v1/session/factor", map[string]string{"code": otp}, nil); err != nil {
-		return err
-	}
-	var me struct{ CSRF string }
-	if err := c.do(ctx, "GET", "/api/v1/session", nil, &me); err == nil && me.CSRF != "" {
-		c.csrf = me.CSRF
 	}
 	fmt.Println("ok   signed in again with the old password and authenticator")
 	if err := c.do(ctx, "POST", "/api/v1/installation/release", map[string]any{"note": "rehearsal: checked the list", "accept_older_policy": false}, nil); err != nil {

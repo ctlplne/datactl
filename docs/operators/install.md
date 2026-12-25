@@ -189,6 +189,29 @@ Open the address, enter the code, your company name, your name, email and a pass
 
 To do the same over the API (this is what the rehearsal does): `GET /api/v1/installation` shows `claim_open`; `POST /api/v1/installation/claim` with `code`, `company`, `name`, `email`, `password`.
 
+## A gateway goes live in this order
+
+A gateway refuses everything until its group has a policy, and says it is not ready, so that a new copy gets no traffic that it would only refuse. On a blank installation that is where every gateway starts. Do these in order:
+
+1. **Identity.** In the console under People and access, Service identities, add an identity of the kind Gateway (or `POST /api/v1/services` with `"kind": "gateway"`). The token is shown once. Give it to the gateway as described for your layout below, and start it. It is running and not ready.
+2. **A policy for its group** (`default`, unless you moved the gateway to another). One person writes it and proposes it, **another person** approves it, then it is deployed to the group. The built-in template "A first policy for a gateway" is made for this: ordinary work with approved places goes on, and secrets, restricted data and unreadable content do not leave. A tenant administrator cannot write or approve policies with that role alone: invite people with the roles Policy author and Independent approver.
+3. **Ready.** Within a few seconds the gateway fetches the policy and `/readyz` answers 204.
+
+`/readyz` says which step is missing:
+
+| Answer of `datactl healthcheck --url http://127.0.0.1:8480/readyz` | Meaning |
+|---|---|
+| `not ready: no policy is deployed to this gateway group; every request is refused` | The gateway reaches the server. Step 2 is missing. |
+| `not ready: no policy bundle yet` | It never got anything from the server: check the server address, the token and, with TLS, the authority (`--ca`). |
+
+A request that reaches a gateway before that is refused with the code `policy_missing`.
+
+| Layout | How it looks while waiting | How to see the reason | Does starting it block? |
+|---|---|---|---|
+| Kubernetes (chart) | gateway pods `0/1 Running`, readiness probe failing | `kubectl exec deploy/RELEASE-gateway -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8480/readyz` | **Yes**: `helm upgrade --wait` that turns a gateway on waits until it times out, and with `--rollback-on-failure` (`--atomic` in Helm 3) the upgrade is then rolled back. Turn it on without `--wait`, deploy the policy, then `kubectl rollout status`. |
+| Compose | there is no separate gateway container; the gateway built into the server listens on port 8480 and the health check of `datactl` asks the server, not the gateway | `curl http://127.0.0.1:8480/readyz` | No. `docker compose up --wait` succeeds on a blank installation. |
+| systemd (`datactl-gateway`, and `datactl` with its built-in gateway) | the unit is `active` | `datactl healthcheck --url http://127.0.0.1:8481/readyz` (8480 for the built-in gateway) | No. The units are `Type=simple`: `systemctl start` returns at once. |
+
 ## Check that it runs
 
 ```sh

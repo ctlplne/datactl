@@ -1,4 +1,6 @@
-# A lab database for the cluster rehearsal: invented data only (packaging/tests/lab.sql).
+# What the cluster rehearsal needs beside datactl: a lab database with invented data only
+# (packaging/tests/lab.sql) and a receiver that prints what reaches it, so that "allowed by the
+# gateway" can be seen from the other end. Both use the PostgreSQL image, which has a shell and perl.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -23,3 +25,63 @@ metadata:
 spec:
   selector: {app: lab}
   ports: [{port: 5432}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: receiver
+data:
+  receiver.pl: |
+    use strict;
+    use warnings;
+    use IO::Socket::INET;
+    $| = 1;
+    $SIG{CHLD} = 'IGNORE';
+    $SIG{TERM} = sub { exit 0 };
+    my $s = IO::Socket::INET->new(LocalAddr => '0.0.0.0', LocalPort => $ENV{PORT} || 8080, Listen => 16, ReuseAddr => 1) or die "listen: $!";
+    print "receiver listening\n";
+    while (my $c = $s->accept) {
+        my $line = <$c> // next;
+        my ($method, $path) = split ' ', $line;
+        my $length = 0;
+        while (defined(my $h = <$c>)) {
+            last if $h =~ /^\r?\n$/;
+            $length = $1 if $h =~ /^content-length:\s*(\d+)/i;
+        }
+        my $got = 0;
+        my $card = "no";
+        while ($got < $length) {
+            my $n = read($c, my $buf, $length - $got) or last;
+            $got += $n;
+            $card = "yes" if $buf =~ /4111 1111/;
+        }
+        print "received $method $path bytes=$got card=$card\n";
+        my $body = '{"id":"r1","object":"chat.completion","model":"rehearsal","choices":[{"index":0,"message":{"role":"assistant","content":"received ' . $got . ' bytes"},"finish_reason":"stop"}]}';
+        print $c "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ", length($body), "\r\nConnection: close\r\n\r\n", $body;
+        close $c;
+    }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: receiver
+  labels: {app: receiver}
+spec:
+  securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: receiver
+      image: LAB_IMAGE
+      command: ["perl", "/receiver/receiver.pl"]
+      ports: [{containerPort: 8080}]
+      readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      volumeMounts: [{name: script, mountPath: /receiver, readOnly: true}]
+  volumes: [{name: script, configMap: {name: receiver}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: receiver
+spec:
+  selector: {app: receiver}
+  ports: [{port: 8080}]

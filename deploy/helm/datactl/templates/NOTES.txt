@@ -16,8 +16,12 @@ WARNING: the gateway reaches the server over plain HTTP inside the cluster. Its 
 cluster network unencrypted. Choose on purpose: set server.tls.secretName (a Secret with tls.crt, tls.key and ca.crt), or run
 a service mesh that encrypts pod to pod traffic and say so by keeping this setting.
 {{- end }}
-{{- if and .Values.networkPolicy.enabled (not .Values.server.tls.secretName) }}
-{{- end }}
 The default network policy lets only pods of this namespace reach the console. If your ingress controller runs in another
 namespace, add it to networkPolicy.serverIngressFrom, for example
   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+
+A gateway goes live in this order: (1) a gateway identity and its token in a Secret, gateway.tokenSecret; (2) a policy
+deployed to its group, written by one person and approved by another; (3) only then do the gateway pods become ready.
+Until then they show 0/1 Running, a request gets the code policy_missing, and this says why:
+  kubectl --namespace {{ .Release.Namespace }} exec {{ if .Values.gateway.persistence.enabled }}statefulset{{ else }}deploy{{ end }}/{{ include "datactl.name" . }}-gateway -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8480/readyz
+Do not use --wait or --atomic for the upgrade that turns a gateway on before a policy is deployed: it waits until it times out.
