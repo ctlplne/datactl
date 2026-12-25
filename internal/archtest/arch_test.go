@@ -3,7 +3,10 @@ package archtest
 
 import (
 	"encoding/json"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +21,7 @@ type pkg struct {
 
 func packages(t *testing.T) []pkg {
 	t.Helper()
+	trackSources(t)
 	cmd := exec.Command("go", "list", "-json=ImportPath,Imports", "./...")
 	cmd.Dir = "../.."
 	out, err := cmd.Output()
@@ -37,6 +41,27 @@ func packages(t *testing.T) []pkg {
 		t.Fatalf("suspiciously few packages: %d", len(pkgs))
 	}
 	return pkgs
+}
+
+// trackSources stats every Go file. The test cache follows files that the test
+// itself touches and knows nothing about what "go list" reads, so without this
+// a new violation could hide behind a cached result.
+func trackSources(t *testing.T) {
+	t.Helper()
+	for _, dir := range []string{"../../cmd", "../../internal", "../../lab"} {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if strings.HasSuffix(path, ".go") {
+				_, err = os.Stat(path)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func under(path, dir string) bool {
