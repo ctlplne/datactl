@@ -28,6 +28,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
 | Google BigQuery | implemented | none | A stand-in written here. Never a project. |
+| Amazon Redshift | implemented | none | A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse. |
 | Snowflake | implemented | none | A stand-in written here. Never an account. |
 | Google Workspace | implemented | stand-in | A stand-in written here. Never a tenant. |
 | OpenLDAP | verified | real counterpart | OpenLDAP 2.4.57 |
@@ -203,6 +204,16 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real project. Deny policies, group members, policy tag readers, row policy grantees and delta. |
 | Ledger row | `sources.bigquery` |
 | Read | [bigquery.md](../operators/sources/bigquery.md) |
+
+### Amazon Redshift
+
+| | |
+|---|---|
+| Works | Discovery, sampling, access facts with gaps, activity and changes against the stand-in. |
+| Partial | Datashares, late-binding views and masking policies follow the reference pages or assumptions. |
+| Missing or unproven | A real warehouse. IAM and Lake Formation permissions, policy conditions and a scan of changes. |
+| Ledger row | `sources.redshift` |
+| Read | [redshift.md](../operators/sources/redshift.md) |
 
 ### Snowflake
 

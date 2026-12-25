@@ -6,9 +6,12 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ctlplne/datactl/internal/activity"
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/api/apitest"
+	"github.com/ctlplne/datactl/internal/cases"
 	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/connector"
@@ -18,6 +21,7 @@ import (
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/scan"
 	"github.com/ctlplne/datactl/internal/sources"
+	"github.com/ctlplne/datactl/internal/stewards"
 )
 
 func init() { connector.Register(New()) }
@@ -29,6 +33,7 @@ type product struct {
 	tenant ids.UUID
 	admin  *apitest.Client
 	source string
+	feeds  *activity.Service
 }
 
 func newProduct(t *testing.T, f *fake) *product {
@@ -38,7 +43,10 @@ func newProduct(t *testing.T, f *fake) *product {
 	p.Env = apitest.New(t, func(e *apitest.Env) []api.Extension {
 		p.exec = &scan.Executor{DB: e.DB, Keys: e.Keys, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Worker: "test", Parse: parse.Parse, Limits: parse.DefaultLimits(),
 			Engine: func(context.Context, ids.UUID) (*classify.Engine, error) { return eng, nil }}
-		return []api.Extension{&sources.Service{DB: e.DB, Keys: e.Keys, Exec: p.exec}}
+		log := slog.New(slog.NewTextHandler(io.Discard, nil))
+		p.feeds = &activity.Service{DB: e.DB, Keys: e.Keys, Exec: p.exec, Log: log,
+			Cases: &cases.Service{DB: e.DB, Exec: p.exec, Stewards: &stewards.Service{DB: e.DB}, Log: log}}
+		return []api.Extension{&sources.Service{DB: e.DB, Keys: e.Keys, Exec: p.exec}, p.feeds}
 	})
 	p.admin = p.Admin(t)
 	if err := p.DB.Lookup(context.Background(), func(ctx context.Context, tx db.Tx) error {
@@ -158,4 +166,35 @@ func TestAScanStoresFindingsAndReadersAndNeverCallsAMaskedOrFilteredTableClean(t
 func (p *product) lastScan() string {
 	p.t.Helper()
 	return strings.Join(p.list("SELECT status || ' ' || counts::text FROM scans ORDER BY created_at DESC, id DESC LIMIT 1"), "")
+}
+
+// The real connector feeds the timeline: a query that ACCESS_HISTORY shows is
+// found under the account and the table that the scan stored, once, and the
+// feed is known only up to where the delay of the provider allows.
+func TestAccessHistoryReachesTheTimelineThroughTheFeed(t *testing.T) {
+	f := newFake(t)
+	estate(f)
+	at := time.Now().UTC().Add(-8 * time.Hour).Truncate(time.Millisecond)
+	f.add("ACCESS_HISTORY", rec{"QUERY_ID": "01b", "AT_MS": itoa(int(at.UnixMilli())), "USER_NAME": "ANA", "OBJECT_ID": "100", "OBJECT_DOMAIN": "Table"})
+	p := newProduct(t, f)
+	p.scan("full")
+	var feed activity.Feed
+	p.admin.Must("POST", "/api/v1/sources/"+p.source+"/activity-feeds", map[string]any{"kind": activity.FeedSnowflake, "name": "history"}, &feed)
+	id, err := ids.Parse("afd", feed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		res, err := p.feeds.Collect(context.Background(), p.tenant, id, nil)
+		if err != nil || res.State == "blind" {
+			t.Fatalf("%+v %v", res, err)
+		}
+	}
+	got := p.list(`SELECT pr.provider_id || ' ' || o.provider_id || ' ' || a.action FROM activity a JOIN principals pr ON pr.id = a.principal_id JOIN objects o ON o.id = a.object_id`)
+	if len(got) != 1 || got[0] != "snowflake://myorg-acct/user/ANA snowflake://myorg-acct/table/100 read" {
+		t.Fatalf("%v; unresolved: %v", got, p.list("SELECT principal_ref || ' ' || object_ref FROM activity"))
+	}
+	if late := p.list("SELECT (known_through < now() - interval '2 hours')::text FROM activity_feeds"); len(late) != 1 || late[0] != "true" {
+		t.Errorf("the delay of ACCESS_HISTORY is not shown: %v", late)
+	}
 }

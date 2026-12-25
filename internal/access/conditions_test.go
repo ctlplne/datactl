@@ -38,6 +38,8 @@ var shapes = map[string]shape{
 	"files":           {memberConditions: true, objectGrantConditions: true},
 	"microsoft365":    {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"mongodb":         {down: map[string]string{}, memberConditions: true, objectGrantConditions: true},
+	"slack":           {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
+	"redshift":        {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE"}, memberConditions: true, objectGrantConditions: true},
 	"bigquery":        {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"snowflake":       {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE", "USAGE"}, steps: true, memberConditions: true, objectGrantConditions: true},
 	// What MySQL and PostgreSQL write on a membership describes it and does not

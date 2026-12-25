@@ -89,6 +89,8 @@ func rulesFor(kind string) *rules {
 		return &snowflakeRules
 	case "bigquery":
 		return &bigqueryRules
+	case "redshift":
+		return &redshiftRules
 	}
 	return &genericRules
 }
@@ -637,4 +639,47 @@ var slackRules = rules{
 	},
 	joins:   func(*Principal, *Principal) bool { return false },
 	missing: "Shares of a file into private conversations that the scanning account is not in are not reported by Slack, and private channels that it is not in are seen only on Enterprise Grid. Exports and data access that an owner has set up are not evaluated.",
+}
+
+// Redshift ---------------------------------------------------------------------
+
+// Rights add up and there are no denials. Members of a group or role hold its
+// rights without a step, and every user holds what PUBLIC holds. Reading a
+// table also needs USAGE on its schema, or ownership of the schema; a superuser
+// needs nothing else. A privilege on the tables of a schema or database covers
+// them.
+var redshiftRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	joins: func(audience, p *Principal) bool { return audience.Kind == "everyone" && p.Kind != "external" },
+	limits: func(e *Evaluator, _ *Grant, p *Principal, _ map[ids.UUID]hold) []string {
+		if p.Attributes["superuser"] == "true" {
+			return nil
+		}
+		switch e.o.Protection["row_level_security"] {
+		case "enabled":
+			return []string{"only the rows that row-level security allows"}
+		case "unknown":
+			return []string{"whether row-level security hides rows is unknown"}
+		}
+		return nil
+	},
+	needs: func(o *Object, action string) []need {
+		if o.Kind == "database" || o.Kind == "schema" || action == "admin" {
+			return nil
+		}
+		var out []need
+		for _, c := range o.Within {
+			if c.Kind == "schema" {
+				out = append(out, need{what: "USAGE on schema " + c.Name, on: c, ok: func(g *Grant) bool { return g.Native == "USAGE" || g.Native == "OWNER" }})
+			}
+		}
+		return out
+	},
+	missing: "Grants that the user that reads cannot see are shown as gaps. IAM and Lake Formation permissions, views and procedures that run with their owner's rights, and the logic of policies are not evaluated.",
 }

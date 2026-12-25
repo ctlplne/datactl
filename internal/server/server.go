@@ -41,6 +41,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/mysql"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/connector/redis"
+	"github.com/ctlplne/datactl/internal/connector/redshift"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/connector/slack"
 	"github.com/ctlplne/datactl/internal/connector/snowflake"
@@ -93,6 +94,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	googleworkspace.Register()
 	snowflake.Register()
 	bigquery.Register()
+	redshift.Register()
 })
 
 // App is the assembled product.

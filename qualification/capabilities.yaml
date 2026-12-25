@@ -1174,6 +1174,56 @@ capabilities:
         asserts: "a stale etag changes nothing and a lost answer is looked up"
         kind: stand_in
     unproven: "Never run against Google Cloud."
+  - id: sources.redshift
+    title: "Discover a Redshift database, sample rows and tell who can read it"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Amazon Redshift warehouse"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/redshift.md]
+    proof:
+      - test: internal/connector/redshift.TestDiscoverPagesResumesAndSaysWhatIsUnknown
+        asserts: "catalogue, late-binding views, unknown policies and resume"
+        kind: stand_in
+      - test: internal/connector/redshift.TestReadersAgreeWithAnIndependentEvaluator
+        asserts: "the product evaluator agrees with a second one on who can read a table"
+        kind: stand_in
+      - test: internal/connector/redshift.TestAScanStoresFindingsGrantsAndGaps
+        asserts: "in the product, a scan stores findings, grants and gaps"
+        kind: stand_in
+      - test: internal/connector/redshift.TestWireReadsWithBoundValuesAndReadOnlyOnARealServer
+        asserts: "against PostgreSQL 16, what the wire protocol shares with Redshift; PostgreSQL is a stand-in here"
+        kind: stand_in
+    unproven: "Never run against Redshift: the catalogue views and the Data API are stand-ins written from the reference pages. Which grant views a user without superuser sees is not proven."
+    support:
+      group: "source"
+      name: "Amazon Redshift"
+      tried: "A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse."
+      works: "Discovery, sampling, access facts with gaps, activity and changes against the stand-in."
+      partial: "Datashares, late-binding views and masking policies follow the reference pages or assumptions."
+      missing: "A real warehouse. IAM and Lake Formation permissions, policy conditions and a scan of changes."
+  - id: sources.redshift.changes
+    title: "Revoke one Redshift privilege or role after review, and grant it again"
+    section: "12"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Amazon Redshift warehouse"
+    surfaces:
+      docs: [docs/operators/sources/redshift.md]
+    proof:
+      - test: internal/connector/redshift.TestRevokeAndGiveBackEveryKind
+        asserts: "one privilege or role is revoked with a user of its own, observed and granted again"
+        kind: stand_in
+      - test: internal/connector/redshift.TestAUserThatCannotRevokeOrCannotSeeSaysSo
+        asserts: "a revoke that changes nothing and a user that cannot see grants are refused"
+        kind: stand_in
+    unproven: "Never run against Redshift."
   - id: sources.snowflake
     title: "Discover Snowflake databases, tables, stages and shares, sample rows and tell who can read them"
     section: "6"

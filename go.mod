@@ -22,6 +22,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/rds v1.139.2
 	github.com/aws/aws-sdk-go-v2/service/redshift v1.75.3
+	github.com/aws/aws-sdk-go-v2/service/redshiftdata v1.54.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.84.3
 	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.302.0
