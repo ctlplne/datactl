@@ -119,6 +119,9 @@ func (e *Evaluator) For(p *Principal) Access {
 
 // enters reports whether an identity gets in at all.
 func (e *Evaluator) enters(p *Principal) bool {
+	if p.Enabled != nil && !*p.Enabled {
+		return false
+	}
 	if e.r.needs == nil {
 		return true
 	}
@@ -144,9 +147,18 @@ func (e *Evaluator) as(p *Principal, signedIn bool) Access {
 	out := Access{Principal: p, Action: e.action, State: None, Missing: e.r.missing}
 	held := e.g.reach(p.ID, e.o, e.r)
 	blocker, blockOpen := e.prerequisites(held, signedIn)
+	if p.Enabled != nil && !*p.Enabled && !signedIn {
+		blocker = "cannot sign in: the account is disabled, locked or expired"
+	} else if p.Attributes["password_expired"] == "true" && !signedIn && blockOpen == "" {
+		blockOpen = "its password has expired, so it needs another way to sign in"
+	}
+	counts := func(*Grant) bool { return true }
+	if e.r.counts != nil {
+		counts = e.r.counts(e, p, held)
+	}
 	e.covering(func(on *Object, g *Grant, open string) {
 		h, ok := held[g.Principal]
-		if !ok || e.r.applies != nil && !e.r.applies(e.g, g, p, held, e.o) {
+		if !ok || e.r.applies != nil && !e.r.applies(e.g, g, p, held, e.o) || !g.Deny && !counts(g) {
 			return
 		}
 		pa := Path{Steps: h.via, Grant: g, On: on, State: Allowed, Broad: e.g.principals[g.Principal].Broad()}
@@ -171,7 +183,7 @@ func (e *Evaluator) as(p *Principal, signedIn bool) Access {
 			pa.Limits = e.r.limits(e, g, p, held)
 		}
 		switch {
-		case blocker != "" && !e.bypasses(g):
+		case blocker != "" && (!e.bypasses(g) || p.Enabled != nil && !*p.Enabled):
 			pa.State, pa.Why = Blocked, blocker
 		case len(pa.Open) > 0:
 			pa.State = Possible

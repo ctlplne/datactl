@@ -285,7 +285,7 @@ type ReadPlan struct {
 	MaxBytes int64    `json:"max_bytes,omitempty"`
 	Columns  []string `json:"columns,omitempty"` // empty means all
 	Seed     int64    `json:"seed,omitempty"`    // makes a sample repeatable where the provider allows
-	Since    string   `json:"since,omitempty"`   // revision or watermark for incremental reads
+	Since    string   `json:"since,omitempty"`   // revision or watermark for incremental reads, or the Resume token of an earlier read of the same object
 }
 
 // Row is one record. Values are text; a nil value is a database null.
@@ -301,6 +301,10 @@ type ReadStats struct {
 	Bytes    int64  `json:"bytes"`
 	Complete bool   `json:"complete"` // every row or byte in scope was read
 	Note     string `json:"note,omitempty"`
+	// Resume is an opaque position after the last row emitted, set by readers
+	// that page by key. Passing it as ReadPlan.Since continues the read after
+	// that row. Readers that cannot resume leave it empty.
+	Resume string `json:"resume,omitempty"`
 }
 
 // ObjectVersion is the exact revision a stream came from.

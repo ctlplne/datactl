@@ -155,8 +155,13 @@ func (s *session) readRoles(ctx context.Context, tx pgx.Tx, sys string, version 
 			}}
 		if r.login {
 			p.Kind = "user"
-			en := r.validUntil == nil || r.validUntil.After(now)
+			en := true
 			p.Enabled = &en
+			if r.validUntil != nil && !r.validUntil.After(now) {
+				// Only the password ends then. Certificates, peer and directory
+				// sign-in go on working.
+				p.Attributes["password_expired"] = "true"
+			}
 		}
 		if r.validUntil != nil {
 			p.Attributes["valid_until"] = r.validUntil.UTC().Format(time.RFC3339)

@@ -74,7 +74,9 @@ func TestAccessPrincipalsMembershipsAndSuperuser(t *testing.T) {
 	if p := x.principals[grp]; p.Kind != "group" || p.Enabled != nil {
 		t.Fatalf("group: %+v", p)
 	}
-	if p := x.principals[noinh]; p.Enabled == nil || *p.Enabled || p.Attributes["valid_until"] == "" || p.Attributes["inherit"] != "false" {
+	// VALID UNTIL ends the password. The role can still sign in with a
+	// certificate, so it is neither disabled nor simply active.
+	if p := x.principals[noinh]; p.Enabled == nil || !*p.Enabled || p.Attributes["password_expired"] != "true" || p.Attributes["valid_until"] == "" || p.Attributes["inherit"] != "false" {
 		t.Fatalf("expired role: %+v", p)
 	}
 	if p := x.principals["pg_read_all_data"]; p.Attributes["predefined"] != "true" {

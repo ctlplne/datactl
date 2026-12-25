@@ -2,6 +2,7 @@ package access
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/ids"
@@ -28,6 +29,9 @@ type rules struct {
 	// applies lets the provider ignore a grant for a principal, for example the
 	// "other" file class for a member of the owning group.
 	applies func(gr *Graph, g *Grant, p *Principal, held map[ids.UUID]hold, o *Object) bool
+	// counts lets the provider choose among the grants that an identity holds,
+	// where they do not simply add up. It returns a test for each of them.
+	counts func(e *Evaluator, p *Principal, held map[ids.UUID]hold) func(g *Grant) bool
 	// denies: an explicit denial wins over every permission.
 	denies bool
 	// missing states which permission sources the connector does not read.
@@ -54,6 +58,8 @@ func rulesFor(kind string) *rules {
 		return &s3Rules
 	case "files":
 		return &filesRules
+	case "mysql", "mariadb":
+		return &mysqlRules
 	}
 	return &genericRules
 }
@@ -137,6 +143,93 @@ var postgresRules = rules{
 
 func hasWord(native, word string) bool {
 	return slices.Contains(strings.Split(native, ","), word)
+}
+
+// MySQL and MariaDB ----------------------------------------------------------
+
+// Global, table and column grants add up. Grants on a database do not: for one
+// database only the entries with the best rank count, and what competes with
+// what differs between the two products. A partial revoke takes a database out
+// of the global grants of the account that holds it, and leaves what the
+// account has through roles. A role that is not active at login needs SET ROLE.
+// The connector documents how these rules were found, and a test compares them
+// with real servers.
+var mysqlRules = rules{
+	edge: func(e *Edge, _ *Object) (bool, bool, string) {
+		if e.Attributes["proxy"] == "true" {
+			return true, true, "an authentication plug-in has to map the account"
+		}
+		return true, !e.Inherits, ""
+	},
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || g.Attributes["level"] == "definer" {
+			return false, ""
+		}
+		if on == o {
+			return g.Attributes["kind"] != "routine" || o.Kind != "database", ""
+		}
+		return on.Kind == "database" && (g.Attributes["level"] == "global" || g.Attributes["level"] == "database") && g.Attributes["kind"] != "routine", ""
+	},
+	counts: mysqlCounts,
+}
+
+func mysqlCounts(e *Evaluator, p *Principal, held map[ids.UUID]hold) func(g *Grant) bool {
+	type entry struct {
+		g    *Grant
+		rank int
+	}
+	var entries []entry
+	taken := map[ids.UUID]bool{} // principals whose global grants a partial revoke cuts
+	roles := false
+	for id, h := range held {
+		if !h.step && id != p.ID && !e.g.principals[id].Broad() {
+			roles = true
+		}
+	}
+	for _, on := range e.o.chain() {
+		for _, g := range e.grants[on.ID] {
+			h, ok := held[g.Principal]
+			switch {
+			case !ok:
+			case g.Deny && slices.Contains(g.Actions, e.action):
+				taken[g.Principal] = true
+			case !g.Deny && g.Attributes["level"] == "database" && !h.step:
+				n, err := strconv.Atoi(g.Attributes["rank"])
+				if err != nil {
+					n = 0
+				}
+				entries = append(entries, entry{g, n})
+			}
+		}
+	}
+	best, own, exact := -1, map[ids.UUID]int{}, false
+	for _, x := range entries {
+		best = max(best, x.rank)
+		if n, ok := own[x.g.Principal]; !ok || x.rank > n {
+			own[x.g.Principal] = x.rank
+		}
+		exact = exact || x.g.Attributes["match"] == "exact"
+	}
+	return func(g *Grant) bool {
+		switch g.Attributes["level"] {
+		case "global":
+			return !taken[g.Principal]
+		case "database":
+		default:
+			return true
+		}
+		if h := held[g.Principal]; h.step {
+			return true // which entries compete then depends on the roles the account chooses
+		}
+		n, _ := strconv.Atoi(g.Attributes["rank"])
+		switch {
+		case g.Attributes["rank_scope"] == "principal":
+			return n == own[g.Principal]
+		case roles:
+			return !exact || g.Attributes["match"] == "exact"
+		}
+		return n == best
+	}
 }
 
 // S3 --------------------------------------------------------------------------

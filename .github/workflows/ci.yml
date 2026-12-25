@@ -32,6 +32,8 @@ jobs:
         run: make fmt
       - name: Vet
         run: go vet ./...
+      - name: Vet the tests that need database servers
+        run: go vet -tags connectors ./internal/connector/...
       - name: Build
         run: make build
       - name: Restore the object store used by tests
@@ -58,6 +60,74 @@ jobs:
       - name: Validate qualification ledgers
         run: make ledgers
 
+  connectors:
+    name: Connectors against real MySQL and MariaDB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The images are pinned by digest. The servers are used as they are; the tests
+    # create and drop their own databases and accounts and put every server
+    # setting they change back.
+    services:
+      mysql:
+        image: mysql@sha256:d36d39a64cd12a5c1cc9e6aa2bfb5f8d4c81a2f6586e0a04a9ae13939db02209
+        env:
+          MYSQL_ROOT_PASSWORD: ci${{ github.run_id }}${{ github.run_attempt }}
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+          --tmpfs /var/lib/mysql --memory 3g
+      mariadb:
+        image: mariadb@sha256:345fa26d595e8c7fe298e0c4098ed400356f502458769c8902229b3437d6da2b
+        env:
+          MARIADB_ROOT_PASSWORD: ci${{ github.run_id }}${{ github.run_attempt }}
+          MARIADB_ROOT_HOST: "%"
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+          --tmpfs /var/lib/mysql --memory 3g
+    env:
+      DATACTL_TEST_MYSQL_DSN: root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3306
+      DATACTL_TEST_MARIADB_DSN: root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3307
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - name: Connector tests
+        # The end to end scan test needs PostgreSQL for the control plane.
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          export PATH="$pgbin:$PATH"
+          make test-connectors
+
+  directories:
+    name: Directories against real OpenLDAP and Samba
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - name: Fetch the pinned servers
+        # The tests never pull. They use these names and only run what is here.
+        run: |
+          docker pull --quiet osixia/openldap@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
+          docker tag osixia/openldap@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28 osixia/openldap:1.5.0
+          docker pull --quiet nowsci/samba-domain@sha256:953f973514f19f236b0eb838b0e8c98c274b44f70c2bf7f817a0aa931e8f3eb9
+          docker tag nowsci/samba-domain@sha256:953f973514f19f236b0eb838b0e8c98c274b44f70c2bf7f817a0aa931e8f3eb9 nowsci/samba-domain:latest
+      - name: Directory tests
+        run: make test-directories
+
   lint:
     name: Static analysis
     runs-on: ubuntu-24.04
@@ -72,6 +142,7 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.16.0
+          args: --build-tags connectors
 
   supply-chain:
     name: Vulnerabilities, secrets and workflow checks

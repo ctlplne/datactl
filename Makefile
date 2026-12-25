@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint fmt vet check console console-test ledgers vuln secrets help
+.PHONY: all build test race lint fmt vet check console console-test ledgers vuln secrets test-connectors test-directories help
 
 all: build
 
@@ -17,6 +17,12 @@ build: ## Build the product, verifier and lab binaries into bin/
 
 test: ## Run all Go tests
 	$(GO) test ./...
+
+test-connectors: ## Run the connector tests against real MySQL and MariaDB servers (Docker with local images, or DATACTL_TEST_MYSQL_DSN and DATACTL_TEST_MARIADB_DSN)
+	$(GO) test -tags connectors -race -count=1 -timeout 60m -p 2 ./internal/connector/mysql ./internal/connector/connectortest/...
+
+test-directories: ## Run the directory tests against real OpenLDAP and Samba containers (Docker on amd64 with local images)
+	$(GO) test -tags connectors -count=1 -timeout 40m ./internal/connector/ldap
 
 race: ## Run Go tests with the race detector
 	$(GO) test -race ./...
