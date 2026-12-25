@@ -1,425 +1,2197 @@
-# Capability inventory. Validated by `make ledgers`.
-# status: unknown, planned, implemented, attempted, correctly_denied, receipt_only,
-# verified, failed, blocked or needs_revalidation. Verified needs a test and evidence.
+# Capability inventory: one row for each customer outcome that exists or is required.
+# Checked by `make ledgers` (see internal/qual). The support matrix and the
+# scorecard are generated from this file.
+#
+# status: planned, implemented or verified (other values: internal/qual).
+#   verified: a proof against the real counterpart passed in a run of runs.yaml.
+# evidence: the kind of the strongest proof that passed in a recorded run. real: the real counterpart named in
+#   counterpart. emulator: a third-party imitation. stand_in: a test double
+#   written here. none: nothing.
+# surfaces: where an operator reaches it. An absent console route means that
+#   the console has no screen for it.
 version: 1
 capabilities:
+
+  # Installation and lifecycle
   - id: install.binary.one_command
-    title: "Install and start the evaluation layout with one command from a verified download"
+    title: "Install from release files with one script and start the single host layout"
     section: "21"
     stage: D1
-    roles: [platform_admin]
-    status: planned
+    roles: [host_operator]
+    status: implemented
+    evidence: real
+    counterpart: "Linux or macOS host"
+    surfaces:
+      cli: ["datactl start", "datactl version"]
+      docs: [docs/operators/install.md]
+    proof:
+      - test: packaging.TestInstallScript
+        asserts: "runs the shell test of install.sh against a release built by the test, for the platform of the test: tampered and damaged downloads are refused"
+        kind: real
+        run: ci-51813436319
+      - test: internal/server.TestSingleHostStart
+        asserts: "the whole server starts in process: setup code file is private, the claim works once, the built-in gateway refuses until a policy is deployed, stop is clean"
+        kind: real
+        run: ci-51813436319
+      - test: packaging.TestReleaseContents
+        asserts: "the built packages hold the expected files, modes and owners and nothing from the lab or the signing key"
+        kind: stand_in
+        run: ci-51813436319
+      - trial: walkthrough/install
+        asserts: "datactl starts from one program with a private database"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "No release exists, so no verified download. The release rehearsal workflow, which installs the archive on a clean runner, has no recorded run. No person has followed the page. The private PostgreSQL download path was not exercised."
+  - id: install.packages.deb_rpm
+    title: "Install as a Debian or RPM package with service units"
+    section: "21"
+    stage: D1
+    roles: [host_operator]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Debian, Ubuntu and Rocky Linux"
+    surfaces:
+      docs: [docs/operators/install.md, docs/operators/uninstall.md]
+    proof:
+      - test: packaging.TestReleaseContents
+        asserts: "inspects the content, modes and owners of deb and rpm files built from stand-in programs"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "The package install jobs of the release rehearsal workflow have no recorded run. Nothing here installed a package on a host."
   - id: install.compose.one_command
     title: "Start the product with a single Docker Compose command"
     section: "21"
     stage: D1
-    roles: [platform_admin]
-    status: planned
+    roles: [host_operator]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Docker with Compose v2"
+    surfaces:
+      docs: [docs/operators/install.md]
+    proof:
+      - test: packaging.TestPostgresImageIsPinnedOnceForBoth
+        asserts: "the compose file and the chart name the same pinned PostgreSQL image"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No test starts the Compose file."
+  - id: install.helm
+    title: "Install on Kubernetes with the Helm chart, with a bundled or external database"
+    section: "21"
+    stage: D7
+    roles: [host_operator]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Kubernetes (kind)"
+    surfaces:
+      docs: [docs/operators/install.md, docs/operators/upgrade.md]
+    proof:
+      - test: packaging.TestChartPodsFollowTheRestrictedProfile
+        asserts: "rendered pods follow the restricted pod security profile"
+        kind: stand_in
+        run: ci-51813436319
+      - test: packaging.TestNetworkPoliciesOpenTheWholeMesh
+        asserts: "rendered network policies allow each path that the product needs and not some that it must not have"
+        kind: stand_in
+        run: ci-51813436319
+      - test: packaging.TestChartExternalDatabase
+        asserts: "the chart renders without its own database"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "The tests render the chart and do not run it. The workflow that installs it on a kind cluster failed at its gateway step (commit b0c7505). No managed Kubernetes, no external database in a cluster, no upgrade from an earlier chart."
   - id: install.offline
     title: "Install from locally supplied files with external networking denied"
     section: "16"
     stage: D1
-    roles: [platform_admin]
-    status: planned
-  - id: admin.bootstrap.claim
-    title: "Claim the first administrator with a one-time code"
-    section: "16"
-    stage: D0
-    roles: [platform_admin]
-    status: planned
-  - id: admin.mfa.totp
-    title: "Enrol, use and recover a time-based one-time password"
-    section: "19"
-    stage: D0
-    roles: [any]
-    status: planned
-  - id: admin.users.invite
-    title: "Invite users and give them roles limited to a scope"
-    section: "19"
-    stage: D1
-    roles: [tenant_admin]
-    status: planned
-  - id: admin.sso.oidc
-    title: "Sign in with an OpenID Connect identity provider"
-    section: "19"
-    stage: D2
-    roles: [platform_admin]
-    status: planned
-  - id: admin.sso.saml
-    title: "Sign in with a SAML 2.0 identity provider"
-    section: "19"
-    stage: D2
-    roles: [platform_admin]
-    status: planned
-  - id: admin.scim
-    title: "Provision and deprovision users and groups with SCIM 2.0"
-    section: "19"
-    stage: D2
-    roles: [platform_admin]
-    status: planned
-  - id: admin.backup.restore
-    title: "Create an encrypted backup and restore it on a clean host"
+    roles: [host_operator]
+    status: implemented
+    evidence: stand_in
+    counterpart: "host without a network"
+    surfaces:
+      docs: [docs/operators/install-offline.md]
+    proof:
+      - test: packaging.TestBuildIsReproducible
+        asserts: "two builds of one commit give the same bytes"
+        kind: stand_in
+        run: ci-51813436319
+      - test: packaging.TestReleaseContents
+        asserts: "the offline bundle and packages hold the expected files"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No install with the network denied was recorded."
+  - id: install.release.verify
+    title: "Check a release with the signed manifest and a separate checker"
     section: "21"
-    stage: D1
-    roles: [platform_admin]
-    status: planned
-  - id: tenancy.isolation
-    title: "Keep records, counts, searches, exports and approvals of each tenant separate"
-    section: "4"
-    stage: D0
-    roles: [any]
-    status: planned
-  - id: sources.postgres.discover
-    title: "Discover PostgreSQL schemas, tables, columns, roles and grants read-only"
-    section: "6"
-    stage: D0
-    roles: [data_engineer]
-    status: planned
-  - id: sources.objectstore.discover
-    title: "Discover buckets, objects, versions and policies in S3 and compatible stores"
-    section: "6"
-    stage: D0
-    roles: [data_engineer]
-    status: planned
-  - id: sources.files.discover
-    title: "Discover files, ownership, access lists and duplicates in local and mounted shares"
-    section: "6"
-    stage: D1
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.relational
-    title: "Discover MySQL, MariaDB, SQL Server and Oracle databases"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.documents
-    title: "Discover MongoDB, Elasticsearch, DynamoDB and Redis data"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.cloud_objects
-    title: "Discover Azure Blob, ADLS and Google Cloud Storage"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.warehouses
-    title: "Discover Snowflake, BigQuery, Redshift and Databricks"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.collaboration
-    title: "Discover Microsoft 365, Google Workspace, Slack, Box and Dropbox content and sharing"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.business_apps
-    title: "Discover Salesforce, ServiceNow, Jira and Confluence records and permissions"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.development
-    title: "Discover repositories, Kubernetes, CI outputs, queues and event streams"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.identity
-    title: "Read directory, cloud IAM and SaaS identities and their group membership"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: sources.catalog.ai
-    title: "Discover AI models, vector stores, knowledge bases, agents and MCP servers"
-    section: "10"
-    stage: D3
-    roles: [data_engineer]
-    status: planned
-  - id: sources.preflight
-    title: "Show required privileges, sampling, source load and data leaving the source before a scan"
-    section: "6"
-    stage: D0
-    roles: [data_engineer]
-    status: planned
-  - id: sources.coverage.states
-    title: "Keep absent, empty, denied, excluded, unsupported, encrypted, throttled, partial, sampled and stale apart"
-    section: "6"
-    stage: D0
-    roles: [data_engineer]
-    status: planned
-  - id: sources.incremental
-    title: "Refresh only changed objects and reconcile renames, moves, deletes and gaps"
-    section: "6"
-    stage: D2
-    roles: [data_engineer]
-    status: planned
-  - id: scan.cli.ondemand
-    title: "Scan one path, table, bucket or file from the command line without a deployment"
-    section: "6"
-    stage: D1
-    roles: [data_engineer]
-    status: planned
-  - id: classify.explain
-    title: "Explain each finding with class, confidence, supporting and contrary signals and coverage"
-    section: "7"
-    stage: D0
-    roles: [analyst]
-    status: planned
-  - id: classify.correct
-    title: "Accept, correct or appeal a finding and see the effect on the next scan"
-    section: "7"
-    stage: D1
-    roles: [data_steward]
-    status: planned
-  - id: classify.custom
-    title: "Define a customer class from examples, terms or exact data"
-    section: "7"
-    stage: D1
-    roles: [data_steward]
-    status: planned
-  - id: classify.labels.sync
-    title: "Read and simulate external sensitivity labels and apply them with approval"
-    section: "7"
-    stage: D2
-    roles: [data_steward]
-    status: planned
-  - id: access.effective
-    title: "Explain why a person, workload or agent can reach data, including nested and inherited grants"
-    section: "8"
-    stage: D1
-    roles: [analyst]
-    status: planned
-  - id: access.point_in_time
-    title: "Answer who could read data at a past moment and who did"
-    section: "8"
-    stage: D2
-    roles: [analyst]
-    status: planned
-  - id: ownership.accept
-    title: "Assign an owner and deputy who personally accept responsibility"
-    section: "8"
-    stage: D1
-    roles: [data_owner]
-    status: planned
-  - id: ownership.orphans
-    title: "Route data without an owner to an accountable queue"
-    section: "8"
-    stage: D1
-    roles: [analyst]
-    status: planned
-  - id: risk.exposure
-    title: "Rank exposure and let a user inspect and challenge each factor"
-    section: "8"
-    stage: D2
-    roles: [analyst]
-    status: planned
-  - id: change.contract
-    title: "Propose, simulate, approve, execute, observe and reconcile a provider change"
-    section: "9"
-    stage: D1
-    roles: [change_operator]
-    status: planned
-  - id: change.rollback
-    title: "Undo only the owned difference and preserve concurrent edits"
-    section: "9"
-    stage: D1
-    roles: [change_operator]
-    status: planned
-  - id: identity.machine
-    title: "Discover service accounts, OAuth applications and agent identities with owners and use"
-    section: "9"
-    stage: D2
-    roles: [analyst]
-    status: planned
-  - id: identity.review
-    title: "Run access review campaigns with evidence and deadlines"
-    section: "9"
-    stage: D5
-    roles: [reviewer]
-    status: planned
-  - id: identity.task_grant
-    title: "Give an agent a time-limited grant bound to a task, resource and destination"
-    section: "9"
-    stage: D1
-    roles: [ai_developer]
-    status: planned
-  - id: ai.inventory
-    title: "List models, agents, tools, retrieval sources and their reachable data"
-    section: "10"
-    stage: D3
-    roles: [ai_developer]
-    status: planned
-  - id: ai.gateway.model
-    title: "Enforce policy on model requests and responses, including streams and attachments"
-    section: "10"
-    stage: D0
-    roles: [ai_developer]
-    status: planned
-  - id: ai.gateway.mcp
-    title: "Enforce policy on MCP tools, resources and results between third-party client and server"
-    section: "11"
-    stage: D0
-    roles: [ai_developer]
-    status: planned
-  - id: mcp.server
-    title: "Operate datactl itself through an MCP client with the same roles"
-    section: "11"
-    stage: D3
-    roles: [any]
-    status: planned
-  - id: policy.author
-    title: "Build a policy in the console and see the equivalent text"
-    section: "11"
-    stage: D1
-    roles: [policy_author]
-    status: planned
-  - id: policy.simulate
-    title: "Replay past decisions against a draft policy and see who would be affected"
-    section: "11"
-    stage: D1
-    roles: [policy_author]
-    status: planned
-  - id: policy.rollout
-    title: "Approve, deploy to a group, track adoption and roll back a signed policy"
-    section: "11"
-    stage: D1
-    roles: [policy_author]
-    status: planned
-  - id: dlp.browser
-    title: "Govern uploads, paste, downloads and AI prompts in managed browsers"
-    section: "12"
-    stage: D4
-    roles: [desktop_admin]
-    status: planned
-  - id: dlp.endpoint
-    title: "Govern files, removable media, clipboard and printing on managed computers"
-    section: "12"
-    stage: D4
-    roles: [desktop_admin]
-    status: planned
-  - id: dlp.email
-    title: "Apply policy to outgoing mail with hold, release and delivery evidence"
-    section: "12"
-    stage: D4
-    roles: [security_analyst]
-    status: planned
-  - id: dlp.decision_api
-    title: "Ask for a decision on exact bytes and a destination from any application"
-    section: "12"
-    stage: D1
-    roles: [app_owner]
-    status: planned
-  - id: dlp.integrations
-    title: "Exchange incidents with existing DLP, gateway, mail and device controls"
-    section: "12"
-    stage: D4
-    roles: [security_analyst]
-    status: planned
-  - id: cases.incident
-    title: "Group related signals into a case with scope, owner, deadline and timeline"
-    section: "13"
-    stage: D1
-    roles: [responder]
-    status: planned
-  - id: cases.escalation
-    title: "Escalate a missed deadline to a deputy on another channel"
-    section: "13"
-    stage: D1
-    roles: [responder]
-    status: planned
-  - id: notify.channels
-    title: "Deliver to inbox, email, webhook, Slack, Teams, PagerDuty, Jira and ServiceNow with receipts"
-    section: "13"
-    stage: D1
-    roles: [responder]
-    status: planned
-  - id: assistant.answers
-    title: "Answer questions with sources, scope and the equivalent query, optionally with a local model"
-    section: "14"
-    stage: D5
-    roles: [analyst]
-    status: planned
-  - id: privacy.ropa
-    title: "Maintain a record of processing with inferred and confirmed fields"
-    section: "15"
-    stage: D5
-    roles: [privacy_officer]
-    status: planned
-  - id: privacy.assessments
-    title: "Run impact, transfer and AI assessments with prefilled evidence"
-    section: "15"
-    stage: D5
-    roles: [privacy_officer]
-    status: planned
-  - id: privacy.requests
-    title: "Handle individual requests from intake to verified fulfilment"
-    section: "15"
-    stage: D5
-    roles: [privacy_officer]
-    status: planned
-  - id: privacy.consent
-    title: "Collect, prove and withdraw consent and verify its effect"
-    section: "15"
-    stage: D5
-    roles: [privacy_officer]
-    status: planned
-  - id: privacy.retention
-    title: "Schedule review, archival and deletion with holds respected"
-    section: "15"
-    stage: D5
-    roles: [privacy_officer]
-    status: planned
-  - id: integrations.studio
-    title: "Exchange identity, artifact, network and transfer evidence with other ctlplne products"
-    section: "17"
-    stage: D6
-    roles: [platform_admin]
-    status: planned
-  - id: interfaces.api
-    title: "Operate every feature through a versioned REST API with OpenAPI"
-    section: "18"
-    stage: D1
-    roles: [app_owner]
-    status: planned
-  - id: interfaces.terraform
-    title: "Manage sources, policies and roles as code"
-    section: "18"
-    stage: D6
-    roles: [platform_admin]
-    status: planned
-  - id: evidence.bundle
-    title: "Export a signed, minimised evidence bundle and verify it offline"
-    section: "20"
-    stage: D1
-    roles: [auditor]
-    status: planned
-  - id: audit.log
-    title: "Search an append-only record of every action with signed checkpoints"
-    section: "20"
-    stage: D0
-    roles: [auditor]
-    status: planned
-  - id: ops.health
-    title: "See health, backlog, coverage loss and enforcement adoption with alerts"
-    section: "20"
-    stage: D1
-    roles: [platform_admin]
-    status: planned
+    stage: D7
+    roles: [host_operator]
+    status: implemented
+    evidence: real
+    counterpart: "rehearsal release signed with a throwaway key"
+    surfaces:
+      cli: [datactl-verify-release]
+      docs: [docs/operators/install.md]
+    proof:
+      - test: cmd/datactl-verify-release.TestVerifyRelease
+        asserts: "the checker accepts an intact release and rejects changed files and wrong keys"
+        kind: real
+        run: ci-51813436319
+      - test: packaging.TestSBOMMatchesTheBinary
+        asserts: "the bill of materials equals what go version -m reports for a shipped binary"
+        kind: real
+        run: ci-51813436319
+    unproven: "No signing identity, no published release, no provenance attestation. Keys are made by the build and thrown away."
+  - id: ops.upgrade.migrate
+    title: "Apply database schema steps once, also when several processes start together"
+    section: "21"
+    stage: D7
+    roles: [host_operator]
+    status: implemented
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      cli: ["datactl migrate"]
+      docs: [docs/operators/upgrade.md]
+    proof:
+      - test: internal/db.TestMigrationsRunOnceAndConcurrently
+        asserts: "concurrent migration runs apply each step once"
+        kind: real
+        run: ci-51813436319
+      - test: internal/db.TestChangedMigrationIsRefused
+        asserts: "a step whose text changed after it was applied is refused"
+        kind: real
+        run: ci-51813436319
+      - test: internal/db.TestAnOrdinaryOwnerCanInstall
+        asserts: "installation works with a role that is not a superuser, as managed PostgreSQL gives it"
+        kind: real
+        run: ci-51813436319
+    unproven: "No installation of an earlier build was ever upgraded in a recorded run."
   - id: ops.upgrade
     title: "Upgrade a populated installation, survive a failed migration and roll back"
     section: "21"
     stage: D7
     roles: [platform_admin]
     status: planned
-  - id: ops.exit
-    title: "Export everything, remove the product and leave provider state clean"
+    evidence: none
+  - id: ops.ha
+    title: "Run a redundant control plane on separate hosts and fail over"
     section: "21"
-    stage: D1
+    stage: D7
     roles: [platform_admin]
     status: planned
+    evidence: none
+    unproven: "No multi-host run of any kind has happened."
+  - id: admin.backup.restore
+    title: "Create an encrypted backup and restore it on a clean host, held until released"
+    section: "21"
+    stage: D1
+    roles: [platform_admin, host_operator]
+    status: implemented
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      api: [list-backups, get-restore, release-installation]
+      cli: ["datactl backup", "datactl restore", "datactl backup new-key", "datactl backup drill"]
+      docs: [docs/operators/backup.md, docs/reference/backup-format.md]
+    proof:
+      - test: internal/backup.TestRestoreIsExact
+        asserts: "every table is filled with awkward values, restored into another database and compared row by row"
+        kind: real
+        run: ci-51813436319
+      - test: internal/backup.TestNothingIsWrittenForABadBackup
+        asserts: "damaged, foreign and forged files leave an empty database empty"
+        kind: real
+        run: ci-51813436319
+      - test: internal/cli.TestBackupJourney
+        asserts: "through the command line: key in shares, backup while datactl runs, check, drill, restore on another host"
+        kind: real
+        run: ci-51813436319
+      - test: internal/server.TestARestoredInstallationWaits
+        asserts: "a restored installation refuses old tokens, holds jobs and gateway policy until an administrator releases it"
+        kind: real
+        run: ci-51813436319
+    unproven: "The console has no screen for backups or for releasing a restore, although two operator pages say so. The lab walkthrough fails at its backup step because the new-key command does not create its output folder. No restore on a second physical host, no point in time recovery, no recorded recovery time."
+  - id: ops.exit
+    title: "Export everything, see what datactl leaves behind at each system, and leave"
+    section: "21"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: real
+    counterpart: "PostgreSQL 16 and the database servers of the connector suite"
+    surfaces:
+      api: [get-leaving-report, download-complete-export]
+      docs: [docs/operators/leaving.md, docs/operators/uninstall.md, docs/reference/export-format.md]
+    proof:
+      - test: internal/leaving.TestAnExportHasEverythingOfOneOrganisationAndNothingElse
+        asserts: "row counts of the export equal the database, no other tenant appears, no secret column leaves, the signature verifies"
+        kind: real
+        run: ci-51813436319
+      - test: internal/leaving.TestEveryColumnIsDecided
+        asserts: "a new table or column fails the test until somebody decides whether it is exported"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/postgres.TestNothingOfDatactlRemains
+        asserts: "runs the printed removal statements and finds nothing of datactl left"
+        kind: real
+        run: ci-51813436319
+    unproven: "No console screen. Nothing imports an export into another installation. No migration from another product."
+  - id: admin.rootkey
+    title: "Create the root key file of a server without overwriting one"
+    section: "19"
+    stage: D1
+    roles: [host_operator]
+    status: verified
+    evidence: real
+    counterpart: "local file system"
+    surfaces:
+      cli: ["datactl root-key"]
+    proof:
+      - test: internal/cli.TestRootKeyCommandNeverOverwrites
+        asserts: "the command does not overwrite an existing key file"
+        kind: real
+        run: ci-51813436319
+    unproven: "No key rotation or external key management."
+
+  # Identity, tenancy and administration
+  - id: admin.bootstrap.claim
+    title: "Claim the first administrator with a one-time code"
+    section: "16"
+    stage: D0
+    roles: [platform_admin]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16 and a browser"
+    surfaces:
+      console: [/setup]
+      api: [get-installation, claim-installation]
+      docs: [docs/operators/install.md]
+    proof:
+      - test: internal/authn.TestFirstAdministratorAndSecondFactor
+        asserts: "a claim without an open code fails and a claimed installation does not reopen"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/01-first-run.spec.ts"
+        title: "create the administrator, set up the authenticator"
+        asserts: "in Chromium against the real server: the administrator is created, the authenticator enrolled and recovery codes shown"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/01-first-run.spec.ts"
+        title: "setup is closed once the administrator exists"
+        asserts: "setup cannot be used twice"
+        kind: real
+        run: ci-51813436319
+      - trial: walkthrough/claim
+        asserts: "the first administrator claims the installation with the setup code and a second factor"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "No person who did not build it has done this."
+  - id: admin.mfa.totp
+    title: "Enrol, use and recover a time-based one-time password"
+    section: "19"
+    stage: D0
+    roles: [any]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/signin, /factor, /enroll, "/account/*"]
+      api: [get-session, sign-in, verify-second-factor, start-second-factor, confirm-second-factor, sign-out, reset-user-factor]
+    proof:
+      - test: internal/authn.TestFirstAdministratorAndSecondFactor
+        asserts: "an administrator without a second factor does not get in, a used code and a used recovery code do not work twice, step-up expires"
+        kind: real
+        run: ci-51813436319
+      - test: internal/crypto.TestTOTPMatchesRFC6238
+        asserts: "codes equal the test vectors of RFC 6238"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/01-first-run.spec.ts"
+        title: "a wrong second factor code is refused"
+        asserts: "a wrong code is refused and the right one lets the person in"
+        kind: real
+        run: ci-51813436319
+    unproven: "Tested with computed codes, not with authenticator apps on phones. No hardware keys or passkeys."
+  - id: admin.users.invite
+    title: "Invite users, give them roles limited to a scope, and remove them"
+    section: "19"
+    stage: D1
+    roles: [tenant_admin]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/invite, "/people/*"]
+      api: [list-users, invite-user, accept-invite, set-user-roles, set-user-status, list-roles]
+      cli: ["datactl recover-admin"]
+    proof:
+      - test: internal/authn.TestInvitationsRolesAndOffboarding
+        asserts: "an invitation works once, a tenant administrator cannot grant a platform role or edit their own roles, offboarding ends sessions"
+        kind: real
+        run: ci-51813436319
+      - test: internal/authn.TestLastAdministratorStays
+        asserts: "the last active administrator cannot be removed"
+        kind: real
+        run: ci-51813436319
+      - test: internal/authz.TestSeparationOfDuties
+        asserts: "no built-in role holds permissions that must be separate"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/03-people.spec.ts"
+        title: "an administrator invites three people"
+        asserts: "three people are invited with different roles in the console"
+        kind: real
+        run: ci-51813436319
+    unproven: "recover-admin has no test. No delegation between sites was exercised."
+  - id: admin.account.sessions
+    title: "Manage your own profile, password, sessions and API tokens"
+    section: "19"
+    stage: D1
+    roles: [any]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: ["/account/*"]
+      api: [update-profile, set-away, change-password, list-my-sessions, end-my-session, list-my-tokens, create-my-token, revoke-my-token]
+    proof:
+      - test: internal/authn.TestAPITokensNeverExceedTheirOwner
+        asserts: "a token cannot have more authority than its owner and a revoked token stops"
+        kind: real
+        run: ci-51813436319
+      - test: internal/api.TestSignInLifecycle
+        asserts: "anonymous, pending and signed-in sessions; CSRF token checked; a signed-out session stops working"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/07-session.spec.ts"
+        title: "a person can end another session and change their password"
+        asserts: "in the console: end another session and change the password"
+        kind: real
+        run: ci-51813436319
+    unproven: "The away setting has no console screen and no test of its own at the API."
+  - id: admin.services
+    title: "Register and rotate identities for gateways, workers and integrations, and group them by site"
+    section: "19"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: ["/people/*"]
+      api: [list-services, create-service, rotate-service-token, set-service-status, list-sites, create-site]
+    proof:
+      - test: internal/authn.TestServiceIdentities
+        asserts: "a rotated token stops at once and a suspended service stops"
+        kind: real
+        run: ci-51813436319
+    unproven: "No console journey in a browser test. Sites have no test of their own."
+  - id: admin.sso.oidc
+    title: "Sign in with an OpenID Connect identity provider"
+    section: "19"
+    stage: D2
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+  - id: admin.sso.saml
+    title: "Sign in with a SAML 2.0 identity provider"
+    section: "19"
+    stage: D2
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+  - id: admin.scim
+    title: "Provision and deprovision users and groups with SCIM 2.0"
+    section: "19"
+    stage: D2
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+  - id: tenancy.isolation
+    title: "Keep the records of each tenant separate"
+    section: "4"
+    stage: D0
+    roles: [any]
+    status: verified
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    proof:
+      - test: internal/db.TestTenantsCannotSeeOrWriteEachOther
+        asserts: "with row security, tenant A sees, changes and deletes nothing of tenant B, and no row is visible without a tenant"
+        kind: real
+        run: ci-51813436319
+      - test: internal/db.TestEveryTenantTableForcesRowSecurity
+        asserts: "reads the catalog: every tenant table forces row security"
+        kind: real
+        run: ci-51813436319
+      - test: internal/db.TestOpenRefusesPowerfulRoles
+        asserts: "the server refuses to start with a role that could bypass row security"
+        kind: real
+        run: ci-51813436319
+      - test: internal/evidence.TestAnotherTenantNeverAppears
+        asserts: "an evidence bundle holds nothing of another tenant"
+        kind: real
+        run: ci-51813436319
+      - test: internal/changes.TestOthersSeeNothing
+        asserts: "another tenant sees no change rows and an owner of another source sees no change"
+        kind: real
+        run: ci-51813436319
+    unproven: "Not every list, count, search and export of the API has its own two-tenant test. No independent security review."
+
+  # Sources
+  - id: sources.manage
+    title: "Add, check, activate, scan and retire a source with stored or referenced credentials"
+    section: "6"
+    stage: D1
+    roles: [data_engineer, tenant_admin]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16 as control database and as source"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      api: [list-connectors, list-sources, create-source, get-source, update-source, check-source, set-source-status, start-scan, list-scans, get-scan, cancel-scan, confirm-removal]
+      docs: [docs/operators/secrets.md]
+    proof:
+      - spec: "web/e2e/02-source.spec.ts"
+        title: "activation waits for a clean check"
+        asserts: "in the console: a source cannot be activated before a clean check and is activated with a reason"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/02-source.spec.ts"
+        title: "a scan can be watched, survives a refresh and can be cancelled"
+        asserts: "a running scan is watched and cancelled"
+        kind: real
+        run: ci-51813436319
+      - test: internal/sources.TestSourceFromDraftToFindings
+        asserts: "draft, check, activate, scan; the password never appears in the API or log; retiring deletes credentials (in-memory connector)"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/sources.TestAStoredCredentialNeverGoesSomewhereElse
+        asserts: "a person who may edit a source cannot point its stored password at another server"
+        kind: real
+        run: ci-51813436319
+      - test: internal/sources.TestWhatTheHostLends
+        asserts: "files, folders and the host identity are usable only as the operator of the host allows"
+        kind: real
+        run: ci-51813436319
+    unproven: "The console journey was run with PostgreSQL only."
+  - id: sources.postgres.discover
+    title: "Discover PostgreSQL objects, sample rows and read roles and grants, read-only"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/postgresql.md]
+    proof:
+      - test: internal/connector/postgres.TestDiscoverEveryObjectKind
+        asserts: "databases, schemas, tables, partitions, views and foreign tables are listed with their attributes; sequences and system schemas are not"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/postgres.TestNoStatementWrites
+        asserts: "the server log of every operation holds only reads, cursors and transaction control"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/postgres.TestDifferentialEffectiveSelectAccess
+        asserts: "for generated role graphs, the access facts equal has_table_privilege, has_schema_privilege and has_column_privilege"
+        kind: real
+        run: ci-51813436319
+      - trial: walkthrough/findings
+        asserts: "19 expected findings found, none missed and none unexpected, on the lab database"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "Versions 13 to 15, 17 and 18 and compatible services (Aurora, YugabyteDB, Cockroach) were never run."
+    support:
+      group: "source"
+      name: "PostgreSQL"
+      tried: "PostgreSQL 16"
+      works: "Listing, sampling and streaming of rows, roles, memberships, ACLs and row security, reviewed changes to access."
+      partial: "Versions 13 to 15, 17 and 18 have version switches in the code."
+      missing: "Never run against those versions or compatible services. No client certificates, sockets or tunnels. Sequences, functions and triggers are not inventoried."
+  - id: sources.objectstore.discover
+    title: "Discover buckets, objects, versions and policies in S3-compatible stores"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "MinIO, built from pinned source"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/s3.md]
+    proof:
+      - test: internal/connector/s3.TestMinIOIntegration
+        asserts: "against a real MinIO server: check, discovery with versions, resume from every checkpoint, pinned reads, public policy compared with anonymous access, least privilege user"
+        kind: real
+        run: ci-51813436319
+      - trial: walkthrough/files
+        asserts: "the object store is connected and copies, unreadable files and nested documents are found (the lab estate object store)"
+        kind: stand_in
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "Only MinIO. Ceph, StorageGRID and other stores were never run. Object ACLs, IAM identity policies and KMS key policies are not read."
+    support:
+      group: "source"
+      name: "S3-compatible storage"
+      tried: "MinIO (release of October 2025)"
+      works: "Listing, versions, ranged reads, bucket protection settings and bucket policies."
+      partial: "Policy conditions are kept as text and not evaluated."
+      missing: "Object ACLs and KMS key policies are not read. Other S3-compatible stores were never run."
+  - id: sources.s3.aws
+    title: "Discover Amazon S3 and read its account-level access rules"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Amazon Web Services account"
+    surfaces:
+      docs: [docs/operators/sources/s3.md]
+    proof:
+      - test: internal/connector/s3.TestCheckOnAWSReportsIdentityPermissionsAndExcess
+        asserts: "identity, permissions and excess are reported from recorded-shape answers"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/connector/s3.TestReadAccessOnAWS
+        asserts: "bucket policies and settings become access facts"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/access.TestEverybodyExceptSome
+        asserts: "NotPrincipal policies open or close a bucket as they should"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Never run against Amazon S3 or AWS IAM."
+    support:
+      group: "source"
+      name: "Amazon S3"
+      tried: "Never against AWS. A TLS fake that returns answers shaped like the documentation."
+      works: "The S3 path shared with MinIO."
+      partial: "Identity simulation, instance roles and block public access are tested against the fake only."
+      missing: "A real AWS account."
+  - id: sources.files.discover
+    title: "Discover files, ownership, access lists and duplicates in local folders"
+    section: "6"
+    stage: D1
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "Linux file system and kernel"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/files.md]
+    proof:
+      - test: internal/connector/files.TestPermissionMatrixAgainstARealProcess
+        asserts: "for a matrix of modes and ACLs, what the connector says an identity can do equals what a real process can do"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/files.TestDiscoverKindsStatesAndIdentity
+        asserts: "links are recorded and not followed, hard links once, a rename keeps the identity"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/files.TestSymlinkSwappedInDuringWalkIsNotFollowed
+        asserts: "a link swapped in during the walk is not followed"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/files.TestDatactlLeavesItselfOut
+        asserts: "the data of datactl is neither walked nor read, also under other names"
+        kind: real
+        run: ci-51813436319
+    unproven: "NFS and SMB mounts and their ACL formats were never run. The macOS ACL test is skipped on the Linux runner, so no recorded run covers macOS."
+    support:
+      group: "source"
+      name: "Local and mounted folders"
+      tried: "Linux file system in CI"
+      works: "Walk, content, ownership, mode bits and POSIX ACLs; loops, links and mount points are bounded."
+      partial: "macOS ACLs are implemented; the recorded run is on Linux only."
+      missing: "NFSv4 and SMB ACLs are detected and not decoded. No run on NFS or SMB. No Windows."
+  - id: sources.mysql
+    title: "Discover MySQL databases, sample rows and read accounts and grants, read-only"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "MySQL 8.4 container"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/mysql.md]
+    proof:
+      - test: internal/connector/mysql.TestTheScanExecutorReadsEachProductEndToEnd
+        asserts: "through the real scan executor: discovery, access facts, findings, a changed table and a locked account"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/mysql.TestDifferentialAccess
+        asserts: "generated privilege graphs give the same answers as real logins"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/mysql.TestEveryStatementTheConnectorSendsIsARead
+        asserts: "every statement sent is a read, a session setting or transaction control"
+        kind: real
+        run: ci-51813436319
+    unproven: "Versions 8.0 and 9.x, Percona, managed services and real replication were never run."
+    support:
+      group: "source"
+      name: "MySQL"
+      tried: "MySQL 8.4 (8.4.13 by the source page)"
+      works: "Listing, sampling, accounts, roles, grants and partial revokes."
+      partial: "8.0 and 9.x have code paths and no run. Replica preference tested with read_only only."
+      missing: "No sockets, tunnels or token authentication. Activity is not read."
+  - id: sources.mariadb
+    title: "Discover MariaDB databases, sample rows and read accounts and grants, read-only"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "MariaDB 11.8 container"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/mysql.md]
+    proof:
+      - test: internal/connector/mysql.TestTheScanExecutorReadsEachProductEndToEnd
+        asserts: "the same end to end scan against MariaDB"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/mysql.TestDifferentialAccess
+        asserts: "generated privilege graphs give the same answers as real logins"
+        kind: real
+        run: ci-51813436319
+    unproven: "Versions 10.6 to 11.7 were never run."
+    support:
+      group: "source"
+      name: "MariaDB"
+      tried: "MariaDB 11.8 (11.8.5 by the source page)"
+      works: "Listing, sampling, accounts, roles and grants including PUBLIC."
+      partial: "10.6 to 11.7 have code paths and no run."
+      missing: "10.5 and earlier are not supported. Activity is not read."
+  - id: sources.mongodb
+    title: "Discover MongoDB databases and collections and read users and roles"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "MongoDB Community 8.0 containers"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/mongodb.md]
+    proof:
+      - test: internal/connector/mongodb.TestTheScanExecutorReadsMongoDBEndToEnd
+        asserts: "discovery, access facts and content through the real scan executor"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/mongodb.TestTheEvaluatorAgreesWithTheServerForGeneratedUsersRolesAndPrivileges
+        asserts: "generated users and roles: answers equal those of the server"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/mongodb.TestEveryCommandOnTheWireIsAReadCommand
+        asserts: "only read commands are sent"
+        kind: real
+        run: ci-51813436319
+    unproven: "Sharded clusters, X.509 and PLAIN sign-in, Atlas and versions 6.0 and 7.0 were never run."
+    support:
+      group: "source"
+      name: "MongoDB"
+      tried: "MongoDB Community 8.0: standalone, three member replica set, TLS"
+      works: "Listing, sampled schemas, complete and sampled reads, users, roles and privileges."
+      partial: "Columns come from a sample of documents."
+      missing: "Sharded clusters, Atlas, x509 and LDAP sign-in. DocumentDB and Cosmos DB are not supported."
+  - id: sources.valkey
+    title: "Discover Valkey keys as logical collections and read ACL users"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "Valkey 8 container"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/redis.md]
+    proof:
+      - test: internal/connector/redis.TestEveryTypeIsReadWithBoundsAndResumedWithTheScanCursor
+        asserts: "every key type is read within bounds and resumed with the scan cursor"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/redis.TestTheEvaluatorAgreesWithTheServerForGeneratedAclUsers
+        asserts: "random ACL users: answers equal real attempts on the server"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/redis.TestNoCommandThatGrowsWithTheDataIsEverSent
+        asserts: "no command whose cost grows with the data is sent"
+        kind: real
+        run: ci-51813436319
+    unproven: "Clusters, Sentinel, TLS, replicas and the JSON module were never run."
+    support:
+      group: "source"
+      name: "Valkey"
+      tried: "Valkey 8 (8.1.13 by the source page)"
+      works: "Grouping of keys by pattern and type, bounded reads of every type, ACL users."
+      partial: "A pattern that appears late in the scan order can be missed when the key budget is small."
+      missing: "Cluster, Sentinel, TLS, replicas, JSON module."
+  - id: sources.redis
+    title: "Discover Redis keys as logical collections and read ACL users"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Redis server"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/redis.md]
+    unproven: "Never run against Redis itself. The code is the one that the Valkey tests cover."
+    support:
+      group: "source"
+      name: "Redis"
+      tried: "Never. Only Valkey was run."
+      works: "Nothing is shown to work against Redis."
+      partial: "Same protocol and commands as Valkey."
+      missing: "Any run against Redis."
+  - id: sources.azureblob
+    title: "Discover Azure Blob Storage containers and blobs and their access settings"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: emulator
+    counterpart: "Azure storage account"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/azureblob.md]
+    proof:
+      - test: internal/connector/azureblob.TestAzuriteDiscoverPagesResumesAndReadsPinned
+        asserts: "against Azurite: paging, resume, reads pinned to an ETag, a replaced and a deleted blob"
+        kind: emulator
+        run: ci-51813436319
+      - test: internal/connector/azureblob.TestAzuriteSASAndAccessFacts
+        asserts: "against Azurite: SAS excess, public access and stored access policies"
+        kind: emulator
+        run: ci-51813436319
+      - test: internal/connector/azureblob.TestReadAccessRoleAssignmentsDenyAssignmentsAndTheKeyBypass
+        asserts: "role and deny assignments from documented answers"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Never run against Azure. Role assignments, Entra ID, soft delete, versions and throttling are tested against stand-ins only."
+    support:
+      group: "source"
+      name: "Azure Blob Storage"
+      tried: "Azurite 3.35.0 (emulator) and fakes"
+      works: "Listing, ranged reads, SharedKey and SAS, container public access against the emulator."
+      partial: "Role assignments, Entra ID token flows, archive tier, soft delete: fakes only."
+      missing: "A real Azure account. Group membership, Azure Policy, ABAC conditions and firewall rules are not evaluated."
+  - id: sources.datalake
+    title: "Discover Azure Data Lake Storage Gen2 folders and ACLs"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Azure storage account with hierarchical namespace"
+    surfaces:
+      docs: [docs/operators/sources/azureblob.md]
+    proof:
+      - test: internal/connector/azureblob.TestDataLakeACLsWithMaskDefaultsAndTraversal
+        asserts: "ACL entries, mask, defaults and traversal from documented answers"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/access.TestAzureACLTraversalAndClasses
+        asserts: "the access graph applies traversal and classes"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Never run against Azure or an emulator of the dfs endpoint."
+    support:
+      group: "source"
+      name: "Azure Data Lake Gen2"
+      tried: "A fake written from the documentation"
+      works: "Nothing is shown to work against the service."
+      partial: "ACL reading and evaluation against the fake."
+      missing: "A real account. Default ACLs are recorded and not applied."
+  - id: sources.gcs
+    title: "Discover Google Cloud Storage buckets and objects and their access settings"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: emulator
+    counterpart: "Google Cloud project"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/gcs.md]
+    proof:
+      - test: internal/connector/gcs.TestFakeGCSDiscoverPagesResumesAndReadsPinned
+        asserts: "against fake-gcs-server: listing, reads of one generation, overwritten and deleted objects"
+        kind: emulator
+        run: ci-51813436319
+      - test: internal/connector/gcs.TestFakeGCSBucketAndAccessFacts
+        asserts: "against fake-gcs-server: bucket settings"
+        kind: emulator
+        run: ci-51813436319
+      - test: internal/connector/gcs.TestBucketIAMWithConditionsPublicAccessAndLegacyRoles
+        asserts: "IAM with conditions from documented answers"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Never run against Google Cloud. IAM, ACLs and token services are tested against stand-ins only."
+    support:
+      group: "source"
+      name: "Google Cloud Storage"
+      tried: "fake-gcs-server 1.52.2 (emulator) and fakes"
+      works: "Listing, bucket settings and ranged reads against the emulator."
+      partial: "IAM, ACLs, soft delete, managed folders, workload identity: fakes only."
+      missing: "A real Google account. Organisation and folder IAM, deny policies and group membership are not read."
+  - id: sources.directory.openldap
+    title: "Read identities and groups from OpenLDAP"
+    section: "8"
+    stage: D2
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "OpenLDAP 2.4.57 container"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/directories.md]
+    proof:
+      - test: internal/connector/ldap.TestOpenLDAPReal
+        asserts: "memberships equal the generated truth and the answers of the server, over verified TLS"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/ldap.TestOpenLDAPWireIsReadOnly
+        asserts: "the requests that the server receives are reads"
+        kind: real
+        run: ci-51813436319
+    unproven: "389 Directory Server was never run. Incremental reads and referrals are tested with a stand-in only."
+    support:
+      group: "source"
+      name: "OpenLDAP"
+      tried: "OpenLDAP 2.4.57"
+      works: "Users, groups, nested memberships, account states."
+      partial: "Incremental reads and referral following: stand-in only."
+      missing: "389 Directory Server was never run. No data objects: a directory gives identities only."
+  - id: sources.directory.samba
+    title: "Read identities and groups from Samba Active Directory"
+    section: "8"
+    stage: D2
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "Samba AD domain controller container"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/directories.md]
+    proof:
+      - test: internal/connector/ldap.TestSambaADAgainstServerAnswers
+        asserts: "nested membership of generated accounts equals tokenGroups and the in-chain rule of the server, range retrieval included"
+        kind: real
+        run: ci-51813436319
+    unproven: "One domain. No forest, no trust."
+    support:
+      group: "source"
+      name: "Samba AD"
+      tried: "Samba domain controller (amd64, CI)"
+      works: "Users, groups, primary group, nested and large groups."
+      partial: "Incremental reads: stand-in only."
+      missing: "Forests and trusts."
+  - id: sources.directory.ad
+    title: "Read identities and groups from Microsoft Active Directory"
+    section: "8"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Microsoft Windows Server domain"
+    surfaces:
+      docs: [docs/operators/sources/directories.md]
+    proof:
+      - test: internal/connector/ldap.TestADReadAccess
+        asserts: "reads answers shaped like Active Directory from an in-process responder"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Never run against Windows Server."
+    support:
+      group: "source"
+      name: "Microsoft Active Directory"
+      tried: "A responder in the tests; Samba AD for the protocol"
+      works: "Nothing is shown against Microsoft AD itself."
+      partial: "Behaves against Samba AD (see that row)."
+      missing: "Any run against Windows Server."
+  - id: sources.catalog.relational
+    title: "Discover SQL Server and Oracle databases"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "SQL Server and Oracle"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.documents
+    title: "Discover Elasticsearch and DynamoDB data"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "Elasticsearch and DynamoDB"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.warehouses
+    title: "Discover Snowflake, BigQuery, Redshift and Databricks"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "Snowflake, BigQuery, Redshift, Databricks"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.collaboration
+    title: "Discover Microsoft 365, Google Workspace, Slack, Box and Dropbox content and sharing"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "Microsoft 365, Google Workspace, Slack, Box, Dropbox"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.business_apps
+    title: "Discover Salesforce, ServiceNow, Jira and Confluence records and permissions"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "Salesforce, ServiceNow, Jira, Confluence"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.development
+    title: "Discover repositories, Kubernetes, CI outputs, queues and event streams"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "Repositories, Kubernetes, CI, queues, streams"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.identity
+    title: "Read cloud IAM, Entra ID, Okta and SaaS identities and their groups"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "Entra ID, Okta, cloud IAM, SaaS identities"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.catalog.cloud_objects
+    title: "Discover Azure, Data Lake and Google storage in real accounts"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    unproven: "The connectors exist (sources.azureblob, sources.datalake, sources.gcs). This row is the qualification against real accounts."
+  - id: sources.catalog.ai
+    title: "Discover AI models, vector stores, knowledge bases, agents and MCP servers"
+    section: "10"
+    stage: D3
+    roles: [data_engineer]
+    status: planned
+    evidence: none
+    support:
+      group: "source"
+      name: "AI services and vector stores"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "No connector exists."
+  - id: sources.preflight
+    title: "See required privileges, sampling and what leaves the source before a scan"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+    proof:
+      - spec: "web/e2e/02-source.spec.ts"
+        title: "the wizard shows what will be read, kept and never sent"
+        asserts: "the wizard shows what is read, kept and never sent before any scan"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/postgres.TestCheckDistinguishesUnreachableDeniedAndEmpty
+        asserts: "check tells unreachable, refused and empty apart and lists missing privileges"
+        kind: real
+        run: ci-51813436319
+    unproven: "Source load is bounded by a budget; no measured load report per source."
+  - id: sources.coverage.states
+    title: "Keep denied, unsupported, partial, sampled, missing and empty apart"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: implemented
+    evidence: real
+    counterpart: "connectors with their servers"
+    surfaces:
+      console: [/explore, "/sources/:id/*"]
+    proof:
+      - test: internal/scan.TestEveryObjectHasAnHonestState
+        asserts: "each object of a scan has a state; denied and unsupported are not clean (in-memory connector)"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/scan.TestSamplesNeverResolveFindings
+        asserts: "a sample never proves that a finding is gone"
+        kind: stand_in
+        run: ci-51813436319
+      - spec: "web/e2e/02-source.spec.ts"
+        title: "the first scan finishes with distinct coverage states"
+        asserts: "the console shows distinct coverage states after a real scan"
+        kind: real
+        run: ci-51813436319
+    unproven: "Not every state is produced by every connector against its real server."
+  - id: sources.incremental
+    title: "Refresh only changed objects and handle renames, moves, deletes and gaps"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "connectors with their servers"
+    proof:
+      - test: internal/scan.TestEveryObjectHasAnHonestState
+        asserts: "a second scan of an unchanged store reads nothing again"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/scan.TestRemovalNeedsTwoListingsAndMassLossNeedsAPerson
+        asserts: "one missed listing removes nothing; a mass disappearance waits for a person"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/scan.TestInterruptedScanTellsTheSameStory
+        asserts: "a scan stopped at each step and finished by a new process gives the same result"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No change feeds or events. Rereading of unchanged data was not measured at size."
+  - id: scan.cli.ondemand
+    title: "Classify files from the command line without a deployment"
+    section: "6"
+    stage: D1
+    roles: [data_engineer, host_operator]
+    status: implemented
+    evidence: none
+    counterpart: "local files"
+    surfaces:
+      cli: ["datactl scan"]
+    unproven: "The command has no test. Files only: not tables or buckets."
+
+  # Classification
+  - id: classify.no_values
+    title: "Keep source values out of the product database, its answers and its logs"
+    section: "4"
+    stage: D0
+    roles: [any]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    proof:
+      - trial: walkthrough/no-values
+        asserts: "a dump of the product database, the API answers seen and the logs hold none of the customer, employee and payroll rows of the lab"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+      - test: internal/classify.TestReportsNeverContainValues
+        asserts: "classification reports hold no matched values"
+        kind: real
+        run: ci-51813436319
+      - test: internal/evalpg.TestTheDatabaseLogHoldsNoValues
+        asserts: "the log of the private database holds no values"
+        kind: real
+        run: ci-51813436319
+    unproven: "One lab data set and one run. Traces and metrics do not exist."
+  - id: classify.explain
+    title: "Explain each finding with class, confidence, signals for and against and coverage"
+    section: "7"
+    stage: D0
+    roles: [security_analyst, data_steward, data_owner]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/, /explore, "/explore/findings/:id", "/explore/objects/:id"]
+      api: [list-classes, list-findings, get-finding, list-objects, get-object, get-overview]
+    proof:
+      - spec: "web/e2e/04-review.spec.ts"
+        title: "a finding explains why it was classified"
+        asserts: "the finding page shows signals for and against, counts, confidence and location"
+        kind: real
+        run: ci-51813436319
+      - test: internal/classify.TestReportsNeverContainValues
+        asserts: "reports hold no matched values"
+        kind: real
+        run: ci-51813436319
+      - test: internal/explorer.TestOverviewSeparatesUnknownFromClean
+        asserts: "the overview counts unknown apart from clean"
+        kind: real
+        run: ci-51813436319
+    unproven: "How well a person understands the explanation was not studied."
+  - id: classify.accuracy
+    title: "Find sensitive data with few false findings"
+    section: "23"
+    stage: D2
+    roles: [security_analyst]
+    status: implemented
+    evidence: stand_in
+    counterpart: "documents that nobody tuned against"
+    proof:
+      - test: internal/classify/detect.TestBenignTextHasNoFindings
+        asserts: "chosen technical and business text stays below the threshold (text written for the test)"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Measured at commit b0c7505 on 1,664 documents nobody tuned against: precision 0.909, recall 0.804, F1 0.853; 116 of 353 clean files had a finding. This is below what automatic blocking needs. The measurement is not a run in runs.yaml."
+  - id: classify.parse
+    title: "Read office documents, PDF, mail, archives, data files and SQL dumps in a restricted child process"
+    section: "7"
+    stage: D1
+    roles: [data_engineer]
+    status: verified
+    evidence: real
+    counterpart: "Linux kernel"
+    surfaces:
+      docs: [docs/reference/file-formats.md]
+    proof:
+      - test: internal/parse/sandbox.TestChildHasNoNetwork
+        asserts: "the parser child cannot open a network connection"
+        kind: real
+        run: ci-51813436319
+      - test: internal/parse/sandbox.TestHangingParserIsKilledWithItsGroup
+        asserts: "a hanging parser is killed"
+        kind: real
+        run: ci-51813436319
+      - test: internal/parse.TestTruncatedFilesNeverCleanAndNeverPanic
+        asserts: "truncated files are never reported clean"
+        kind: real
+        run: ci-51813436319
+      - test: internal/parse.TestZipBomb
+        asserts: "a zip bomb is stopped by the limits"
+        kind: real
+        run: ci-51813436319
+      - test: internal/parse.TestWhatNobodyCanReadIsNeverComplete
+        asserts: "sealed and unknown content is never reported as complete"
+        kind: real
+        run: ci-51813436319
+      - test: internal/parse.TestFilesInsideAPDFAreRead
+        asserts: "files attached inside a PDF are read"
+        kind: real
+        run: ci-51813436319
+    unproven: "Sample files of each office format come from the tests' own writers except Avro. Images and audio give no text: the recogniser in the code has no setting that turns it on."
+  - id: classify.correct
+    title: "Accept, correct or dismiss a finding and see the effect on the next scan"
+    section: "7"
+    stage: D1
+    roles: [data_steward, security_analyst, data_owner]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: ["/explore/findings/:id"]
+      api: [review-finding]
+    proof:
+      - test: internal/explorer.TestCustomTermCorrectionAndRollback
+        asserts: "a correction closes the finding, the next scan respects it, and retiring the rule reopens it"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/04-review.spec.ts"
+        title: "a correction shows what it will change"
+        asserts: "the console shows the effect before the correction is recorded"
+        kind: real
+        run: ci-51813436319
+    unproven: "No appeal route and no measurement of analyst time."
+  - id: classify.custom
+    title: "Define a customer class from terms or exact values"
+    section: "7"
+    stage: D1
+    roles: [data_steward, security_analyst]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: ["/classification/*"]
+      api: [list-classifier-rules, create-classifier-rule, test-classifier-rule, activate-classifier-rule, retire-classifier-rule]
+    proof:
+      - test: internal/explorer.TestCustomTermCorrectionAndRollback
+        asserts: "a custom term is found in deal material and not in a nature article"
+        kind: real
+        run: ci-51813436319
+      - test: internal/classifiers.TestExportedRulesClassifyTheSame
+        asserts: "a gateway with the exported rules classifies as the server does"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/04-review.spec.ts"
+        title: "custom terms can be tried on the test bench"
+        asserts: "terms are tried without storing anything"
+        kind: real
+        run: ci-51813436319
+    unproven: "Classes learned from example documents do not exist."
+  - id: classify.labels.sync
+    title: "Read external sensitivity labels and apply them with approval"
+    section: "7"
+    stage: D2
+    roles: [data_steward]
+    status: planned
+    evidence: none
+
+  # Access, ownership, changes and identity
+  - id: access.effective
+    title: "Explain why a person, workload or agent can reach data, including nested grants"
+    section: "8"
+    stage: D1
+    roles: [security_analyst, data_owner]
+    status: verified
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      console: ["/principals/*", "/explore/objects/:id/access/:principal"]
+      api: [list-object-access, explain-object-access, list-principals, get-principal, list-principal-reach, link-principal, list-identities]
+    proof:
+      - test: internal/access.TestAnswersMatchPostgreSQL
+        asserts: "every answer is compared with a real login that tries to read"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/08-changes.spec.ts"
+        title: "who can reach payroll"
+        asserts: "a reader through nested groups, every way to it and what datactl cannot see, in the console"
+        kind: real
+        run: ci-51813436319
+    unproven: "Verified for PostgreSQL. Other sources have rules tested per connector; cloud provider rules use stand-ins."
+  - id: access.intended
+    title: "Let an owner approve access that is intended, so that only the rest stays a problem"
+    section: "8"
+    stage: D1
+    roles: [data_owner]
+    status: implemented
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      api: [list-access-approvals, ask-access-approval, decide-access-approval, end-access-approval]
+    proof:
+      - test: internal/access.TestApprovalCoversWhatIsInside
+        asserts: "how far an approval reaches"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/cases.TestIntendedAccess
+        asserts: "a case covers only the access that was not intended and returns when the approval ends"
+        kind: stand_in
+        run: ci-51813436319
+      - trial: walkthrough/intended
+        asserts: "what the agent needs is approved by the owner and the rest stays a problem"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "No console screen."
+  - id: access.point_in_time
+    title: "Answer who could read data at a past moment and who did"
+    section: "8"
+    stage: D2
+    roles: [security_analyst]
+    status: planned
+    evidence: none
+    unproven: "Grant history is kept; there is no surface and activity is not read."
+  - id: access.review
+    title: "Run access review campaigns with evidence and deadlines"
+    section: "9"
+    stage: D5
+    roles: [approver]
+    status: planned
+    evidence: none
+  - id: ownership.accept
+    title: "Assign an owner and deputy who accept in person"
+    section: "8"
+    stage: D1
+    roles: [data_owner, tenant_admin]
+    status: implemented
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [list-stewardships, propose-steward, answer-stewardship, confirm-stewardship, end-stewardship, get-route, suggest-stewards]
+      docs: [docs/operators/ownership.md]
+    proof:
+      - test: internal/stewards.TestAskAcceptAndHandOver
+        asserts: "nobody owns anything without accepting; an answer for somebody else or through a token is refused; hand-over keeps history"
+        kind: real
+        run: ci-51813436319
+      - test: internal/stewards.TestTheNearestOwnerCounts
+        asserts: "the owner of the nearest folder answers for a file"
+        kind: real
+        run: ci-51813436319
+      - trial: walkthrough/owners
+        asserts: "an owner and a deputy accept the database in person and data without an owner is listed"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "No console screen, so an owner can accept only with API calls."
+  - id: ownership.orphans
+    title: "List data without an accountable owner"
+    section: "8"
+    stage: D1
+    roles: [security_analyst]
+    status: implemented
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [list-unowned]
+      docs: [docs/operators/ownership.md]
+    proof:
+      - test: internal/stewards.TestTheNearestOwnerCounts
+        asserts: "unowned files are counted and listed until an owner accepts"
+        kind: real
+        run: ci-51813436319
+      - test: internal/stewards.TestNothingIsForgotten
+        asserts: "people who leave, are away or do not answer leave no item without follow-up"
+        kind: real
+        run: ci-51813436319
+    unproven: "No console screen."
+  - id: risk.exposure
+    title: "Rank exposure and let a user inspect and challenge each factor"
+    section: "8"
+    stage: D2
+    roles: [security_analyst]
+    status: planned
+    evidence: none
+  - id: change.contract
+    title: "Propose, simulate, approve, execute, observe and reconcile a permission change"
+    section: "9"
+    stage: D1
+    roles: [change_operator, approver, security_analyst]
+    status: verified
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      console: [/changes, "/changes/:id"]
+      api: [list-changes, propose-change, get-change, decide-change, execute-change, pause-change, cancel-change, close-change, check-change-account]
+      docs: [docs/operators/changes.md]
+    proof:
+      - test: internal/connector/postgres.TestRemoveAndRestoreMembership
+        asserts: "on a real server the access ends, unrelated access stays, and the removal can be restored"
+        kind: real
+        run: ci-51813436319
+      - test: internal/connector/postgres.TestChangeAccountCanDoNothingElse
+        asserts: "the change account cannot do anything else"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/08-changes.spec.ts"
+        title: "a fix is proposed; the proposer cannot approve it"
+        asserts: "proposal and independent approval in the console"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/08-changes.spec.ts"
+        title: "it is run, and only a fresh look at the source makes it verified"
+        asserts: "execution and observation in the console"
+        kind: real
+        run: ci-51813436319
+      - test: internal/changes.TestEveryInterruptionEndsRight
+        asserts: "the worker dies at every provider call and the change still happens once (in-memory provider)"
+        kind: stand_in
+        run: ci-51813436319
+      - trial: walkthrough/repair
+        asserts: "the agent loses payroll and nobody else does"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "Changes exist for PostgreSQL memberships and grants only."
+  - id: change.rollback
+    title: "Undo only what a change did and keep the edits of others"
+    section: "9"
+    stage: D1
+    roles: [change_operator, approver]
+    status: verified
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      console: ["/changes/:id"]
+      api: [reverse-change]
+    proof:
+      - test: internal/connector/postgres.TestSomebodyElsesEditWins
+        asserts: "a membership edited between review and execution is not overwritten"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/08-changes.spec.ts"
+        title: "it can be taken back by a reversal that needs its own approval"
+        asserts: "reversal with approval in the console"
+        kind: real
+        run: ci-51813436319
+      - trial: walkthrough/restore
+        asserts: "the change is taken back exactly and the problem returns with it"
+        kind: real
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "PostgreSQL only."
+  - id: identity.machine
+    title: "Discover service accounts, OAuth applications and agent identities with owners and use"
+    section: "9"
+    stage: D2
+    roles: [security_analyst]
+    status: planned
+    evidence: none
+  - id: identity.task_grant
+    title: "Give an agent a time-limited grant bound to a task, resource and destination"
+    section: "9"
+    stage: D1
+    roles: [ai_developer]
+    status: verified
+    evidence: real
+    counterpart: "datactl gateway and control plane"
+    surfaces:
+      console: ["/gateway/*"]
+      api: [list-grants, issue-grant, revoke-grant]
+    proof:
+      - test: internal/gateway.TestRevocationReachesTheGateway
+        asserts: "a revoked grant stops working at the gateway within seconds"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/06-agent.spec.ts"
+        title: "a task grant names the person, resource, actions and destination"
+        asserts: "the grant is created in the console and shown once"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/06-agent.spec.ts"
+        title: "a grant can be revoked at once"
+        asserts: "revocation in the console"
+        kind: real
+        run: ci-51813436319
+    unproven: "Agent identities are datactl tokens. No external workload identity or delegation standard."
+
+  # AI, policy and prevention
+  - id: ai.registry
+    title: "Register agents, destinations and routes that the gateway enforces"
+    section: "10"
+    stage: D3
+    roles: [ai_developer, tenant_admin]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: ["/gateway/*"]
+      api: [list-agents, register-agent, update-agent, list-destinations, create-destination, update-destination, list-routes, create-route, update-route, gateway-trust]
+    proof:
+      - spec: "web/e2e/06-agent.spec.ts"
+        title: "an administrator registers a destination and a route"
+        asserts: "destination and route in the console"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/06-agent.spec.ts"
+        title: "an AI developer registers an agent; the token is shown once"
+        asserts: "agent registration"
+        kind: real
+        run: ci-51813436319
+    unproven: "Registration is manual. Nothing discovers agents, models or tools."
+  - id: ai.inventory
+    title: "Discover models, agents, tools, retrieval sources and the data they can reach"
+    section: "10"
+    stage: D3
+    roles: [ai_developer]
+    status: planned
+    evidence: none
+  - id: ai.gateway.model
+    title: "Enforce policy on model requests, responses, streams and attachments"
+    section: "10"
+    stage: D0
+    roles: [ai_developer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "model provider"
+    surfaces:
+      console: ["/gateway/*", "/gateway/decisions/:id"]
+      api: [gateway-bundle, gateway-heartbeat, gateway-records, list-decisions, get-decision]
+      cli: ["datactl gateway"]
+    proof:
+      - test: internal/gateway.TestSmallDecisionContract
+        asserts: "each row of the first decision contract, judged by what the model and file receivers got"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/gateway.TestStreamsNeverLeakSplitValues
+        asserts: "a card number split at every position never reaches the client"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/gateway.TestGatewayWorksWithoutControlPlane
+        asserts: "decisions and records continue with the control plane away and arrive later"
+        kind: stand_in
+        run: ci-51813436319
+      - trial: walkthrough/leaking-model
+        asserts: "a model that invents a card number cannot hand it to the agent"
+        kind: stand_in
+        run: trial-20261225T154739Z-walkthrough
+      - trial: walkthrough/offline
+        asserts: "decisions continue while the control plane is down"
+        kind: stand_in
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "No real model provider or local model server was ever called. Latency under load was not measured."
+    support:
+      group: "channel"
+      name: "Model requests through the gateway"
+      tried: "A model double written here"
+      works: "Refusal of unapproved destinations, field removal, attachment inspection, stream holding, work without the control plane."
+      partial: "Protocols are implemented from documentation."
+      missing: "A real model provider. Measured latency. Text in images and audio is not recognised: the recogniser in the code has no setting that turns it on."
+  - id: ai.gateway.mcp
+    title: "Enforce policy on MCP tool calls and results between a client and a server"
+    section: "11"
+    stage: D0
+    roles: [ai_developer]
+    status: implemented
+    evidence: real
+    counterpart: "official MCP Go SDK client and server"
+    surfaces:
+      console: ["/gateway/*"]
+      cli: ["datactl gateway"]
+    proof:
+      - test: internal/gateway.TestProtectedSummary
+        asserts: "a delegated agent gets one order; the receivers show that nothing else left (tool server built in the test)"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/mcp/conformance.TestSDKClientThroughOurProxyToSDKServer
+        asserts: "the SDK client reaches the SDK server through the proxy"
+        kind: real
+        run: ci-51813436319
+      - test: internal/mcp/conformance.TestProxyHookRefusesForSDKClient
+        asserts: "a refused tool never reaches the SDK server"
+        kind: real
+        run: ci-51813436319
+    unproven: "No third-party MCP application or server was tried. Policy enforcement was judged with tools written for the tests."
+    support:
+      group: "channel"
+      name: "MCP tools through the gateway"
+      tried: "Official MCP Go SDK; test tool servers"
+      works: "Streamable HTTP to the upstream server, protocol revisions against the SDK, refusal before forwarding, result minimisation."
+      partial: "Policy behaviour judged with test tools only."
+      missing: "Third-party MCP clients and servers."
+  - id: ai.gateway.file
+    title: "Allow or refuse a file transfer to a destination through the gateway"
+    section: "12"
+    stage: D1
+    roles: [ai_developer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "receiving destination"
+    surfaces:
+      cli: ["datactl gateway"]
+    proof:
+      - test: internal/gateway.TestSmallDecisionContract
+        asserts: "an unapproved drop receives nothing"
+        kind: stand_in
+        run: ci-51813436319
+      - trial: walkthrough/upload
+        asserts: "an unapproved upload receives nothing"
+        kind: stand_in
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "Only test receivers. No partner transfer protocol."
+    support:
+      group: "channel"
+      name: "File upload through the gateway"
+      tried: "Test receivers"
+      works: "Inspection and refusal before a destination receives bytes."
+      partial: "HTTP upload only."
+      missing: "SFTP, shares and vendor file services."
+  - id: mcp.server
+    title: "Operate datactl itself through an MCP client with the same roles"
+    section: "11"
+    stage: D3
+    roles: [any]
+    status: planned
+    evidence: none
+  - id: policy.author
+    title: "Build a policy in the console and see the equivalent text"
+    section: "11"
+    stage: D1
+    roles: [policy_author, security_analyst]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/policies, /policies/new, "/policies/:id", "/policies/:id/edit", "/policies/:id/revisions/:revision"]
+      api: [list-policies, create-policy, list-policy-revisions, add-policy-revision, compare-policy-revisions, list-policy-facts, list-policy-templates, check-policy]
+    proof:
+      - spec: "web/e2e/05-policy.spec.ts"
+        title: "a template becomes a draft through the rule builder"
+        asserts: "a template becomes a draft, shown next to its text"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/05-policy.spec.ts"
+        title: "a bad rule is explained and cannot be saved"
+        asserts: "invalid rules are explained"
+        kind: real
+        run: ci-51813436319
+      - test: internal/policy.TestTemplateFixtures
+        asserts: "each shipped template gives the outcomes of its fixtures"
+        kind: real
+        run: ci-51813436319
+      - test: internal/policy.TestPropertyUnknownNeverTurnsRestrictionIntoPermission
+        asserts: "unknown facts never turn a restriction into permission"
+        kind: real
+        run: ci-51813436319
+    unproven: "No person has written a policy without help."
+  - id: policy.simulate
+    title: "Replay past decisions against a draft policy and see who is affected"
+    section: "11"
+    stage: D1
+    roles: [policy_author, security_analyst]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: ["/policies/:id/revisions/:revision"]
+      api: [simulate-policy]
+    proof:
+      - spec: "web/e2e/05-policy.spec.ts"
+        title: "the draft can be simulated, and the author proposes it"
+        asserts: "simulation in the console"
+        kind: real
+        run: ci-51813436319
+      - test: internal/policy.TestSimulate
+        asserts: "counts by rule, group and class, and unknowns"
+        kind: real
+        run: ci-51813436319
+    unproven: "Replay uses recorded facts, not content. No size test with real history."
+  - id: policy.rollout
+    title: "Approve, deploy and roll back a signed policy and see what each gateway runs"
+    section: "11"
+    stage: D1
+    roles: [policy_author, approver]
+    status: verified
+    evidence: real
+    counterpart: "datactl gateway and control plane"
+    surfaces:
+      console: ["/policies/:id/revisions/:revision", "/gateway/*"]
+      api: [propose-policy, decide-policy, deploy-policy, list-rollouts, list-gateway-groups]
+    proof:
+      - spec: "web/e2e/05-policy.spec.ts"
+        title: "a second person approves it"
+        asserts: "independent approval"
+        kind: real
+        run: ci-51813436319
+      - spec: "web/e2e/05-policy.spec.ts"
+        title: "a second revision is compared, approved, deployed and rolled back"
+        asserts: "compare, approve, deploy and roll back"
+        kind: real
+        run: ci-51813436319
+      - test: internal/gateway.TestGatewayWorksWithoutControlPlane
+        asserts: "a gateway restarts from its saved signed bundle"
+        kind: real
+        run: ci-51813436319
+    unproven: "One gateway host. No mixed version fleet."
+  - id: policy.rollout.groups
+    title: "Try a policy on a group of gateways first"
+    section: "11"
+    stage: D1
+    roles: [policy_author]
+    status: implemented
+    evidence: stand_in
+    counterpart: "datactl gateway and control plane"
+    surfaces:
+      api: [set-gateway-group, move-gateway]
+    proof:
+      - test: internal/gateway.TestAGatewayTriesAPolicyInAGroupOfItsOwn
+        asserts: "what the outside model receives shows which policy is in force"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "The console has no screen to make groups or move a gateway."
+  - id: dlp.decision_api
+    title: "Ask for a decision on exact bytes and a destination from any application"
+    section: "12"
+    stage: D1
+    roles: [ai_developer]
+    status: implemented
+    evidence: stand_in
+    counterpart: "calling application"
+    proof:
+      - test: internal/gateway.TestSmallDecisionContract
+        asserts: "decisions and receivers of the first contract"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "The decide endpoint of the gateway has no test of its own that this ledger could cite and no published client. It is not part of the control plane API description."
+  - id: dlp.browser
+    title: "Govern uploads, paste, downloads and AI prompts in managed browsers"
+    section: "12"
+    stage: D4
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+    support:
+      group: "channel"
+      name: "Managed browsers"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "Not built."
+  - id: dlp.endpoint
+    title: "Govern files, removable media, clipboard and printing on managed computers"
+    section: "12"
+    stage: D4
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+    support:
+      group: "channel"
+      name: "Endpoints"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "Not built."
+  - id: dlp.email
+    title: "Apply policy to outgoing mail with hold, release and delivery evidence"
+    section: "12"
+    stage: D4
+    roles: [security_analyst]
+    status: planned
+    evidence: none
+    support:
+      group: "channel"
+      name: "Outgoing mail"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "Not built."
+  - id: dlp.integrations
+    title: "Exchange incidents with existing DLP, gateway, mail and device controls"
+    section: "12"
+    stage: D4
+    roles: [security_analyst]
+    status: planned
+    evidence: none
+    support:
+      group: "channel"
+      name: "Existing security controls"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "Not built."
+
+  # Cases and notification
+  - id: cases.incident
+    title: "Open a case from rules with owner, deadline and timeline, closed only by a fresh look"
+    section: "13"
+    stage: D1
+    roles: [responder, security_analyst, data_owner]
+    status: implemented
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [list-cases, open-case, get-case, take-case, assign-case, note-case, link-case, fix-case, check-case, close-case, ask-exception, decide-exception, list-case-rules, set-case-rule, list-case-rooms, set-case-room]
+      docs: [docs/operators/cases.md]
+    proof:
+      - test: internal/cases.TestOwnerMissesDeadline
+        asserts: "the owner does not answer, the deputy hears on another channel and takes it, a false fix does not close it, a real repair does (test channels)"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/cases.TestOnlyOneCanTakeIt
+        asserts: "many take at once and one wins"
+        kind: real
+        run: ci-51813436319
+      - test: internal/cases.TestSomebodyOutsideIsACaseOfItsOwn
+        asserts: "an outside reader of sensitive data gets a case of its own"
+        kind: real
+        run: ci-51813436319
+    unproven: "No console screen at all: a responder has to use the API."
+  - id: cases.escalation
+    title: "Escalate a missed deadline to a deputy on another channel"
+    section: "13"
+    stage: D1
+    roles: [responder, tenant_admin]
+    status: implemented
+    evidence: stand_in
+    counterpart: "datactl with real mail and paging services"
+    surfaces:
+      api: [list-case-plans, set-case-plan]
+      docs: [docs/operators/cases.md]
+    proof:
+      - test: internal/cases.TestSomebodyIsAlwaysAsked
+        asserts: "missing, away or gone owners and failed delivery still reach somebody"
+        kind: stand_in
+        run: ci-51813436319
+      - test: lab/receivers.TestIncidentReachesTheDeputyOnAnotherChannel
+        asserts: "real transports to lab receivers: a refused mail and then a page"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/cases.TestWorkingTime
+        asserts: "deadlines over nights, weekends, holidays and clock changes (arithmetic only)"
+        kind: stand_in
+        run: ci-51813436319
+      - trial: walkthrough/incident
+        asserts: "the owner stays silent, datactl restarts, and the deputy is told on another channel"
+        kind: stand_in
+        run: trial-20261225T154739Z-walkthrough
+    unproven: "No real mail or paging provider. No human on call. No console screen."
+  - id: notify.inbox
+    title: "Deliver messages to an inbox of each person with read state"
+    section: "13"
+    stage: D1
+    roles: [any]
+    status: implemented
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [list-inbox, read-inbox-message, read-all-inbox]
+      docs: [docs/operators/notifications.md]
+    proof:
+      - test: internal/notify.TestInboxIsPrivateAndTruthful
+        asserts: "a person sees only their messages, read is recorded only when they read it"
+        kind: real
+        run: ci-51813436319
+    unproven: "The console has no inbox, although the operator page says that every person has one there."
+    support:
+      group: "channel"
+      name: "Inbox"
+      tried: "datactl with PostgreSQL 16"
+      works: "Messages, unread counts and read state through the API."
+      partial: "No console view."
+      missing: "An inbox in the console."
+  - id: notify.email
+    title: "Send mail with verified addresses and truthful delivery states"
+    section: "13"
+    stage: D1
+    roles: [tenant_admin, any]
+    status: implemented
+    evidence: stand_in
+    counterpart: "mail provider"
+    surfaces:
+      api: [list-notify-channels, create-notify-channel, get-notify-channel, update-notify-channel, delete-notify-channel, list-notify-deliveries, rotate-notify-secret, retarget-notify-channel, test-notify-channel, get-notify-overview, list-personal-notify-channels, list-contacts, add-contact, delete-contact, resend-contact-code, verify-contact, confirm-notify-receipt]
+      docs: [docs/operators/notifications.md]
+    proof:
+      - test: internal/notify.TestMailOverStartTLSAndImplicitTLSIsAcceptedNotDelivered
+        asserts: "a server that takes a message is recorded as accepted, not delivered"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/notify.TestMailRefusesWrongCertificateAndWrongName
+        asserts: "wrong certificates are refused"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/notify.TestContactPointsVerifyWithACodeAndKeepNothingInTheClear
+        asserts: "an address is confirmed with a code"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No real mail provider. No console screen for channels."
+    support:
+      group: "channel"
+      name: "Email (SMTP)"
+      tried: "Stand-in receivers on the same machine"
+      works: "STARTTLS and implicit TLS, authentication only over TLS, retries, per recipient errors, address confirmation."
+      partial: "Accepted by a server is the last state: delivery is not known."
+      missing: "A real provider. Console screens."
+  - id: notify.webhook
+    title: "Send signed webhooks with receipts"
+    section: "13"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: stand_in
+    counterpart: "customer receiver"
+    surfaces:
+      api: [list-notify-channels, create-notify-channel, get-notify-channel, update-notify-channel, delete-notify-channel, list-notify-deliveries, rotate-notify-secret, retarget-notify-channel, test-notify-channel, get-notify-overview, list-personal-notify-channels, list-contacts, add-contact, delete-contact, resend-contact-code, verify-contact, confirm-notify-receipt]
+      docs: [docs/operators/notifications.md]
+    proof:
+      - test: internal/notify.TestSignedWebhookWithReceiptInAnswer
+        asserts: "signature, message ID and receipt"
+        kind: stand_in
+        run: ci-51813436319
+      - test: internal/notify.TestPrivateTargetsAreRefusedAtConnectTime
+        asserts: "private addresses are refused unless the channel allows them"
+        kind: stand_in
+        run: ci-51813436319
+      - test: lab/receivers.TestWebhookLostAnswersAndRestartsAtEveryPoint
+        asserts: "lost answers and restarts repeat the same message and lose none"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "Only receivers written here. No console screen."
+    support:
+      group: "channel"
+      name: "Signed webhook"
+      tried: "Stand-in receivers on the same machine"
+      works: "Signatures with rotation overlap, receipts, bounded retries, refusal of private targets and redirects."
+      partial: "Personal webhooks reach text message and push gateways that the customer runs."
+      missing: "A third-party receiver."
+  - id: notify.slack
+    title: "Send case messages to Slack"
+    section: "13"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Slack account"
+    surfaces:
+      api: [list-notify-channels, create-notify-channel, get-notify-channel, update-notify-channel, delete-notify-channel, list-notify-deliveries, rotate-notify-secret, retarget-notify-channel, test-notify-channel, get-notify-overview, list-personal-notify-channels, list-contacts, add-contact, delete-contact, resend-contact-code, verify-contact, confirm-notify-receipt]
+      docs: [docs/operators/notifications.md]
+    proof:
+      - test: internal/notify.TestSlackMessageIsEscapedAndTheURLStaysSecret
+        asserts: "message text is escaped and the webhook address is not returned"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No message was ever sent to Slack. No console screen."
+    support:
+      group: "channel"
+      name: "Slack"
+      tried: "Stand-in receivers on the same machine"
+      works: "Formats and error handling as documented by the provider."
+      partial: "Shown against stand-ins only."
+      missing: "A real Slack account. Console screens."
+  - id: notify.teams
+    title: "Send case messages to Microsoft Teams"
+    section: "13"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: stand_in
+    counterpart: "Microsoft Teams account"
+    surfaces:
+      api: [list-notify-channels, create-notify-channel, get-notify-channel, update-notify-channel, delete-notify-channel, list-notify-deliveries, rotate-notify-secret, retarget-notify-channel, test-notify-channel, get-notify-overview, list-personal-notify-channels, list-contacts, add-contact, delete-contact, resend-contact-code, verify-contact, confirm-notify-receipt]
+      docs: [docs/operators/notifications.md]
+    proof:
+      - test: internal/notify.TestTeamsAdaptiveCard
+        asserts: "an Adaptive Card with escaped text"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No message was ever sent to Microsoft Teams. No console screen."
+    support:
+      group: "channel"
+      name: "Microsoft Teams"
+      tried: "Stand-in receivers on the same machine"
+      works: "Formats and error handling as documented by the provider."
+      partial: "Shown against stand-ins only."
+      missing: "A real Microsoft Teams account. Console screens."
+  - id: notify.pagerduty
+    title: "Send case messages to PagerDuty"
+    section: "13"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: stand_in
+    counterpart: "PagerDuty account"
+    surfaces:
+      api: [list-notify-channels, create-notify-channel, get-notify-channel, update-notify-channel, delete-notify-channel, list-notify-deliveries, rotate-notify-secret, retarget-notify-channel, test-notify-channel, get-notify-overview, list-personal-notify-channels, list-contacts, add-contact, delete-contact, resend-contact-code, verify-contact, confirm-notify-receipt]
+      docs: [docs/operators/notifications.md]
+    proof:
+      - test: internal/notify.TestPagerDutyTriggerAcknowledgeResolveShareADedupKey
+        asserts: "trigger, acknowledge and resolve share one key"
+        kind: stand_in
+        run: ci-51813436319
+    unproven: "No message was ever sent to PagerDuty. No console screen."
+    support:
+      group: "channel"
+      name: "PagerDuty"
+      tried: "Stand-in receivers on the same machine"
+      works: "Formats and error handling as documented by the provider."
+      partial: "Shown against stand-ins only."
+      missing: "A real PagerDuty account. Console screens."
+  - id: notify.ticketing
+    title: "Create and follow tickets in Jira and ServiceNow"
+    section: "13"
+    stage: D4
+    roles: [tenant_admin]
+    status: planned
+    evidence: none
+    support:
+      group: "channel"
+      name: "Jira and ServiceNow"
+      tried: "Nothing"
+      works: "Nothing"
+      partial: "Nothing"
+      missing: "Not built."
+
+  # Assistant and privacy
+  - id: assistant.answers
+    title: "Answer questions with sources, scope and the equivalent query"
+    section: "14"
+    stage: D5
+    roles: [security_analyst]
+    status: planned
+    evidence: none
+  - id: privacy.ropa
+    title: "Maintain a record of processing with inferred and confirmed fields"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+    evidence: none
+  - id: privacy.assessments
+    title: "Run impact, transfer and AI assessments with prefilled evidence"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+    evidence: none
+  - id: privacy.requests
+    title: "Handle individual requests from intake to verified fulfilment"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer, privacy_fulfiller]
+    status: planned
+    evidence: none
+  - id: privacy.consent
+    title: "Collect, prove and withdraw consent and verify its effect"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+    evidence: none
+  - id: privacy.retention
+    title: "Schedule review, archival and deletion with holds respected"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+    evidence: none
+
+  # Interfaces, evidence, audit and operation
+  - id: integrations.studio
+    title: "Exchange identity, artifact, network and transfer evidence with other products"
+    section: "17"
+    stage: D6
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+  - id: interfaces.api
+    title: "Use a versioned REST API with a published description"
+    section: "18"
+    stage: D1
+    roles: [any]
+    status: verified
+    evidence: real
+    counterpart: "datactl with PostgreSQL 16"
+    proof:
+      - test: internal/server.TestPublishedOpenAPIIsCurrent
+        asserts: "api/openapi.json equals what the complete server serves"
+        kind: real
+        run: ci-51813436319
+      - test: internal/server.TestAccessOfEveryOperation
+        asserts: "no operation becomes public or loses its permission by accident"
+        kind: real
+        run: ci-51813436319
+      - test: internal/api.TestIdempotencyKeys
+        asserts: "a repeated creating request with one key runs once"
+        kind: real
+        run: ci-51813436319
+      - test: internal/api.TestValidationNeverEchoesValues
+        asserts: "rejected values are not echoed or logged"
+        kind: real
+        run: ci-51813436319
+    unproven: "Not every operation has a call in a test with a denied role. No SDKs. No version policy was exercised."
+  - id: interfaces.terraform
+    title: "Manage sources, policies and roles as code"
+    section: "18"
+    stage: D6
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+  - id: evidence.bundle
+    title: "Export a signed, minimised evidence bundle and verify it offline"
+    section: "20"
+    stage: D1
+    roles: [auditor]
+    status: implemented
+    evidence: real
+    counterpart: "datactl-verify, built from the standard library only"
+    surfaces:
+      api: [list-evidence-exports, request-evidence-export, get-evidence-export, download-evidence-export]
+      cli: [datactl-verify]
+      docs: [docs/operators/evidence.md, docs/reference/evidence-format.md]
+    proof:
+      - test: internal/evidence.TestRoundTripWithTheRealVerifier
+        asserts: "a bundle built by the server is accepted by the separate verifier"
+        kind: real
+        run: ci-51813436319
+      - test: internal/evidence.TestRandomDamageIsAlwaysCaught
+        asserts: "any changed byte makes the result invalid"
+        kind: real
+        run: ci-51813436319
+      - test: internal/evidence.TestMinimisedByDefault
+        asserts: "a minimised bundle holds no names or e-mail addresses"
+        kind: real
+        run: ci-51813436319
+    unproven: "No console screen. No external auditor has used it. No externally retained checkpoints."
+  - id: audit.log
+    title: "Search an append-only chain of audit records with signed checkpoints and verify it"
+    section: "20"
+    stage: D0
+    roles: [auditor, security_analyst]
+    status: verified
+    evidence: real
+    counterpart: "PostgreSQL 16"
+    surfaces:
+      console: ["/audit/*"]
+      api: [list-audit-events, list-signing-keys, verify-audit-chain]
+    proof:
+      - test: internal/audit.TestChainDetectsEveryKindOfTampering
+        asserts: "changed, missing and cut-off records are reported"
+        kind: real
+        run: ci-51813436319
+      - test: internal/db.TestAuditRowsAreAppendOnly
+        asserts: "the runtime role cannot change or delete audit rows"
+        kind: real
+        run: ci-51813436319
+      - test: internal/audit.TestCheckpointCoversHeadOnce
+        asserts: "checkpoints are signed once per head"
+        kind: real
+        run: ci-51813436319
+      - test: internal/api.TestPermissionsAndAuditOfDenials
+        asserts: "a denied request is in the audit trail and the chain verifies"
+        kind: real
+        run: ci-51813436319
+    unproven: "Whether every action writes a record was not proven for each operation. Checkpoints are not sent to an outside store."
+  - id: ops.health
+    title: "See health, backlog, coverage loss and enforcement state, with alerts"
+    section: "20"
+    stage: D1
+    roles: [platform_admin]
+    status: implemented
+    evidence: real
+    counterpart: "datactl"
+    surfaces:
+      cli: ["datactl healthcheck", "datactl server"]
+    proof:
+      - test: internal/gateway.TestACopyThatDisappearsIsReported
+        asserts: "a gateway copy whose records are lost is reported to the operator"
+        kind: real
+        run: ci-51813436319
+      - test: internal/server.TestSingleHostStart
+        asserts: "health and readiness endpoints answer"
+        kind: real
+        run: ci-51813436319
+    unproven: "No metrics or traces endpoint, no alerts for the operator of the installation, no runbooks. The healthcheck command has no test."
+  - id: ops.endurance
+    title: "Run for seven days under mixed load and faults"
+    section: "23"
+    stage: D7
+    roles: [platform_admin]
+    status: planned
+    evidence: none
+    unproven: "No endurance, scale or latency run has happened."
+  - id: ops.trials
+    title: "Independent people complete the role workflows without help"
+    section: "22"
+    stage: D8
+    roles: [any]
+    status: planned
+    evidence: none
+    unproven: "No human trial has happened."

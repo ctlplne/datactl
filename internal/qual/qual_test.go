@@ -39,67 +39,192 @@ outcomes:
     notes: null
 `
 
-func writeLedgers(t *testing.T, baseline, caps, findings string) string {
+// writeRepo lays out a small repository with one test of each kind, one API
+// operation, one console route and one command, and the ledgers in
+// qualification/. It returns the ledger directory.
+func writeRepo(t *testing.T, ledger map[string]string) string {
 	t.Helper()
 	var fams strings.Builder
 	for _, id := range []string{"P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10"} {
 		fams.WriteString("  - {id: " + id + ", name: x}\n")
 	}
-	dir := t.TempDir()
 	files := map[string]string{
-		"baseline.yaml":     strings.Replace(baseline, "FAMILIES", fams.String(), 1),
-		"capabilities.yaml": caps,
-		"findings.yaml":     findings,
+		"api/openapi.json":            `{"paths":{"/a":{"get":{"operationId":"list-things"},"parameters":[]}}}`,
+		"web/src/App.tsx":             `<Route index element={<H />} /><Route path="things/:id" element={<T />} /><Route path="*" element={<N />} />`,
+		"internal/cli/cli.go":         "package cli\nvar c = []command{{name: \"start\", summary: \"x\"}}\n",
+		"cmd/datactl/main.go":         "package main\n",
+		"web/e2e/01.spec.ts":          `test("a thing is listed", async () => {});`,
+		"lab/trial/trial.go":          "package trial\nvar scenarios = map[string]func(){\n\t\"walk\": walk,\n}\nfunc walk() { t.step(\"claim\", nil) }\n",
+		"real/a_test.go":              "package real\nfunc TestAgainstTheServer(t *testing.T) {}\n",
+		"real/b_test.go":              "//go:build connectors\n\npackage real\nfunc TestNeedsADatabase(t *testing.T) {}\n",
+		"fake/contract_test.go":       "package fake\nfunc TestAgainstAFake(t *testing.T) {}\n",
+		"fake/azurite_test.go":        "package fake\nfunc TestAgainstAnEmulator(t *testing.T) {}\n",
+		"qualification/baseline.yaml": strings.Replace(fill("planned", "untested", "pending"), "FAMILIES", fams.String(), 1),
 	}
+	for name, body := range ledger {
+		files["qualification/"+name] = body
+	}
+	root := t.TempDir()
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return dir
+	return filepath.Join(root, "qualification")
 }
 
 func fill(impl, exec, dec string) string {
 	return strings.NewReplacer("DIMPL", impl, "DEXEC", exec, "DDEC", dec).Replace(goodBaseline)
 }
 
-const goodCaps = "version: 1\ncapabilities:\n  - {id: a.b, title: T, section: \"6\", stage: D0, roles: [any], status: planned}\n"
-const noFindings = "version: 1\nfindings: []\n"
+const goodCaps = `version: 1
+capabilities:
+  - id: a.verified
+    title: T
+    section: "6"
+    stage: D0
+    roles: [any]
+    status: verified
+    evidence: real
+    counterpart: the server
+    surfaces: {api: [list-things], console: [/, "/things/:id"], cli: [datactl start]}
+    proof:
+      - {test: real.TestAgainstTheServer, asserts: A, kind: real, run: ci-1}
+      - {spec: web/e2e/01.spec.ts, title: a thing is listed, asserts: A, kind: real, run: ci-1}
+      - {trial: walk/claim, asserts: A, kind: real, run: trial-1}
+    unproven: Much.
+`
 
+const goodRuns = `version: 1
+runs:
+  - {id: ci-1, kind: ci, commit: abcdef0, date: "2026-01-01", source: x, suites: {go: success, console: success}}
+  - {id: trial-1, kind: trial, commit: abcdef0, date: "2026-01-01", source: x, steps: {walk/claim: pass}}
+`
+
+const goodFindings = `version: 1
+findings:
+  - {id: F-0001, title: T, severity: high, status: closed, owner: o, found: x, expected: x, observed: x, impact: x,
+     fix: abcdef0, regression: [real.TestAgainstTheServer], last_replay: ci-1, capabilities: [a.verified]}
+`
+
+func good() map[string]string {
+	return map[string]string{"capabilities.yaml": goodCaps, "runs.yaml": goodRuns, "findings.yaml": goodFindings}
+}
+
+// Each case breaks the good ledgers in one way, and the checker has to say so.
 func TestCheckerFindsHiddenGaps(t *testing.T) {
+	problems, err := CheckDir(writeRepo(t, good()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 0 {
+		t.Fatalf("the unbroken ledgers have problems: %v", problems)
+	}
+	const caps, runs, finds, base = "capabilities.yaml", "runs.yaml", "findings.yaml", "baseline.yaml"
 	cases := []struct {
-		name                     string
-		baseline, caps, findings string
-		want                     string
+		name, file, old, new, want string
 	}{
-		{"valid", fill("planned", "untested", "pending"), goodCaps, noFindings, ""},
-		{"claimed advantage without observation", fill("verified", "verified", "advantage"), goodCaps, noFindings, "advantage needs a competitor observation"},
-		{"parity without execution", fill("implemented", "untested", "parity"), goodCaps, noFindings, "needs verified datactl execution"},
-		{"unknown status", fill("done", "untested", "pending"), goodCaps, noFindings, "not one of"},
-		{"verified without evidence", fill("planned", "untested", "pending"), "version: 1\ncapabilities:\n  - {id: a.b, title: T, section: \"6\", stage: D0, roles: [any], status: verified}\n", noFindings, "verified needs at least one test"},
-		{"empty inventory", fill("planned", "untested", "pending"), "version: 1\ncapabilities: []\n", noFindings, "inventory is empty"},
-		{"orphan baseline reference", fill("planned", "untested", "pending"), "version: 1\ncapabilities:\n  - {id: a.b, title: T, section: \"6\", stage: D0, roles: [any], status: planned, baseline: [P02.NOPE]}\n", noFindings, "matches no outcome"},
-		{"closed finding without replay", fill("planned", "untested", "pending"), goodCaps, "version: 1\nfindings:\n  - {id: F-0001, title: T, severity: high, status: closed, owner: o, found: x, expected: x, observed: x, impact: x, fix: abc}\n", "closed needs a fix"},
-		{"unknown field", fill("planned", "untested", "pending"), "version: 1\ncapabilties: []\n", noFindings, "does not parse"},
+		{"unknown status", caps, "status: verified", "status: done", `status "done" is not one of`},
+		{"unknown field", caps, "unproven:", "unprooven:", "does not parse"},
+		{"test that does not exist", caps, "real.TestAgainstTheServer", "real.TestRenamed", "test real.TestRenamed does not exist"},
+		{"spec that does not exist", caps, "e2e/01.spec.ts", "e2e/02.spec.ts", "does not exist"},
+		{"spec title that does not exist", caps, "title: a thing is listed", "title: a thing is gone", "has no test titled"},
+		{"trial step that does not exist", caps, "trial: walk/claim", "trial: walk/nothing", "trial step walk/nothing does not exist"},
+		{"operation that does not exist", caps, "api: [list-things]", "api: [list-things, drop-things]", `operation "drop-things" is not in`},
+		{"route that does not exist", caps, `"/things/:id"]`, `"/things/:id", /cases]`, `console route "/cases" does not exist`},
+		{"command that does not exist", caps, "cli: [datactl start]", "cli: [datactl start, datactl worker]", `command "datactl worker" does not exist`},
+		{"page that does not exist", caps, "cli: [datactl start]", "cli: [datactl start], docs: [docs/nothing.md]", "page \"docs/nothing.md\" does not exist"},
+		{"terraform that does not exist", caps, "cli: [datactl start]", "cli: [datactl start], terraform: [thing]", "no Terraform provider"},
+		{"role that does not exist", caps, "roles: [any]", "roles: [analyst]", `role "analyst" does not exist`},
+		{"orphan operation", caps, "api: [list-things], ", "", "no capability names operation list-things"},
+		{"orphan route", caps, `console: [/, "/things/:id"]`, "console: [/]", "no capability names console route /things/:id"},
+		{"orphan command", caps, ", cli: [datactl start]", "", "no capability names command datactl start"},
+		{"duplicate id", caps, "version: 1\ncapabilities:\n", "version: 1\ncapabilities:\n  - {id: a.verified, title: T, section: \"6\", stage: D0, roles: [any], status: planned, evidence: none}\n", "duplicate capability id"},
+		{"overstated evidence kind", caps, "real.TestAgainstTheServer, asserts: A, kind: real", "fake.TestAgainstAFake, asserts: A, kind: real", "talks to a stand-in"},
+		{"emulator called real", caps, "real.TestAgainstTheServer, asserts: A, kind: real", "fake.TestAgainstAnEmulator, asserts: A, kind: real", "talks to an emulator"},
+		{"summary above the proofs", caps, "evidence: real", "evidence: none", "does not match the proofs"},
+		{"no proof named twice", caps, "- {spec:", "- {test: real.TestAgainstTheServer, asserts: A, kind: real}\n      - {spec:", "listed twice"},
+		{"nothing left unproven", caps, "    unproven: Much.\n", "", "unproven is required"},
+		{"planned with proofs", caps, "status: verified", "status: planned", "planned cannot have proofs"},
+		{"verified without a run", runs, "go: success, console: success", "go: cancelled, console: cancelled", "did not pass in run ci-1"},
+		{"run that does not exist", caps, "kind: real, run: ci-1}\n      - {spec", "kind: real, run: ci-9}\n      - {spec", "unknown run ci-9"},
+		{"suite that did not run the test", caps, "real.TestAgainstTheServer", "real.TestNeedsADatabase", "did not pass in run ci-1"},
+		{"failed trial step", runs, "walk/claim: pass", "walk/claim: fail", "did not pass in run trial-1"},
+		{"failed package", runs, "suites: {go: success, console: success}", "suites: {go: failure, console: success}, failed: [real]", "real.TestAgainstTheServer did not pass"},
+		{"proofs that never ran", caps, goodCaps, "version: 1\ncapabilities:\n  - {id: a.b, title: T, section: \"6\", stage: D0, roles: [any], status: implemented, evidence: real, unproven: x, proof: [{test: real.TestAgainstTheServer, asserts: A, kind: real}]}\n", `the strongest that passed is "none"`},
+		{"run nobody cites", runs, "runs:\n", "runs:\n  - {id: ci-0, kind: ci, commit: abcdef0, date: x, source: x, suites: {go: success}}\n", "no proof or finding refers"},
+		{"closed finding without replay", finds, "last_replay: ci-1, ", "", "closed needs a fix"},
+		{"regression test that does not exist", finds, "regression: [real.TestAgainstTheServer]", "regression: [real.TestGone]", "test real.TestGone does not exist"},
+		{"finding about nothing", finds, "capabilities: [a.verified]", "capabilities: [a.gone]", "unknown capability a.gone"},
+		{"open finding that states nothing", finds, "status: closed", "status: open", "must state what remains"},
+		{"fix that is no commit", finds, "fix: abcdef0", "fix: soon", "is not a commit id"},
+		{"claimed advantage without observation", base, "decision: pending", "decision: advantage", "advantage needs a competitor observation"},
+		{"parity without execution", base, "decision: pending", "decision: parity", "needs verified datactl execution"},
+		{"orphan baseline reference", caps, "    unproven: Much.\n", "    unproven: Much.\n    baseline: [P02.NOPE]\n", "matches no outcome"},
+		{"empty inventory", caps, goodCaps, "version: 1\ncapabilities: []\n", "inventory is empty"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			problems, err := CheckDir(writeLedgers(t, c.baseline, c.caps, c.findings))
+			dir := writeRepo(t, good())
+			path := filepath.Join(dir, c.file)
+			b, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.want == "" {
-				if len(problems) != 0 {
-					t.Fatalf("unexpected problems: %v", problems)
-				}
-				return
+			broken := strings.Replace(string(b), c.old, c.new, 1)
+			if broken == string(b) {
+				t.Fatalf("the case changes nothing: %q is not in %s", c.old, c.file)
+			}
+			if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			problems, err := CheckDir(dir)
+			if err != nil {
+				t.Fatal(err)
 			}
 			for _, p := range problems {
-				if strings.Contains(p.Text, c.want) {
+				if strings.Contains(p.String(), c.want) {
 					return
 				}
 			}
 			t.Fatalf("no problem containing %q in %v", c.want, problems)
 		})
+	}
+}
+
+// The release builder has a CI job of its own since the go job stopped running
+// its tests, so its proofs follow that job.
+func TestWhichJobAProofFollows(t *testing.T) {
+	split := Run{Suites: map[string]string{"go": "success", "packaging": "failure"}}
+	before := Run{Suites: map[string]string{"go": "success"}}
+	if split.passed("go", "packaging.TestX") || split.passed("go", "packaging/cmd/x.TestX") {
+		t.Error("a packaging test passed although its job failed")
+	}
+	if !split.passed("go", "internal/db.TestX") || !before.passed("go", "packaging.TestX") {
+		t.Error("a test of the go job did not count")
+	}
+}
+
+// The committed pages have to be what the ledgers say today.
+func TestGeneratedPagesAreCurrent(t *testing.T) {
+	for _, page := range []struct {
+		path, command string
+		render        func(string) (string, error)
+	}{{SupportMatrixPage, "matrix", SupportMatrix}, {ScorecardPage, "scorecard", Scorecard}} {
+		want, err := page.render(filepath.Join("..", "..", "qualification"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(page.path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%s is out of date: run go run ./cmd/datactl-qual %s", page.path, page.command)
+		}
 	}
 }

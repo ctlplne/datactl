@@ -1,0 +1,153 @@
+# Data flows
+
+What each part of datactl reads, where it works on it, what it stores, what it sends and to whom. This page describes the source tree. A test (`internal/archtest`) fails when a package that can open a connection or start a program is missing from [the list at the end](#code-that-can-open-a-connection-or-start-a-program).
+
+datactl has no telemetry, licence check, update check or model call of its own. It connects only to what an operator configured: the database, sources, gateway destinations, notification channels, and the control plane for a gateway. The one download it can make is the PostgreSQL archive, and only with `--download-postgres`.
+
+*Source values* below means the content of files, rows, documents and keys. *Facts* means names, counts, classes, grants and other descriptions of that content.
+
+## Summary
+
+| Part | Sends to | On by default | How to turn it off |
+|---|---|---|---|
+| Server (console, API, jobs) | Its PostgreSQL | yes | It is the product |
+| Scans and provider changes (run inside the server) | The sources you add | runs jobs; no source exists until you add one | `worker.enabled: false`, or pause or retire a source |
+| Gateway | Registered destinations; the control plane | built-in gateway listens on 127.0.0.1:8480 and refuses everything until a policy is deployed | `gateway.listen: ""` in the server configuration; do not run `datactl gateway` |
+| Notifications | The mail, webhook, chat and paging hosts of your channels | no channel exists | Disable or delete the channel |
+| Backups | A directory or an S3 bucket that you name | no | Do not pass `--backup-to`, do not enable the backup timer or job |
+| Audit checkpoint copies | A directory you name | no (checkpoints are signed every 15 minutes and kept in the database) | Leave `checkpoints.dir` empty |
+| PostgreSQL download | repo1.maven.org | no | Do not pass `--download-postgres` |
+
+There is no separate `datactl worker` command. Scans and changes run inside `datactl server` and `datactl start`.
+
+## Server
+
+| | |
+|---|---|
+| Reads | Requests from browsers, API tokens and gateways. Its configuration file, `DATACTL_*` variables and the root key file. |
+| Works on it | On the server host. |
+| Stores | In PostgreSQL: accounts, roles and sessions; source settings; credentials sealed with a key per tenant; inventory, findings and grants; policies and approvals; decision records; cases; notification messages; the audit trail. In the data directory: the root key, the private database of `datactl start`, the setup code until it is used. |
+| Sends | Answers to the caller. SQL to its database (`database.url`, and `database.owner_url` for migrations and host recovery). |
+| Retention | Evidence bundles: deleted after 7 days (`evidence.retention`, at most 365 days). Idempotency answers expire. Stopped or lost gateway copies are forgotten after 30 or 90 days. Old policy bundles and backup run records are trimmed. The code deletes no audit record, decision record or finding by age. |
+| Default | Listens on 127.0.0.1:8470. It refuses a non-loopback address without TLS or an HTTPS `public_url` (`internal/server/config.go`). |
+| Turn off | Stop the process. |
+
+The console is served from the binary. The server sets a content security policy (`internal/api/api.go`); the browser loads nothing from other hosts.
+
+Downloads (evidence bundles, the complete export) go to the signed-in caller and nowhere else. A complete export holds everything of one tenant except secrets; see [the export format](../reference/export-format.md).
+
+## Scans and provider changes
+
+| | |
+|---|---|
+| Reads | From each source: metadata, access rules and, within its scope and sample budget, content. |
+| Works on it | In memory on the server host. Untrusted files are parsed in a child process without network access (`internal/parse/sandbox`). |
+| Stores | Facts: object names and paths, column and field names, sizes and times, classes, counts, confidence, fingerprints, principals and grants. Not source values. |
+| Sends | Requests to the source. A reviewed change sends its approved statements to the source with a separate account (PostgreSQL only). |
+| Retention | Inventory and findings stay. Retiring a source deletes its stored credentials. |
+| Default | Nothing is scanned until a source is added, checked and activated. |
+| Turn off | Pause or retire the source; set its schedule to manual; `worker.enabled: false` stops all jobs. |
+
+Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` package; each connection goes through `internal/netx`):
+
+| Kind | Hosts |
+|---|---|
+| `postgres`, `mysql`, `mariadb`, `redis`, `valkey` | The configured server or servers |
+| `mongodb` | The configured hosts. With a DNS seed list, the SRV and TXT records are looked up with the host's resolver, and only targets in the same parent domain are allowed |
+| `ldap`, `active_directory` | The configured servers. A referral is followed only to a configured target |
+| `files` | None |
+| `s3` | The configured endpoint. On AWS: S3 and S3 Control hosts of the chosen regions, `sts.<region>.amazonaws.com`, `iam.amazonaws.com` when `excess_check` is `simulate`, and 169.254.169.254 when the instance role is chosen. MinIO: its admin API when an admin key is set |
+| `azureblob` | The account's blob and dfs hosts, `login.microsoftonline.com` and `management.azure.com` for token credentials, 169.254.169.254 for managed identity. See [the source page](../operators/sources/azureblob.md) |
+| `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
+
+## Parser child
+
+| | |
+|---|---|
+| Reads | One file at a time, handed to it by the parent. |
+| Stores | Nothing. |
+| Sends | Text back to the parent. It has no network: at start it tries to send to the documentation address 192.0.2.1 to prove that it cannot (`internal/parse/sandbox/child.go`). |
+| Turn off | It is not optional in the server and the gateway. |
+
+`datactl scan` parses files and prints classes, counts and places. It opens no connection.
+
+## Gateway
+
+| | |
+|---|---|
+| Reads | Model requests and answers, MCP calls and results, file uploads and decision requests from agents and applications. |
+| Works on it | In memory on the gateway host, with the signed policy bundle. It does not call the control plane to decide. |
+| Stores | In its state directory: the signed bundle and the decision records not yet confirmed (at most 256 MiB). A record holds facts and digests, not content. |
+| Sends | What the policy releases, to the registered destination of the route (model, MCP server or file receiver). To the control plane: record batches, a heartbeat every 15 seconds, and requests for bundles and trust keys (`internal/gateway/sync.go`). |
+| Retention | Records leave the spool when the server confirms them. |
+| Default | Refuses every request until a policy is deployed. |
+| Turn off | Stop the process. For the built-in gateway set `gateway.listen: ""`. |
+
+Credentials that a route names are read from a directory that the host operator set aside and are sent only to that route's upstream.
+
+## Notifications
+
+| | |
+|---|---|
+| Reads | The message that a case, change or check produced, and the channel's settings. |
+| Stores | Messages, delivery states, sealed channel secrets and sealed personal addresses. |
+| Sends | To one host and port per channel (`internal/notify`): SMTP, or HTTPS for webhooks, Slack, Teams and PagerDuty. A message holds an event name, subject, short text, severity, a link into the console and a reference. A webhook to a person also holds the person's address. |
+| Retention | Messages and delivery states are not deleted by age. |
+| Default | No channel exists. The inbox is internal and sends nothing. |
+| Turn off | Disable or delete the channel. |
+
+The host name of a channel is looked up with the host's resolver. A private, loopback or link-local address is refused unless the channel allows it.
+
+## Backups
+
+| | |
+|---|---|
+| Reads | The whole database, with a role that can read everything and change nothing, the root key and the configuration file. |
+| Stores | One encrypted, signed file for each backup in the directory or bucket you name. |
+| Sends | To a directory: nothing over the network except the database connection. To a bucket: the encrypted file, to the S3 endpoint you name (`--s3-endpoint`) or to the S3 host of the region at AWS. Credentials come from a file or the environment; with `--s3-credentials instance` they are fetched from 169.254.169.254, with `web-identity` from `sts.<region>.amazonaws.com`. |
+| Retention | `--keep` removes backups of this installation older than 30 days and always keeps the newest three. |
+| Default | Off. |
+| Turn off | Remove `--backup-to`, the timer or the job. |
+
+A restore drill starts a copy of datactl with no outbound connections (`internal/server/rehearse.go`).
+
+## Other programs and commands
+
+| What | Flow |
+|---|---|
+| `datactl start` | Starts `initdb` and `postgres` from the bundled or chosen directory; the database listens on a Unix socket only. With `--download-postgres` and no local archive it fetches a pinned archive from `repo1.maven.org` and checks its digest (`internal/evalpg/evalpg.go`). |
+| `datactl healthcheck` | One HTTP request to the address given, by default this host. |
+| `datactl-verify` | Reads an evidence bundle. No connection. |
+| `install.sh --url` | The installer script, not the product, downloads release files with `curl` or `wget`. With `--from` it uses local files only. |
+
+## Code that can open a connection or start a program
+
+Packages that are linked into a product binary or could be. Test helpers and the lab are left out. "Library only" means that no product command reaches the code today.
+
+| Package | What it does with it |
+|---|---|
+| `internal/netx` | The allow list that the others dial through |
+| `internal/connector` | Gives each connector its egress policy |
+| `internal/connector/azureblob` | Source reads and token requests |
+| `internal/connector/cloudhttp` | HTTP client and token requests of the cloud connectors |
+| `internal/connector/files` | Holds the egress type; opens no connection |
+| `internal/connector/gcs` | Source reads and token requests |
+| `internal/connector/ldap` | Directory reads |
+| `internal/connector/mongodb` | Source reads and DNS lookups |
+| `internal/connector/mysql` | Source reads |
+| `internal/connector/postgres` | Source reads and reviewed changes |
+| `internal/connector/redis` | Source reads |
+| `internal/connector/s3` | Source reads and account reads |
+| `internal/scan` | Builds the egress policy of a source |
+| `internal/sources` | Checks the addresses of a source |
+| `internal/gateway` | Destinations and the control plane |
+| `internal/gatewayctl` | A listening database connection for policy changes |
+| `internal/notify` | Channels |
+| `internal/server` | Egress observer and the parts above |
+| `internal/cli` | Healthcheck, certificate files, command wiring |
+| `internal/db` | The product database |
+| `internal/backup` | The database, for backups, and the bucket that keeps them |
+| `internal/evalpg` | The private database and its pinned download |
+| `internal/parse/sandbox` | Starts the parser child; its network self-check |
+| `internal/mcp` | MCP clients over HTTP, and a launcher for stdio servers that no command uses |
+| `internal/parse/recognize` | Starts a text recogniser program. Library only: no setting turns it on |

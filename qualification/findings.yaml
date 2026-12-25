@@ -1,4 +1,594 @@
-# Defects and gaps, from first failure to replay. Validated by `make ledgers`.
+# Defects and gaps, from first failure to replay. Checked by `make ledgers`.
 # severity: critical, high, medium or low. status: open, fixed_unreplayed, closed or accepted_limitation.
+# closed: fixed, with a regression test that passed in the run named by last_replay.
+# The history does not record the first failing build of older defects; 'found' names the fix that ended them.
 version: 1
-findings: []
+findings:
+  - id: F-0001
+    title: "CI could not find the PostgreSQL programs"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-25, in the build before 547f098"
+    reproduction: "Not recorded."
+    expected: "The CI job finds the PostgreSQL programs"
+    observed: "The path step of the CI workflow was wrong"
+    impact: "Tests that need PostgreSQL did not run in CI"
+    fix: "547f098"
+    remaining: "Only a CI run can show it; no test covers the workflow step."
+  - id: F-0002
+    title: "Architecture tests could report a cached result"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-25, in the build before 49851ae"
+    reproduction: "Not recorded."
+    expected: "A new violation of an import rule fails the test"
+    observed: "The test cache did not follow the files that go list reads"
+    impact: "A violation could pass unnoticed"
+    fix: "49851ae"
+    remaining: "No test of the test."
+  - id: F-0003
+    title: "Socket filter of the parser sandbox did not cover every thread"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before caf9cac"
+    reproduction: "Run the regression tests named below."
+    expected: "The parser child cannot open a network connection from any thread"
+    observed: "The filter was not applied to every thread"
+    impact: "Hostile file content that took over a parser could have reached the network"
+    fix: "caf9cac"
+    regression: [internal/parse/sandbox.TestChildHasNoNetwork]
+    last_replay: ci-51813436319
+    remaining: "The regression test existed before the fix and checks the outcome, not each thread."
+    capabilities: [classify.parse]
+  - id: F-0004
+    title: "A restarted node waited for its own job leases to expire"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 959f200"
+    reproduction: "Run the regression tests named below."
+    expected: "A node that restarts continues its own jobs at once"
+    observed: "It waited until the lease ran out"
+    impact: "Scans stalled after a crash or restart"
+    fix: "959f200"
+    regression: [internal/jobs.TestResumeTakesBackOnlyOwnWork]
+    last_replay: ci-51813436319
+    capabilities: [sources.manage]
+  - id: F-0005
+    title: "A limited connection was reported as a failed one"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-25, in the build before 2ad38d4"
+    reproduction: "Not recorded."
+    expected: "The two states are told apart"
+    observed: "Both showed as failed"
+    impact: "An operator would look for the wrong fault"
+    fix: "2ad38d4"
+    remaining: "No regression test is recorded for this change."
+    capabilities: [sources.manage]
+  - id: F-0006
+    title: "Scan coverage counts were lost when a scan was interrupted"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 1f5cdd6"
+    reproduction: "Run the regression tests named below."
+    expected: "An interrupted and resumed scan reports the same coverage as an undisturbed one"
+    observed: "Counts held in memory were lost"
+    impact: "Coverage could read lower or different than what was inspected"
+    fix: "1f5cdd6"
+    regression: [internal/scan.TestInterruptedScanTellsTheSameStory]
+    last_replay: ci-51813436319
+    capabilities: [sources.coverage.states]
+  - id: F-0007
+    title: "Values used as keys could become stored field names"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 26b2fb8"
+    reproduction: "Run the regression tests named below."
+    expected: "No source value is stored or logged"
+    observed: "A value used as a key could be kept as part of a field name"
+    impact: "Sensitive values in the product database"
+    fix: "26b2fb8"
+    regression: [internal/parse.TestKeysThatAreValues]
+    last_replay: ci-51813436319
+    capabilities: [classify.parse]
+  - id: F-0008
+    title: "Avro files could declare counts and sizes no file can hold"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 8a183a5"
+    reproduction: "Run the regression tests named below."
+    expected: "Impossible counts are refused"
+    observed: "They were accepted"
+    impact: "A small hostile file could make the parser use far more resources than its size"
+    fix: "8a183a5"
+    regression: [internal/parse.TestAvroHostileCounts]
+    last_replay: ci-51813436319
+    capabilities: [classify.parse]
+  - id: F-0009
+    title: "Directory check reported forest partitions as missing domains and could miss its own account"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 43ed13a"
+    reproduction: "Run the regression tests named below."
+    expected: "Only domains count as holding accounts, and the bind account is found"
+    observed: "Other partitions were reported as missing domains; the bind account was not always found"
+    impact: "False warnings, and rights of the reading account not reported"
+    fix: "43ed13a"
+    regression: [internal/connector/ldap.TestOnlyDomainsHoldAccounts, internal/connector/ldap.TestTheAccountIsFoundHoweverItSignedIn]
+    last_replay: ci-51813436319
+    capabilities: [sources.directory.samba, sources.directory.ad]
+  - id: F-0010
+    title: "An ordinary database owner could not install on PostgreSQL 16"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before fb884b7"
+    reproduction: "Run the regression tests named below."
+    expected: "A role with the rights of a managed PostgreSQL customer can install"
+    observed: "Installation needed more rights"
+    impact: "Installation on managed PostgreSQL would fail"
+    fix: "fb884b7"
+    regression: [internal/db.TestAnOrdinaryOwnerCanInstall]
+    last_replay: ci-51813436319
+    capabilities: [ops.upgrade.migrate]
+  - id: F-0011
+    title: "An audit trail cut off at its end was not noticed"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before fb884b7"
+    reproduction: "Run the regression tests named below."
+    expected: "Removing the newest records is reported"
+    observed: "It was not"
+    impact: "Somebody with database access could drop recent audit records unseen"
+    fix: "fb884b7"
+    regression: [internal/audit.TestChainDetectsEveryKindOfTampering]
+    last_replay: ci-51813436319
+    capabilities: [audit.log]
+  - id: F-0012
+    title: "Figures of a finished period were classified as a forecast"
+    severity: low
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before fa25bda"
+    reproduction: "Run the regression tests named below."
+    expected: "Past figures are not a forecast"
+    observed: "They were reported as one"
+    impact: "False findings on business documents"
+    fix: "fa25bda"
+    regression: [internal/classify/detect.TestGenreForecast]
+    last_replay: ci-51813436319
+    capabilities: [classify.accuracy]
+  - id: F-0013
+    title: "Evidence of a restored installation could read lost records as changed ones"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 061f6e4"
+    reproduction: "Run the regression tests named below."
+    expected: "A restore is declared and lost records are told apart from tampering"
+    observed: "They were not told apart"
+    impact: "An auditor would draw the wrong conclusion"
+    fix: "061f6e4"
+    regression: [cmd/datactl-verify.TestATrailThatWasRestored]
+    last_replay: ci-51813436319
+    capabilities: [evidence.bundle]
+  - id: F-0014
+    title: "A failed download could look complete"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 1f1bf18"
+    reproduction: "Run the regression tests named below."
+    expected: "A download that fails is broken off so that the client sees an error"
+    observed: "It could end like a complete one"
+    impact: "A truncated export or bundle taken for the whole"
+    fix: "1f1bf18"
+    regression: [internal/api.TestABrokenDownloadNeverLooksComplete]
+    last_replay: ci-51813436319
+    capabilities: [ops.exit, evidence.bundle]
+  - id: F-0015
+    title: "Stored credentials could be sent elsewhere and references could name files of the server"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 9ba7f3d"
+    reproduction: "Run the regression tests named below."
+    expected: "A stored credential goes only to the place it was given for; references reach only directories set aside"
+    observed: "A person who could edit settings could redirect a credential or name a file of the host"
+    impact: "Theft of source credentials or server keys by an administrator of one tenant"
+    fix: "9ba7f3d"
+    regression: [internal/sources.TestAStoredCredentialNeverGoesSomewhereElse, internal/server.TestSecretsDirectoriesNeverHoldKeysOfTheServer, internal/notify.TestAChannelCannotReadTheHost]
+    last_replay: ci-51813436319
+    capabilities: [sources.manage, notify.email]
+  - id: F-0016
+    title: "Gateway replicas and fresh disks could lose decision records"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before e2d7d4c"
+    reproduction: "Run the regression tests named below."
+    expected: "Every copy of a gateway keeps its own records"
+    observed: "Copies counted from the same number and could overwrite each other"
+    impact: "Missing decisions in the audit trail"
+    fix: "e2d7d4c"
+    regression: [internal/gateway.TestCopiesOfAGatewayKeepTheirRecords, internal/gateway.TestTwoProcessesWithTheSameDisk]
+    last_replay: ci-51813436319
+    capabilities: [ai.gateway.model]
+  - id: F-0017
+    title: "Sources could use files and identities of the host, and guest organisations could connect to the host"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before ec2f6d2"
+    reproduction: "Run the regression tests named below."
+    expected: "The host operator decides what sources may use"
+    observed: "Settings could name host files, folders and the cloud identity of the host"
+    impact: "One tenant could read the server's own data"
+    fix: "ec2f6d2"
+    regression: [internal/sources.TestWhatTheHostLends, internal/connector/files.TestDatactlLeavesItselfOut, internal/notify.TestAGuestDoesNotReachTheServerItself]
+    last_replay: ci-51813436319
+    capabilities: [sources.manage, sources.files.discover]
+  - id: F-0018
+    title: "Readers that nobody can name were left out, and bucket policy exceptions were misread"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before e6b06d8"
+    reproduction: "Run the regression tests named below."
+    expected: "Unknown members show as readers; NotPrincipal opens or closes what it does; outside readers get a case"
+    observed: "A bucket could appear unreadable or closed when it was not; no case for outside readers"
+    impact: "Exposure hidden from the operator"
+    fix: "e6b06d8"
+    regression: [internal/access.TestMembersThatNobodyKnows, internal/access.TestEverybodyExceptSome, internal/cases.TestSomebodyOutsideIsACaseOfItsOwn]
+    last_replay: ci-51813436319
+    capabilities: [access.effective, cases.incident]
+  - id: F-0019
+    title: "The private database could be stopped during recovery and its log could hold values"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 9604f49"
+    reproduction: "Run the regression tests named below."
+    expected: "Recovery finishes; the log holds no values"
+    observed: "A long recovery was stopped, so it began again; PostgreSQL quoted values in its log"
+    impact: "An installation that does not start; values in a log file"
+    fix: "9604f49"
+    regression: [internal/evalpg.TestRecoveryIsNotInterrupted, internal/evalpg.TestTheDatabaseLogHoldsNoValues]
+    last_replay: ci-51813436319
+    capabilities: [install.binary.one_command]
+  - id: F-0020
+    title: "A restore whose database did not start could not be repeated"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 2e109b3"
+    reproduction: "Run the regression tests named below."
+    expected: "A failed restore leaves nothing that blocks the next try"
+    observed: "A directory stayed that looked like an installation"
+    impact: "Recovery blocked at the worst moment"
+    fix: "2e109b3"
+    regression: [internal/cli.TestAFailedRestoreCanBeRepeated]
+    last_replay: ci-51813436319
+    capabilities: [admin.backup.restore]
+  - id: F-0021
+    title: "Some generated card numbers that had to fail their check digit passed it"
+    severity: low
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 816aaac"
+    reproduction: "Run the regression tests named below."
+    expected: "Negative test values fail validation"
+    observed: "Some passed"
+    impact: "Accuracy measurements counted correct findings as wrong"
+    fix: "816aaac"
+    regression: [lab/dataset/synth.TestEveryGeneratorIsValid]
+    last_replay: ci-51813436319
+    capabilities: [classify.accuracy]
+  - id: F-0022
+    title: "Several tests depended on the speed of the machine"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-25, in the build before b0c7505"
+    reproduction: "Not recorded."
+    expected: "Tests give the same result on a slow and a fast machine"
+    observed: "MongoDB, job and browser tests failed or could fail by timing"
+    impact: "Red CI runs that hid other results"
+    fix: "b0c7505"
+    remaining: "Fixed over several commits (2e37b16, 69c8834, 0ca52c6, 6d3db88, a6a6943, b0c7505). No test of the tests."
+  - id: F-0023
+    title: "Detectors are not accurate enough"
+    severity: high
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl-lab documents generate (split blind), then datactl-qual documents."
+    expected: "For automatic blocking of a class: lower 95% bounds of 0.99 precision and 0.95 recall"
+    observed: "On 1,664 documents nobody tuned against: precision 0.909, recall 0.804, F1 0.853 (3,478 right, 349 wrong, 847 missed, counted per class and file); 116 of 353 clean files had a finding"
+    impact: "Missed sensitive data and false alerts; no class can be promised for blocking"
+    remaining: "Improve the detectors and measure again on documents nobody has seen. The measurement is not a run in runs.yaml; record the next one there."
+    capabilities: [classify.accuracy]
+  - id: F-0024
+    title: "Console has no screens for large parts of the product"
+    severity: high
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "Compare the API description with the calls of web/src."
+    expected: "Every operator feature is reachable in the console and through the API"
+    observed: "No screen for cases, case plans, ownership, notification channels and inbox, evidence bundles, backups and restore release, complete export, access approvals, gateway groups"
+    impact: "Owners and responders cannot do their work without API calls"
+    remaining: "Build the screens with browser tests."
+    capabilities: [cases.incident, ownership.accept, notify.inbox, evidence.bundle, admin.backup.restore, ops.exit, access.intended, policy.rollout.groups]
+  - id: F-0025
+    title: "Operator pages describe console functions that do not exist"
+    severity: medium
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "Read docs/operators/backup.md, install.md and notifications.md and look for the screens."
+    expected: "A page describes what the product does"
+    observed: "The pages name a 'Finish the restore' action on the home page, backup status in the console, a console inbox and secret rotation in the console"
+    impact: "An operator recovering a lost host is sent to a screen that is not there"
+    remaining: "Build the screens or correct the pages."
+    capabilities: [admin.backup.restore, notify.inbox]
+  - id: F-0026
+    title: "backup new-key fails when the output folder does not exist"
+    severity: medium
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl backup new-key --out keys, in a folder without keys/."
+    expected: "The command creates the folder, or the pages say to create it"
+    observed: "'open keys/recovery.key: no such file or directory'; docs/operators/backup.md shows the command without creating the folder"
+    impact: "The first backup step of an operator fails"
+    remaining: "Create the folder in the command and add a test."
+    capabilities: [admin.backup.restore]
+  - id: F-0027
+    title: "Lab walkthrough asks for a scan kind that the API does not offer"
+    severity: medium
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl-lab trial run --scenario walkthrough, step new-file."
+    expected: "A file added after the first scan is found by an incremental scan"
+    observed: "The step sends kind 'incremental'; the API accepts discovery, content, access and full, and answered 422"
+    impact: "The end-to-end walkthrough cannot pass; no incremental scan kind is offered"
+    remaining: "Offer the kind or change the step."
+    capabilities: [sources.incremental]
+  - id: F-0028
+    title: "Walkthrough: a person's correction step finds no phone number finding"
+    severity: medium
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl-lab trial run --scenario walkthrough, step correction."
+    expected: "The step finds the phone numbers of the customers and corrects them"
+    observed: "'no finding for the phone numbers of the customers'. Seen in one run on a heavily loaded machine; cause not examined"
+    impact: "Either a detector regression or an outdated step"
+    remaining: "Reproduce and find the cause."
+    capabilities: [classify.correct, classify.accuracy]
+  - id: F-0029
+    title: "Walkthrough: first agent call after setup was refused as a delegation mismatch"
+    severity: medium
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl-lab trial run --scenario walkthrough, step task."
+    expected: "A new agent with its grant can work"
+    observed: "The first call was refused with delegation_mismatch; the streamed call that followed passed. Seen in one run on a heavily loaded machine; cause not examined"
+    impact: "Legitimate work refused shortly after a grant or agent is made"
+    remaining: "Reproduce and find the cause."
+    capabilities: [identity.task_grant, ai.gateway.mcp]
+  - id: F-0030
+    title: "Walkthrough: no decision record for a revoked grant at the evidence step"
+    severity: low
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl-lab trial run --scenario walkthrough, step evidence."
+    expected: "The record with delegation_revoked is visible to the auditor"
+    observed: "'no record says delegation_revoked' although the revocation had taken effect. Records arrive with a delay; cause not examined"
+    impact: "An auditor may not see a refusal at once"
+    remaining: "Find out whether the record is late or lost."
+    capabilities: [audit.log, identity.task_grant]
+  - id: F-0031
+    title: "Walkthrough: no public key for evidence is listed when an auditor asks first"
+    severity: medium
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl-lab trial run --scenario walkthrough, steps proof and leave."
+    expected: "The auditor gets the key that signs evidence before receiving a bundle"
+    observed: "'no key for evidence is published' from GET /api/v1/audit/keys; both steps failed. Seen in one run; cause not examined"
+    impact: "The documented offline check and the exit journey cannot be completed in that order"
+    remaining: "Find out when the key is created and publish it before the first export."
+    capabilities: [evidence.bundle, ops.exit]
+  - id: F-0032
+    title: "Helm: turning on the gateway with TLS did not finish on kind"
+    severity: high
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "Workflow 'Chart on kind', run 51808664727."
+    expected: "helm upgrade with gateway.enabled=true becomes ready"
+    observed: "'UPGRADE FAILED: context deadline exceeded' after five minutes; backup job, upgrade and uninstall steps did not run"
+    impact: "The documented Helm route to a gateway is not shown to work"
+    last_replay: ci-51808664727
+    remaining: "Find why the gateway does not become ready."
+    capabilities: [install.helm]
+  - id: F-0033
+    title: "Several roles that the documents name are one process"
+    severity: low
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "datactl --help"
+    expected: "A worker role that runs near the data"
+    observed: "There is no worker command; scans and changes run in the server process"
+    impact: "Data must be reachable from the control plane"
+    remaining: "Add the worker role or correct the statements."
+    capabilities: [sources.manage]
+  - id: F-0034
+    title: "CI on the main branch failed: a test certificate chain was never committed"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "CI run 51808664798, commit b0c7505"
+    reproduction: "Run the regression tests named below."
+    expected: "The test passes from a clean checkout"
+    observed: "testdata/public-chain.pem did not exist; .gitignore excluded *.pem"
+    impact: "The check that the built-in roots work on a system without certificate files did not run"
+    fix: "8ab2f70"
+    regression: [internal/netx.TestPublicChainVerifiesWithoutSystemRoots]
+    last_replay: ci-51813436319
+  - id: F-0035
+    title: "Chart test failed: the notes did not warn about the unencrypted gateway token"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "CI run 51808664798, commit b0c7505"
+    reproduction: "Run the regression tests named below."
+    expected: "The chart test passes"
+    observed: "'NOTES does not warn that the gateway token crosses the cluster unencrypted'; the job now pins its Helm version"
+    impact: "A release could lose the warning unnoticed"
+    fix: "8ab2f70"
+    regression: [packaging.TestChartTLSAndPersistence]
+    last_replay: ci-51813436319
+    capabilities: [install.helm]
+  - id: F-0036
+    title: "Packaging tests exceeded the test timeout in CI"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "CI run 51808664798, commit b0c7505"
+    reproduction: "Run the regression tests named below."
+    expected: "The package finishes within the timeout"
+    observed: "The packaging tests were killed after 10 minutes"
+    impact: "Release tests had no result"
+    fix: "8ab2f70"
+    regression: [packaging.TestBuildIsReproducible]
+    last_replay: ci-51813436319
+    capabilities: [install.packages.deb_rpm, install.offline, install.release.verify]
+  - id: F-0037
+    title: "Sealed and unknown content could pass as read"
+    severity: high
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 267499e"
+    reproduction: "Run the regression tests named below."
+    expected: "Content that nobody can read is never reported as complete"
+    observed: "Sealed and unknown content was not reported as unread"
+    impact: "An encrypted or unknown part could look clean"
+    fix: "267499e"
+    regression: [internal/parse.TestWhatNobodyCanReadIsNeverComplete]
+    last_replay: ci-51813436319
+    capabilities: [classify.parse]
+  - id: F-0038
+    title: "Files and form data inside a PDF were not read"
+    severity: medium
+    status: closed
+    owner: engineering
+    found: "2026-12-25, in the build before 872d344"
+    reproduction: "Run the regression tests named below."
+    expected: "Attached files of a PDF are inspected"
+    observed: "They were not"
+    impact: "Sensitive data inside an attachment was missed"
+    fix: "872d344"
+    regression: [internal/parse.TestFilesInsideAPDFAreRead]
+    last_replay: ci-51813436319
+    capabilities: [classify.parse]
+  - id: F-0039
+    title: "The file format page speaks of text recognition that cannot be set up"
+    severity: low
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit ac65bd3"
+    reproduction: "Search for imports of internal/parse/recognize."
+    expected: "An operator can turn on what a page names"
+    observed: "docs/reference/file-formats.md says 'unless text recognition is set up'; no product code uses internal/parse/recognize"
+    impact: "Text in pictures is never read, and the page suggests it can be"
+    remaining: "Add the setting or correct the page."
+    capabilities: [classify.parse]
+  - id: F-0040
+    title: "No connector or channel has run against a real commercial service"
+    severity: high
+    status: open
+    owner: owner
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "Read the support matrix."
+    expected: "AWS, Azure, Google Cloud, Entra ID, Okta, mail, chat and paging providers are verified with real accounts"
+    observed: "Emulators and stand-ins only; no real account was used"
+    impact: "Behaviour of the real services is unknown"
+    remaining: "Needs accounts from the owner."
+    capabilities: [sources.s3.aws, sources.azureblob, sources.datalake, sources.gcs, notify.email, notify.slack, notify.teams, notify.pagerduty]
+  - id: F-0041
+    title: "No seven-day run, scale run or latency measurement"
+    severity: high
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "None exists."
+    expected: "Declared workload objectives pass under sustained load and faults"
+    observed: "Nothing has run for seven days or at a declared size"
+    impact: "Stability, capacity and added latency are unknown"
+    remaining: "Define workload profiles and run them."
+    capabilities: [ops.endurance]
+  - id: F-0042
+    title: "No multi-host failover or disaster recovery has been run"
+    severity: high
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "None exists."
+    expected: "Failover and recovery pass on independent hosts"
+    observed: "All runs used one machine"
+    impact: "Behaviour on loss of a host is unknown"
+    remaining: "Needs separate hosts."
+    capabilities: [ops.ha, admin.backup.restore]
+  - id: F-0043
+    title: "No human trial"
+    severity: high
+    status: open
+    owner: owner
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "None exists."
+    expected: "Independent people complete the role workflows from the public pages"
+    observed: "No person outside the development has used the product"
+    impact: "Usability and the pages are unproven"
+    remaining: "Needs independent evaluators."
+    capabilities: [ops.trials]
+  - id: F-0044
+    title: "No independent security review"
+    severity: high
+    status: open
+    owner: owner
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "None exists."
+    expected: "A reviewer independent of the implementation checks tenancy, access and evidence"
+    observed: "No review happened"
+    impact: "Unknown defects in the controls"
+    remaining: "Needs a reviewer."
+    capabilities: [tenancy.isolation]
+  - id: F-0045
+    title: "The scan command has no test"
+    severity: low
+    status: open
+    owner: engineering
+    found: "2026-12-25, commit b0c7505"
+    reproduction: "Search internal/cli for a test of scan."
+    expected: "Every command has a test"
+    observed: "datactl scan has none"
+    impact: "It can break without notice"
+    remaining: "Add a test."
+    capabilities: [scan.cli.ondemand]

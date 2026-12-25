@@ -1,5 +1,6 @@
-// Command datactl-qual validates the qualification ledgers and measures
-// classification accuracy on a labelled corpus.
+// Command datactl-qual validates the qualification ledgers, writes the pages
+// that are generated from them and measures classification accuracy on a
+// labelled corpus.
 package main
 
 import (
@@ -10,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 
 	"github.com/ctlplne/datactl/internal/classify"
@@ -19,6 +21,8 @@ import (
 
 const usage = `usage:
   datactl-qual check [qualification-dir]
+  datactl-qual matrix [qualification-dir]
+  datactl-qual scorecard [qualification-dir]
   datactl-qual accuracy --corpus FILE [--mode inline|inspection] [--json]
   datactl-qual documents --files DIR --labels FILE [--json]`
 
@@ -33,6 +37,10 @@ func main() {
 	switch os.Args[1] {
 	case "check":
 		err = check(os.Args[2:])
+	case "matrix":
+		err = generate(os.Args[2:], qual.SupportMatrixPage, qual.SupportMatrix)
+	case "scorecard":
+		err = generate(os.Args[2:], qual.ScorecardPage, qual.Scorecard)
 	case "accuracy":
 		err = accuracy(ctx, os.Args[2:])
 	case "documents":
@@ -63,6 +71,24 @@ func check(args []string) error {
 		return fmt.Errorf("%d problem(s) in %s", len(problems), dir)
 	}
 	fmt.Println("qualification ledgers are consistent")
+	return nil
+}
+
+// generate writes one page next to the ledger directory that it is made from.
+func generate(args []string, page string, render func(string) (string, error)) error {
+	dir := "qualification"
+	if len(args) > 0 {
+		dir = args[0]
+	}
+	text, err := render(dir)
+	if err != nil {
+		return err
+	}
+	out := filepath.Join(filepath.Dir(filepath.Clean(dir)), filepath.FromSlash(page))
+	if err := os.WriteFile(out, []byte(text), 0o644); err != nil { //nolint:gosec // a public documentation page
+		return err
+	}
+	fmt.Println("wrote", page)
 	return nil
 }
 

@@ -1,0 +1,66 @@
+# Recorded executions that proofs and findings refer to. Checked by `make ledgers`.
+# A proof counts only when it passed in one of these runs.
+version: 1
+runs:
+  - id: ci-51813436319
+    kind: ci
+    commit: ac65bd32fa06a2c417f3140af0fb3c3a529a169d
+    date: "2026-12-25"
+    source: "https://github.com/ctlplne/datactl/actions/runs/51813436319"
+    suites: {go: success, packaging: success, connectors: success, directories: success, console: success, lint: success, supply_chain: success}
+  - id: ci-51808664727
+    kind: ci
+    commit: b0c7505c39ead9154ec3021a7622a9207bceebdb
+    date: "2026-12-25"
+    source: "https://github.com/ctlplne/datactl/actions/runs/51808664727"
+    suites: {chart: failure}
+  - id: trial-20261225T154739Z-walkthrough
+    kind: trial
+    commit: b0c7505c39ead9154ec3021a7622a9207bceebdb
+    date: "2026-12-25"
+    source: "datactl-lab trial run --scenario walkthrough --seed 1, run on a heavily loaded macOS arm64 machine with PostgreSQL 16.16 and MinIO. Model, tools and receivers are the lab's stand-ins."
+    steps:
+      walkthrough/estate: pass
+      walkthrough/install: pass
+      walkthrough/claim: pass
+      walkthrough/backup: fail
+      walkthrough/people: pass
+      walkthrough/source: pass
+      walkthrough/scan-crash: pass
+      walkthrough/findings: pass
+      walkthrough/files: pass
+      walkthrough/policy: pass
+      walkthrough/routes: pass
+      walkthrough/gateway: pass
+      walkthrough/task: fail
+      walkthrough/task-stream: pass
+      walkthrough/other-order: pass
+      walkthrough/outside-model: pass
+      walkthrough/upload: pass
+      walkthrough/attachment: pass
+      walkthrough/leaking-model: pass
+      walkthrough/offline: pass
+      walkthrough/revoke: pass
+      walkthrough/evidence: fail
+      walkthrough/secret-word: pass
+      walkthrough/correction: fail
+      walkthrough/new-file: fail
+      walkthrough/observe: blocked
+      walkthrough/predict: blocked
+      walkthrough/steps: blocked
+      walkthrough/midway: blocked
+      walkthrough/readers: pass
+      walkthrough/channels: pass
+      walkthrough/owners: pass
+      walkthrough/intended: pass
+      walkthrough/incident: pass
+      walkthrough/change-account: pass
+      walkthrough/concurrent-edit: pass
+      walkthrough/repair: pass
+      walkthrough/restore: pass
+      walkthrough/final-repair: pass
+      walkthrough/no-values: pass
+      walkthrough/other-host: blocked
+      walkthrough/proof: fail
+      walkthrough/leave: fail
+      walkthrough/stop: pass

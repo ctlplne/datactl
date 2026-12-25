@@ -30,7 +30,9 @@ flowchart LR
   admin["Operators"] --> api
 ```
 
-One binary provides every role. A small site runs all of them in one process with a bundled PostgreSQL. A larger installation runs several servers against an external PostgreSQL cluster, workers near the data and gateways next to the applications. The roles talk to each other the same way in both cases, so growing does not mean re-installing.
+One binary provides every role. A small site runs all of them in one process with a bundled PostgreSQL. A larger installation uses an external PostgreSQL and runs gateways next to the applications.
+
+The diagram and the tables show the design. Today there is no separate worker process: scans and provider changes run inside `datactl server`, so the server must be able to reach the sources, and it reads customer content while it scans. Several servers on separate hosts have not been run. [Data flows](data-flows.md) describes what the code does now.
 
 | Component | Owns | Never does |
 |---|---|---|
@@ -78,7 +80,7 @@ People accept responsibility for sources, folders, agents and destinations, and 
 
 ## Data flow of the product itself
 
-datactl has no telemetry, licence check, update check or remote asset. The complete list of outbound connections for each component, with how to disable each, is in `docs/architecture/data-flows.md`.
+datactl has no telemetry, licence check, update check or remote asset. The complete list of outbound connections for each component, with how to disable each, is in [data flows](data-flows.md).
 
 ## Records and decisions
 

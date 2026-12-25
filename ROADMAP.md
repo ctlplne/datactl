@@ -1,30 +1,42 @@
 # Roadmap
 
-Open delivery work in order. An item leaves this list only when it is verified in the capability inventory with a test and evidence. Items that need a decision from the project owner are marked.
+Open work, in order. An item leaves this list only when its rows in [the capability ledger](qualification/capabilities.yaml) are verified. The ledger and [the findings](qualification/findings.yaml) hold the detail. No dates are given.
 
-## Now: first protected workflow (stages D0 and D1)
+## 1. Make what exists trustworthy
 
-1. Tenant isolation, sign-in with a second factor, audit chain and backup.
-2. Read-only discovery of PostgreSQL, S3-compatible storage and files, with honest coverage states.
-3. Local classification with explanations, corrections and customer terms.
-4. Policy evaluation, signed bundles and the gateway for models and MCP tools.
-5. Ownership, access explanation, reversible sharing changes and escalation.
-6. The evaluation lab with a fictional company, an independent receiver and an expected-result oracle.
-7. Evidence export and offline verification.
+| Work | Needs |
+|---|---|
+| A lab walkthrough that passes: the backup key folder, the scan kind it asks for, the correction step, the first agent call, the revoked record | Reproduction on an idle machine |
+| The Helm gateway on kind | The chart workflow |
+| Operator pages that describe only what exists | Nothing |
 
-## Next
+## 2. Finish the first protected workflow (stages D0 and D1)
 
-- D2: the remaining data stores, collaboration and business applications, identity systems, labels, lineage and incremental refresh.
-- D3: AI inventory, retrieval and vector stores, agent delegation, the datactl MCP server.
-- D4: browser, endpoint, email and file exchange controls.
-- D5: privacy operations, assessments, access reviews and the optional assistant.
-- D6: integrations with other ctlplne products and the open alternatives, Terraform provider, SDKs.
-- D7 and D8: endurance, scale, recovery, upgrades, independent trials and the comparison with the dated baseline.
+| Work | Needs |
+|---|---|
+| Console screens for cases, ownership, notifications, evidence, backup and restore, export, access approvals and gateway groups, each with browser tests | Nothing |
+| Classification accurate enough to block for named classes | Detector work, then a new labelled set that nobody has seen |
+| Release rehearsal run to the end: archive, packages, Compose, offline install | A runner; no publication |
+| First-hour trials with fresh evaluators | People who did not build datactl |
 
-## Decisions for the owner
+## 3. Next stages
 
-| Decision | Why it matters | Default until decided |
+| Stage | Work |
+|---|---|
+| D2 | SQL Server, Oracle, Elasticsearch, DynamoDB, warehouses, collaboration and business applications, cloud identity and Okta, labels, incremental refresh, single sign-on and SCIM |
+| D3 | AI inventory, retrieval and vector stores, agent delegation, the datactl MCP server |
+| D4 | Browser, endpoint, email and file exchange controls; ticketing; exchange with existing controls |
+| D5 | Privacy requests, records, assessments, consent, retention, access reviews, the optional assistant |
+| D6 | Terraform provider, SDKs, optional integrations with other ctlplne products and open alternatives |
+| D7, D8 | A separate worker role, redundant control plane, endurance, scale, latency, recovery between hosts, upgrades, independent trials, independent security review, comparison with the [dated baseline](qualification/baseline.md) |
+
+## Decisions and resources that wait for the owner
+
+| Decision or resource | Why it matters | Until then |
 |---|---|---|
-| Final licence terms for the core and the client libraries | Needed before any distribution | No licence granted, see `docs/legal/licensing.md` |
-| Release signing identity and publication target | Needed for a public release | Rehearsals use a local trust root and are not published |
-| Test accounts for commercial providers | Needed to verify connectors against real services | Connectors are tested against documented contracts and stand-ins and marked as such |
+| Licence terms for the core and the client libraries | Needed before any distribution | No licence granted, see [licensing](docs/legal/licensing.md) |
+| Release signing identity and publication target | Needed for a public release | Rehearsals sign with a throwaway key and publish nothing |
+| Test accounts: AWS, Azure and Entra ID, Google Cloud and Workspace, Okta, Microsoft 365, Slack, PagerDuty, mail | Needed to verify connectors and channels | Emulators and stand-ins, marked as such |
+| Separate hosts | Needed for failover and disaster recovery | Single-machine rehearsals |
+| Independent evaluators and a security reviewer | Needed for usability and security verdicts | Verdicts stay open |
+| A security reporting address | Operators need a place to report | None published |
