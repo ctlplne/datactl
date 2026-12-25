@@ -38,6 +38,7 @@ type run struct {
 	record    int64
 	status    Status // status of the current nesting frame, empty while healthy
 	partial   bool
+	sealed    int // encrypted parts found in the text of the current nesting frame
 	halted    bool
 	sinkErr   error
 }
@@ -173,6 +174,10 @@ func (r *run) emit(seg Segment) error {
 	if !utf8.ValidString(text) {
 		text = strings.ToValidUTF8(text, "�")
 		r.degrade("undecodable_bytes", seg.Loc.Part, "some bytes could not be decoded")
+	}
+	var c cutter
+	if text = c.cut(text); c.found > 0 {
+		r.sealed += c.found
 	}
 	if strings.TrimSpace(text) == "" {
 		return nil

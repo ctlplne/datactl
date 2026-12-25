@@ -43,6 +43,9 @@ const (
 	fmtAudio    format = "audio"
 	fmtVideo    format = "video"
 	fmtBinary   format = "binary"
+	fmtSealed   format = "sealed"        // needs a key as a whole
+	fmtEnvelope format = "envelope"      // signed or encrypted, RFC 5652
+	fmtPEM      format = "envelope-text" // the same, written as text
 )
 
 // detected is the result of format detection.
@@ -76,6 +79,12 @@ func detect(head []byte, name string) detected {
 	if d, ok := detectBinary(head); ok {
 		return d
 	}
+	if media, ok := sealedHead(head); ok {
+		return detected{f: fmtSealed, media: media}
+	}
+	if envelopeHead(head) {
+		return detected{f: fmtEnvelope, media: "application/pkcs7-mime"}
+	}
 	ci := detectCharset(head)
 	if ci.binary {
 		if len(head) == 0 {
@@ -88,6 +97,13 @@ func detect(head []byte, name string) detected {
 	trimmed := strings.TrimLeft(text, " \t\r\n\ufeff")
 	lower := strings.ToLower(trimmed[:min(len(trimmed), 2048)])
 
+	if envelopeText(trimmed) {
+		d.f, d.media = fmtPEM, "application/pkcs7-mime"
+		return d
+	}
+	if first, _, _ := strings.Cut(trimmed, "\n"); blockEnd(strings.TrimSpace(first)) != "" || strings.HasPrefix(first, vaultMark) {
+		return d // the text reader takes the sealed part out
+	}
 	switch {
 	case strings.HasPrefix(trimmed, `{\rtf`):
 		d.f, d.media = fmtRTF, "text/rtf"

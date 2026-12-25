@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 )
@@ -85,7 +86,17 @@ func (r *run) parseStream(name string, br *bufio.Reader) (err error) {
 	}
 	d := detect(head, name)
 	r.setMedia(d.media)
-	return r.runFormat(name, br, d)
+	segments, outer := r.res.Segments, r.sealed
+	r.sealed = 0
+	err = r.runFormat(name, br, d)
+	switch {
+	case r.sealed > 0 && r.res.Segments == segments:
+		r.fail(StatusEncrypted, "encrypted_content", "", "the content needs a key")
+	case r.sealed > 0:
+		r.degrade("encrypted_block", "", fmt.Sprintf("%d parts of the text need a key", r.sealed))
+	}
+	r.sealed = outer
+	return err
 }
 
 // runFormat runs the parser for an already detected format.
@@ -119,6 +130,12 @@ func (r *run) runFormat(name string, br *bufio.Reader, d detected) error {
 	case fmtORC:
 		r.fail(StatusUnsupported, "orc_reader_unavailable", "", "no maintained permissive ORC reader is available")
 		return nil
+	case fmtSealed:
+		r.prop("encrypted", "true")
+		r.fail(StatusEncrypted, "encrypted_content", "", "the content needs a key")
+		return nil
+	case fmtEnvelope, fmtPEM:
+		return r.parseEnvelope(br, name, d.f == fmtPEM)
 	case fmtImage:
 		return r.parseImage(br, d.media)
 	case fmtAudio, fmtVideo:

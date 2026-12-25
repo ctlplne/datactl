@@ -14,7 +14,6 @@ import (
 	"net/textproto"
 	"strings"
 
-	"golang.org/x/text/encoding/ianaindex"
 	"golang.org/x/text/transform"
 )
 
@@ -45,8 +44,8 @@ func readHeaderBlock(br *bufio.Reader) ([]byte, error) {
 }
 
 var wordDecoder = &mime.WordDecoder{CharsetReader: func(label string, in io.Reader) (io.Reader, error) {
-	enc, err := ianaindex.IANA.Encoding(label)
-	if err != nil || enc == nil {
+	enc := encodingFor(label)
+	if enc == nil {
 		return nil, fmt.Errorf("unknown charset")
 	}
 	return transform.NewReader(in, enc.NewDecoder()), nil
@@ -88,11 +87,15 @@ func (r *run) mimeMessage(br *bufio.Reader, depth int) error {
 }
 
 func (r *run) decodeBody(h textproto.MIMEHeader, body io.Reader) io.Reader {
-	switch strings.ToLower(strings.TrimSpace(h.Get("Content-Transfer-Encoding"))) {
+	packing, _, _ := strings.Cut(h.Get("Content-Transfer-Encoding"), ";")
+	switch strings.ToLower(strings.TrimSpace(packing)) {
 	case "base64":
 		return base64.NewDecoder(base64.StdEncoding, &stripReader{rd: body})
 	case "quoted-printable":
 		return quotedprintable.NewReader(body)
+	case "", "7bit", "8bit", "binary":
+	default:
+		r.degrade("unknown_transfer_encoding", "body", "a part of the message is packed in a way that this version does not undo")
 	}
 	return body
 }
@@ -123,13 +126,30 @@ func (r *run) textFor(rd io.Reader, label string) (*textReader, string) {
 	head, _ := br.Peek(8192)
 	ci := detectCharset(head)
 	if label != "" {
-		if enc, err := ianaindex.IANA.Encoding(strings.ToLower(label)); err == nil && enc != nil && ci.enc == nil && ci.name == "utf-8" && ci.evidence == "valid_utf8" {
+		enc := encodingFor(label)
+		switch {
+		case enc == nil:
+			r.degrade("unknown_charset", "body", "a part of the message names a character set that this version does not know")
+		case ci.enc == nil && ci.name == "utf-8" && ci.evidence == "valid_utf8" && !stateful(label):
 			// declared but the bytes are valid UTF-8: trust the bytes
-		} else if err == nil && enc != nil && !ci.binary {
-			ci = charsetInfo{name: strings.ToLower(label), enc: enc, evidence: "declared"}
+		case !ci.binary:
+			ci = charsetInfo{name: strings.ToLower(strings.TrimSpace(label)), enc: enc, evidence: "declared"}
 		}
 	}
+	switch {
+	case ci.binary:
+		r.degrade("undecodable_bytes", "body", "a text part of the message is not text")
+	case ci.unsure:
+		r.degrade("uncertain_charset", "body", "the character set is not known, so letters outside ASCII may be wrong")
+	}
 	return newTextReader(br, ci), ci.name
+}
+
+// stateful character sets write other scripts with ASCII bytes, so that every
+// text in them is valid UTF-8 as well.
+func stateful(label string) bool {
+	label = strings.ToLower(label)
+	return strings.Contains(label, "2022") || strings.Contains(label, "hz-gb")
 }
 
 func (r *run) mimePart(h textproto.MIMEHeader, body io.Reader, depth int, fallbackName string) error {
@@ -178,6 +198,8 @@ func (r *run) mimePart(h textproto.MIMEHeader, body io.Reader, depth int, fallba
 				return err
 			}
 		}
+	case ctype == "application/pkcs7-mime" || ctype == "application/x-pkcs7-mime":
+		return r.sealedPart(data, orDefault(name, "smime.p7m"), depth)
 	case ctype == "message/rfc822" && !attachment:
 		return r.nested(orDefault(name, "attached message"), data)
 	case attachment || (!strings.HasPrefix(ctype, "text/") && ctype != "message/rfc822"):
@@ -199,6 +221,33 @@ func (r *run) mimePart(h textproto.MIMEHeader, body io.Reader, depth int, fallba
 		}
 		return err
 	}
+}
+
+// sealedPart reads mail that is signed or encrypted in one piece. The signed
+// form holds the whole message part, with attachments, inside the envelope.
+func (r *run) sealedPart(rd io.Reader, name string, depth int) error {
+	br := newBufReader(rd)
+	head, _ := br.Peek(64)
+	if !envelopeHead(head) {
+		return r.nested(name, br)
+	}
+	e, err := openEnvelope(r.loadBytes(br, name))
+	if cerr := r.ctxErr(); cerr != nil {
+		return cerr
+	}
+	switch {
+	case err != nil:
+		r.degrade("malformed_envelope", name, "the signed or encrypted envelope is damaged or cut off")
+	case e.sealed:
+		r.degrade("encrypted_entry", name, "the message is encrypted for its recipients")
+	case e.other:
+		r.degrade("unsupported_envelope", name, "the envelope holds no document that this version reads")
+	case e.content != nil && isMessagePart(e.content):
+		return r.mimeMessage(newBufReader(bytes.NewReader(e.content)), depth+1)
+	case e.content != nil:
+		return r.nested(name, bytes.NewReader(e.content))
+	}
+	return nil
 }
 
 func orDefault(s, d string) string {

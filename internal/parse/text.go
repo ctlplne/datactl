@@ -50,6 +50,9 @@ func (r *run) parseTextual(br *bufio.Reader, d detected) error {
 	if tr.bad && err == nil {
 		r.degrade("undecodable_bytes", "", "some bytes could not be decoded in "+d.charset.name)
 	}
+	if d.charset.unsure {
+		r.degrade("uncertain_charset", "", "the character set is not known, so letters outside ASCII may be wrong")
+	}
 	return err
 }
 
@@ -63,6 +66,8 @@ func (r *run) plainText(rd io.Reader, kind Kind) error {
 	line := 1
 	eof := false
 	any := false
+	var sealed cutter
+	defer func() { r.sealed += sealed.found }()
 	for !eof {
 		n, err := fillBuffer(rd, tmp)
 		buf = append(buf, tmp[:n]...)
@@ -87,10 +92,11 @@ func (r *run) plainText(rd io.Reader, kind Kind) error {
 		}
 		if cut > 0 {
 			text := string(buf[:cut])
-			if strings.TrimSpace(text) != "" {
+			readable := sealed.cut(text)
+			if strings.TrimSpace(readable) != "" {
 				any = true
 			}
-			if err := r.emit(Segment{Kind: kind, Text: text, Loc: Location{Part: part, Line: line}}); err != nil {
+			if err := r.emit(Segment{Kind: kind, Text: readable, Loc: Location{Part: part, Line: line}}); err != nil {
 				return err
 			}
 			line += strings.Count(text, "\n")

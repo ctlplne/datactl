@@ -5,10 +5,12 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/htmlindex"
 	"golang.org/x/text/encoding/ianaindex"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/korean"
@@ -25,6 +27,24 @@ type charsetInfo struct {
 	skip     int               // BOM bytes to drop
 	evidence string            // bom, declared, valid_utf8, statistical
 	binary   bool              // not text in any supported encoding
+	unsure   bool              // text, but letters outside ASCII may be wrong
+}
+
+// encodingFor finds the encoding for a label as mail, web pages and files use
+// it. Labels that name no encoding this program can read return nil.
+func encodingFor(label string) encoding.Encoding {
+	label = strings.ToLower(strings.TrimSpace(label))
+	switch label {
+	case "iso-8859-1", "latin1", "us-ascii", "ascii", "ansi_x3.4-1968":
+		return charmap.Windows1252 // what writers of these labels send
+	}
+	if e, err := ianaindex.IANA.Encoding(label); err == nil && e != nil {
+		return e
+	}
+	if e, err := htmlindex.Get(label); err == nil && e != encoding.Replacement {
+		return e
+	}
+	return nil
 }
 
 var declaredCharset = regexp.MustCompile(`(?i)(?:charset|encoding)\s*=\s*["']?\s*([a-z0-9_:.\-]{2,40})`)
@@ -58,7 +78,7 @@ func detectCharset(head []byte) charsetInfo {
 		}
 	}
 	trim := head
-	for i := 0; i < 3 && len(trim) > 0 && !utf8.Valid(trim); i++ { // a truncated final rune is not an error
+	for i := 0; i < 3 && len(head) >= 4096 && !utf8.Valid(trim); i++ { // the end of the head may cut a letter in two
 		trim = trim[:len(trim)-1]
 	}
 	if utf8.Valid(trim) {
@@ -70,10 +90,7 @@ func detectCharset(head []byte) charsetInfo {
 	if ci, ok := statisticalCharset(head); ok {
 		return ci
 	}
-	if looksBinary(head) {
-		return charsetInfo{binary: true}
-	}
-	return charsetInfo{name: "windows-1252", enc: charmap.Windows1252, evidence: "statistical"}
+	return charsetInfo{binary: true}
 }
 
 func utf16Pattern(head []byte) (charsetInfo, bool) {
@@ -91,6 +108,17 @@ func utf16Pattern(head []byte) (charsetInfo, bool) {
 		}
 	}
 	pairs := n / 2
+	// Small numbers of two bytes have the same zeros. As text they would hold
+	// control characters.
+	odds := 0
+	for i := 0; i < n; i += 2 {
+		if c := head[i] | head[i+1]; (head[i] == 0 || head[i+1] == 0) && (c < 0x20 && c != '\n' && c != '\r' && c != '\t' || c >= 0x7f && c < 0xa0) {
+			odds++
+		}
+	}
+	if odds*20 > pairs {
+		return charsetInfo{}, false
+	}
 	switch {
 	case odd*10 > pairs*3 && even*20 < pairs:
 		return charsetInfo{name: "utf-16le", enc: xunicode.UTF16(xunicode.LittleEndian, xunicode.IgnoreBOM), evidence: "byte_pattern"}, true
@@ -110,8 +138,8 @@ func declaredInfo(label string, head []byte) (charsetInfo, bool) {
 	case "us-ascii", "ascii":
 		return charsetInfo{}, false // verified by the UTF-8 branch
 	}
-	enc, err := ianaindex.IANA.Encoding(label)
-	if err != nil || enc == nil {
+	enc := encodingFor(label)
+	if enc == nil {
 		return charsetInfo{}, false
 	}
 	name, err := ianaindex.MIME.Name(enc)
@@ -159,26 +187,33 @@ const traditionalCommon = "的一是不了人我在有他這中大來上個國�
 const kanaCommon = "のはをにがとでてしいまするなこれもからですたあるりさせっんよおくきかうつ"
 const hangulCommon = "이가는을를에의하다고그서도로으사자리한지시기대어나아인과오제정수전"
 
-// statisticalCharset picks a legacy encoding for bytes that are not UTF-8.
+// statisticalCharset picks a legacy encoding for bytes that are not UTF-8. A
+// candidate has to explain the bytes outside ASCII: as letters that its
+// languages use, in places where words have them. When none does, the content
+// is binary, or, if it is ASCII but for a few bytes, text whose other letters
+// are not known. ok is false for binary content.
 func statisticalCharset(head []byte) (charsetInfo, bool) {
-	var high, letters int
-	for _, c := range head {
-		if c >= 0x80 {
-			high++
-		}
-		if c > 0x20 {
-			letters++
-		}
-	}
-	if high == 0 {
-		return charsetInfo{}, false
-	}
-	body := head
-	if len(body) > 16384 {
-		body = body[:16384]
-	}
+	body := head[:min(len(head), 16384)]
 	if utf8Damaged(body) {
 		return charsetInfo{name: "utf-8", evidence: "valid_utf8_with_errors"}, true
+	}
+	high, ctrl := 0, 0
+	for _, c := range body {
+		switch {
+		case c >= 0x80:
+			high++
+		case c < 0x20 && !bytes.ContainsRune([]byte("\t\n\v\f\r\x1a\x1b"), rune(c)) || c == 0x7f:
+			ctrl++
+		}
+	}
+	// No legacy encoding uses the other control characters. One in a hundred
+	// is forgiven, for texts that went through old programs.
+	if ctrl*100 > len(body) {
+		return charsetInfo{}, false
+	}
+	latin, share := latinCharset(body)
+	if share >= 75 {
+		return charsetInfo{name: latin.name, enc: latin.enc, evidence: "statistical"}, true
 	}
 	// Multi-byte encodings: the text must decode without error and show the
 	// scripts that the encoding exists for.
@@ -196,23 +231,109 @@ func statisticalCharset(head []byte) (charsetInfo, bool) {
 	if bestScore > 0 {
 		return charsetInfo{name: best.name, enc: best.enc, evidence: "statistical"}, true
 	}
-	// Cyrillic text is mostly high bytes; Latin text with accents is not.
-	if high*10 >= letters*4 {
-		var up, low int // bands 0xC0-0xDF and 0xE0-0xFF
-		for _, c := range body {
+	if c, share := alphabetCharset(body, high); share >= 45 {
+		return charsetInfo{name: c.name, enc: c.enc, evidence: "statistical"}, true
+	}
+	if high*10 > len(body) && high > 2 {
+		return charsetInfo{}, false
+	}
+	return charsetInfo{name: "windows-1252", enc: charmap.Windows1252, evidence: "statistical", unsure: true}, true
+}
+
+type alphabet struct {
+	name    string
+	enc     *charmap.Charmap
+	letters string // the letters outside ASCII that its languages use
+}
+
+// latinAlphabets are tried in this order; a later one must explain more bytes
+// than an earlier one. The first two agree on everything but six letters.
+var latinAlphabets = []alphabet{
+	{"windows-1252", charmap.Windows1252, "äöüÄÖÜßéèêëÉÈÊàâÀÂçÇîïôûùœŒñÑáíóúÁÍÓÚìòãõåÅæÆøØ"},
+	{"windows-1254", charmap.Windows1254, "ğışĞİŞçÇöÖüÜâîû"},
+	{"windows-1250", charmap.Windows1250, "ąćęłńóśźżĄĆĘŁŃÓŚŹŻáčďéěíňřšťúůýžÁČĎÉĚÍŇŘŠŤÚŮÝŽäöüßÄÖÜőűŐŰôľŕăâîşţ"},
+	{"iso-8859-2", charmap.ISO8859_2, "ąćęłńóśźżĄĆĘŁŃÓŚŹŻáčďéěíňřšťúůýžÁČĎÉĚÍŇŘŠŤÚŮÝŽäöüßÄÖÜőűŐŰôľŕăâîşţ"},
+	{"ibm850", charmap.CodePage850, "äöüÄÖÜßéèêëÉÈÊàâçÇîïôûùñÑáíóúåÅæÆøØ"},
+	{"macintosh", charmap.Macintosh, "äöüÄÖÜßéèêëÉÈÊàâçÇîïôûùœŒñÑáíóúåÅæÆøØ"},
+}
+
+// alphabets are the encodings of other scripts with the letters that make up
+// most of a text in them.
+var alphabets = []alphabet{
+	{"windows-1251", charmap.Windows1251, "оеаинтсрвлкмдпу"},
+	{"koi8-r", charmap.KOI8R, "оеаинтсрвлкмдпу"},
+	{"ibm866", charmap.CodePage866, "оеаинтсрвлкмдпу"},
+	{"windows-1253", charmap.Windows1253, "αοιετσνηυρπκλς"},
+	{"windows-1255", charmap.Windows1255, "יוהלאתבמרשנ"},
+	{"windows-1256", charmap.Windows1256, "اليمنتروةبعد"},
+}
+
+// latinCharset returns the Latin encoding that explains most of the bytes
+// outside ASCII, and how many of a hundred it explains. A byte is explained
+// when it is a letter of the alphabet next to an ASCII letter, and not a
+// capital in the middle of a word. Other scripts have words that are made of
+// such bytes alone. Dashes, quotation marks and signs count neither way where
+// they can stand, and against the encoding inside a word.
+func latinCharset(b []byte) (best alphabet, share int) {
+	plain := func(i int) bool {
+		return i >= 0 && i < len(b) && (b[i] >= 'a' && b[i] <= 'z' || b[i] >= 'A' && b[i] <= 'Z')
+	}
+	small := func(i int) bool { return i >= 0 && b[i] >= 'a' && b[i] <= 'z' }
+	for _, a := range latinAlphabets {
+		letters, signs, wrong := 0, 0, 0
+		for i, c := range b {
+			if c < 0x80 {
+				continue
+			}
+			r := a.enc.DecodeByte(c)
 			switch {
-			case c >= 0xE0:
-				low++
-			case c >= 0xC0:
-				up++
+			case strings.ContainsRune(a.letters, r) && (plain(i-1) || plain(i+1)) && (!unicode.IsUpper(r) || !small(i-1)):
+				letters++
+			case strings.ContainsRune("€‚„…‰‹›‘’“”•–—™«»°§£¥©®´·¿¡²³ºª¼½¾×µ±÷¢¬¦\u00a0", r) && signFits(r, plain(i-1), plain(i+1)):
+				signs++
+			default:
+				wrong++
 			}
 		}
-		if low >= up {
-			return charsetInfo{name: "windows-1251", enc: charmap.Windows1251, evidence: "statistical"}, true
+		if letters == 0 && (signs == 0 || signs > 2+len(b)/20) || signs > 2+letters+len(b)/20 {
+			continue
 		}
-		return charsetInfo{name: "koi8-r", enc: charmap.KOI8R, evidence: "statistical"}, true
+		if s := 100 - 100*wrong/(letters+signs+wrong); s > share {
+			best, share = a, s
+		}
 	}
-	return charsetInfo{}, false
+	return best, share
+}
+
+// signFits reports whether a sign can stand between what is before and after
+// it: an apostrophe can be in a word, a quotation mark can open one, and most
+// signs can only follow one.
+func signFits(r rune, before, after bool) bool {
+	switch {
+	case !after:
+		return true
+	case before:
+		return strings.ContainsRune("’‘´–—·\u00a0", r)
+	}
+	return strings.ContainsRune("“„«‹‘’´¿¡–—·µ©®\u00a0", r)
+}
+
+func alphabetCharset(b []byte, high int) (best alphabet, share int) {
+	if high == 0 {
+		return best, 0
+	}
+	for _, a := range alphabets {
+		n := 0
+		for _, c := range b {
+			if c >= 0x80 && strings.ContainsRune(a.letters, a.enc.DecodeByte(c)) {
+				n++
+			}
+		}
+		if s := 100 * n / high; s > share {
+			best, share = a, s
+		}
+	}
+	return best, share
 }
 
 // utf8Damaged reports text that is UTF-8 with a few bad bytes: valid
