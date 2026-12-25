@@ -1,0 +1,549 @@
+package classify
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/ctlplne/datactl/internal/parse"
+	"github.com/ctlplne/datactl/internal/taxonomy"
+)
+
+// BundleFunc scores a combination of classes found in one record. It returns
+// zero when the combination does not identify a person.
+type BundleFunc func(classes map[string]float64) (float64, []Signal)
+
+// Options configure an engine.
+type Options struct {
+	Detectors []Detector
+	Bundle    BundleFunc
+	// Tier overrides the sensitivity of a class for this tenant. It returns
+	// false when the tenant has no override.
+	Tier func(class string) (taxonomy.Tier, bool)
+	// Remap applies reviewed corrections. It returns the class to report, or
+	// an empty string to suppress the match, and the rule that decided.
+	Remap func(class, field, container string) (to, rule string, changed bool)
+	// Revision identifies the tenant's rule set.
+	Revision string
+	// Floor is the lowest confidence that becomes a finding.
+	Floor float64
+}
+
+// Engine runs detectors and aggregates their matches into findings. It is safe
+// for concurrent use; each document or table gets its own Inspection.
+type Engine struct {
+	opt     Options
+	version string
+}
+
+// DefaultFloor keeps weak single hits out of the findings list. Weaker
+// evidence is still counted in Report.Possible.
+const DefaultFloor = 0.5
+
+// NewEngine builds an engine.
+func NewEngine(opt Options) *Engine {
+	if opt.Floor == 0 {
+		opt.Floor = DefaultFloor
+	}
+	h := newVersionHash()
+	for _, d := range opt.Detectors {
+		i := d.Info()
+		h.add(i.ID, i.Version)
+	}
+	h.add("rules", opt.Revision)
+	return &Engine{opt: opt, version: "e1-" + h.sum()}
+}
+
+// Version changes whenever results may change, so callers know which objects
+// need another look after a detector or rule update.
+func (e *Engine) Version() string { return e.version }
+
+// MaxSpan returns the longest match any detector can produce, and whether some
+// detector is unbounded.
+func (e *Engine) MaxSpan() (longest int, unbounded bool) {
+	for _, d := range e.opt.Detectors {
+		if s := d.Info().MaxSpan; s == 0 {
+			unbounded = true
+		} else {
+			longest = max(longest, s)
+		}
+	}
+	return longest, unbounded
+}
+
+// Scan runs every detector on one input and resolves overlapping matches. The
+// gateway uses it directly for redaction; the matches never leave the process.
+func (e *Engine) Scan(in *Input) []Match {
+	var spans, whole []Match
+	for _, d := range e.opt.Detectors {
+		info := d.Info()
+		d.Find(in, func(m Match) {
+			if m.Start < 0 || m.End > len(in.Text) || m.Start >= m.End || m.Confidence <= 0 {
+				return
+			}
+			m.Detector = info.ID
+			if e.opt.Remap != nil {
+				if to, rule, changed := e.opt.Remap(m.Class, in.Field, in.Container); changed {
+					if to == "" {
+						return
+					}
+					m.Class = to
+					m.Signals = append(slices.Clip(m.Signals), Signal{Kind: "review", Detail: "reclassified by reviewed rule " + rule, Weight: 0})
+				}
+			}
+			if info.MaxSpan == 0 {
+				whole = append(whole, m)
+			} else {
+				spans = append(spans, m)
+			}
+		})
+	}
+	return append(resolve(spans), dedupeWhole(whole)...)
+}
+
+// resolve keeps the strongest of overlapping matches. A longer match wins a tie
+// because it explains more of the text.
+func resolve(ms []Match) []Match {
+	if len(ms) < 2 {
+		return ms
+	}
+	sort.SliceStable(ms, func(i, j int) bool {
+		a, b := ms[i], ms[j]
+		if a.Confidence != b.Confidence {
+			return a.Confidence > b.Confidence
+		}
+		if a.End-a.Start != b.End-b.Start {
+			return a.End-a.Start > b.End-b.Start
+		}
+		if a.Start != b.Start {
+			return a.Start < b.Start
+		}
+		return a.Class < b.Class
+	})
+	var kept []Match
+	for _, m := range ms {
+		clash := slices.ContainsFunc(kept, func(k Match) bool { return m.Start < k.End && k.Start < m.End })
+		if !clash {
+			kept = append(kept, m)
+		}
+	}
+	sort.Slice(kept, func(i, j int) bool { return kept[i].Start < kept[j].Start })
+	return kept
+}
+
+// dedupeWhole keeps the best match per class for document-level evidence.
+func dedupeWhole(ms []Match) []Match {
+	best := map[string]Match{}
+	for _, m := range ms {
+		if b, ok := best[m.Class]; !ok || m.Confidence > b.Confidence {
+			best[m.Class] = m
+		}
+	}
+	out := make([]Match, 0, len(best))
+	for _, m := range best {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
+	return out
+}
+
+// TierOf returns the tenant's tier for a class.
+func (e *Engine) TierOf(class string) taxonomy.Tier {
+	if e.opt.Tier != nil {
+		if t, ok := e.opt.Tier(class); ok {
+			return t
+		}
+	}
+	return taxonomy.TierOf(class)
+}
+
+// Finding is the aggregated, storable result for one class in one field.
+type Finding struct {
+	Class         string        `json:"class"`
+	Tier          taxonomy.Tier `json:"tier"`
+	Field         string        `json:"field"`
+	Confidence    float64       `json:"confidence"`
+	Occurrences   int64         `json:"occurrences"`
+	Distinct      int64         `json:"distinct"`
+	DistinctExact bool          `json:"distinct_exact"`
+	Examined      int64         `json:"examined"` // values or segments inspected in this field
+	State         State         `json:"state"`
+	Signals       []Signal      `json:"signals"`
+	Contrary      []Signal      `json:"contrary"`
+	Detectors     []string      `json:"detectors"`
+	Locations     []Location    `json:"locations"`
+}
+
+// Location points an authorised reviewer to a match without showing it.
+type Location struct {
+	Container []string `json:"container,omitempty"`
+	Part      string   `json:"part,omitempty"`
+	Row       int64    `json:"row,omitempty"`
+	Line      int      `json:"line,omitempty"`
+}
+
+// Report is the outcome for one object.
+type Report struct {
+	Findings []Finding        `json:"findings"`
+	Possible map[string]int64 `json:"possible,omitempty"` // classes seen only below the floor
+	Records  int64            `json:"records"`
+	Fields   int              `json:"fields"`
+	Engine   string           `json:"engine"`
+}
+
+// Inspection collects evidence for one object.
+type Inspection struct {
+	eng       *Engine
+	container string
+	neighbors []string
+	tabular   bool
+
+	fields  map[string]*fieldStats
+	agg     map[aggKey]*aggregate
+	records map[int64]map[string]float64
+	order   []int64
+	bundles aggregate
+	nrec    int64
+}
+
+type fieldStats struct {
+	examined int64
+	bytes    int64
+}
+
+type aggKey struct{ field, class string }
+
+type aggregate struct {
+	count     int64
+	matched   int64 // values with at least one match, for ratios
+	maxConf   float64
+	sumLogit  float64
+	named     bool // field name supports the class
+	states    map[State]int64
+	signals   map[string]*signalStats
+	contrary  map[string]*signalStats
+	detectors map[string]bool
+	distinct  distinct
+	locations []Location
+	document  bool
+}
+
+type signalStats struct {
+	signal Signal
+	count  int64
+}
+
+const (
+	maxFields    = 20_000
+	maxLocations = 5
+	maxOpenRecs  = 4096
+)
+
+// Inspect starts an inspection. Container is the table or file name. Fields
+// lists the column names of a table, or nil for free-form content.
+func (e *Engine) Inspect(container string, fields []string) *Inspection {
+	n := make([]string, 0, len(fields))
+	for _, f := range fields {
+		n = append(n, NormalizeField(f))
+	}
+	return &Inspection{eng: e, container: strings.ToLower(container), neighbors: n, tabular: len(fields) > 0,
+		fields: map[string]*fieldStats{}, agg: map[aggKey]*aggregate{}, records: map[int64]map[string]float64{}}
+}
+
+// Segment inspects one piece of extracted text.
+func (in *Inspection) Segment(s parse.Segment) {
+	if s.Text == "" {
+		return
+	}
+	field := NormalizeField(s.Field)
+	structured := s.Kind == parse.KindCell || s.Kind == parse.KindField
+	fs := in.fields[field]
+	if fs == nil {
+		if len(in.fields) >= maxFields {
+			field = ""
+			fs = in.fields[""]
+		}
+		if fs == nil {
+			fs = &fieldStats{}
+			in.fields[field] = fs
+		}
+	}
+	fs.examined++
+	fs.bytes += int64(len(s.Text))
+	input := &Input{Text: s.Text, Field: field, Neighbors: in.neighbors, Container: in.container}
+	seen := map[string]bool{}
+	for _, m := range in.eng.Scan(input) {
+		key := aggKey{field, m.Class}
+		a := in.agg[key]
+		if a == nil {
+			a = &aggregate{states: map[State]int64{}, signals: map[string]*signalStats{}, contrary: map[string]*signalStats{}, detectors: map[string]bool{}}
+			in.agg[key] = a
+		}
+		a.add(m, s.Text[m.Start:m.End], s.Loc)
+		if !seen[m.Class] {
+			seen[m.Class] = true
+			a.matched++
+		}
+		if m.Start == 0 && m.End == len(s.Text) && !structured {
+			a.document = true
+		}
+		if s.Record != 0 && in.eng.opt.Bundle != nil {
+			in.noteRecord(s.Record, m.Class, m.Confidence)
+		}
+	}
+}
+
+func (a *aggregate) add(m Match, value string, loc parse.Location) {
+	a.count++
+	a.maxConf = max(a.maxConf, m.Confidence)
+	a.sumLogit += logit(m.Confidence)
+	st := m.State
+	if st == "" {
+		st = StateUnknown
+	}
+	a.states[st]++
+	a.detectors[m.Detector] = true
+	for _, s := range m.Signals {
+		if s.Kind == "field_name" {
+			a.named = true
+		}
+		note(a.signals, s)
+	}
+	for _, s := range m.Contrary {
+		note(a.contrary, s)
+	}
+	a.distinct.add(value)
+	if len(a.locations) < maxLocations {
+		a.locations = append(a.locations, Location{Container: loc.Container, Part: loc.Part, Row: loc.Row, Line: loc.Line})
+	}
+}
+
+func note(m map[string]*signalStats, s Signal) {
+	k := s.Kind + "\x00" + s.Detail
+	if st := m[k]; st != nil {
+		st.count++
+		return
+	}
+	if len(m) < 64 {
+		m[k] = &signalStats{signal: s, count: 1}
+	}
+}
+
+// noteRecord keeps the classes of recent records until they can be scored.
+// Rows arrive in order, so a small window is enough.
+func (in *Inspection) noteRecord(rec int64, class string, conf float64) {
+	r := in.records[rec]
+	if r == nil {
+		if len(in.order) >= maxOpenRecs {
+			in.closeRecord(in.order[0])
+			in.order = in.order[1:]
+		}
+		r = map[string]float64{}
+		in.records[rec] = r
+		in.order = append(in.order, rec)
+	}
+	r[class] = max(r[class], conf)
+}
+
+func (in *Inspection) closeRecord(rec int64) {
+	r := in.records[rec]
+	delete(in.records, rec)
+	if len(r) < 2 {
+		return
+	}
+	conf, signals := in.eng.opt.Bundle(r)
+	if conf <= 0 {
+		return
+	}
+	in.nrec++
+	b := &in.bundles
+	b.count++
+	b.maxConf = max(b.maxConf, conf)
+	b.sumLogit += logit(conf)
+	if b.signals == nil {
+		b.signals = map[string]*signalStats{}
+	}
+	for _, s := range signals {
+		note(b.signals, s)
+	}
+}
+
+// Report closes the inspection.
+func (in *Inspection) Report() Report {
+	for _, rec := range in.order {
+		if in.records[rec] != nil {
+			in.closeRecord(rec)
+		}
+	}
+	in.order = nil
+	rep := Report{Engine: in.eng.version, Possible: map[string]int64{}, Records: in.nrec, Fields: len(in.fields)}
+	for key, a := range in.agg {
+		fs := in.fields[key.field]
+		conf, extra, contrary := a.confidence(key.field, fs)
+		if conf < in.eng.opt.Floor {
+			rep.Possible[key.class] += a.count
+			continue
+		}
+		n, exact := a.distinct.count()
+		rep.Findings = append(rep.Findings, Finding{Class: key.class, Tier: in.eng.TierOf(key.class), Field: key.field, Confidence: round(conf),
+			Occurrences: a.count, Distinct: n, DistinctExact: exact, Examined: fs.examined, State: a.state(),
+			Signals: top(a.signals, extra), Contrary: top(a.contrary, contrary), Detectors: keysOf(a.detectors), Locations: nonNilLocs(a.locations)})
+	}
+	if b := &in.bundles; b.count > 0 {
+		const class = "personal.identity_bundle"
+		if conf := sigmoid(b.sumLogit / float64(b.count)); conf >= in.eng.opt.Floor {
+			rep.Findings = append(rep.Findings, Finding{Class: class, Tier: in.eng.TierOf(class), Confidence: round(conf), Occurrences: b.count,
+				Distinct: b.count, DistinctExact: true, Examined: b.count, State: StateUnknown, Signals: top(b.signals, nil), Contrary: []Signal{},
+				Detectors: []string{"personal.identity_bundle/record"}, Locations: []Location{}})
+		}
+	}
+	slices.SortFunc(rep.Findings, func(a, b Finding) int {
+		if c := b.Tier.Rank() - a.Tier.Rank(); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Class, b.Class); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Field, b.Field)
+	})
+	if rep.Findings == nil {
+		rep.Findings = []Finding{}
+	}
+	return rep
+}
+
+// confidence combines the average evidence of the matches with how consistently
+// the field matches. A column of card numbers matches almost always; a column
+// of random numbers passes a check digit about one time in ten.
+func (a *aggregate) confidence(field string, fs *fieldStats) (float64, []Signal, []Signal) {
+	l := a.sumLogit / float64(a.count)
+	// One strong value in a document is enough. Let the best match pull the
+	// average up for free text.
+	if field == "" || a.document {
+		l = max(l, logit(a.maxConf)-0.5)
+		return sigmoid(l), nil, nil
+	}
+	if fs == nil || fs.examined < 20 || fs.bytes/fs.examined > 200 {
+		return sigmoid(l), nil, nil
+	}
+	ratio := float64(a.matched) / float64(fs.examined)
+	pct := fmt.Sprintf("%.0f%% of %d inspected values match", ratio*100, fs.examined)
+	switch {
+	case ratio >= 0.8:
+		w := 2.0
+		return sigmoid(l + w), []Signal{{Kind: "consistency", Detail: pct, Weight: w}}, nil
+	case ratio >= 0.4:
+		return sigmoid(l + 1), []Signal{{Kind: "consistency", Detail: pct, Weight: 1}}, nil
+	case ratio >= 0.2 || a.named:
+		return sigmoid(l), nil, nil
+	default:
+		return sigmoid(l - 3), nil, []Signal{{Kind: "consistency", Detail: "only " + pct, Weight: -3}}
+	}
+}
+
+func (a *aggregate) state() State {
+	var best State = StateUnknown
+	var n int64
+	for _, s := range []State{StateMasked, StateTokenized, StateTest, StateAnonymized, StateProduction} {
+		if a.states[s] > n {
+			best, n = s, a.states[s]
+		}
+	}
+	if n*2 < a.count {
+		return StateUnknown
+	}
+	return best
+}
+
+func top(m map[string]*signalStats, extra []Signal) []Signal {
+	all := make([]*signalStats, 0, len(m))
+	for _, s := range m {
+		all = append(all, s)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].count != all[j].count {
+			return all[i].count > all[j].count
+		}
+		return all[i].signal.Detail < all[j].signal.Detail
+	})
+	out := append([]Signal{}, extra...)
+	for _, s := range all {
+		if len(out) >= 8 {
+			break
+		}
+		out = append(out, s.signal)
+	}
+	return out
+}
+
+func keysOf(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func nonNilLocs(l []Location) []Location {
+	if l == nil {
+		return []Location{}
+	}
+	return l
+}
+
+func logit(p float64) float64 {
+	p = min(max(p, 0.0005), 0.9995)
+	return math.Log(p / (1 - p))
+}
+
+func sigmoid(x float64) float64 { return 1 / (1 + math.Exp(-x)) }
+
+func round(p float64) float64 { return math.Round(p*1000) / 1000 }
+
+// NormalizeField turns a header or key into lower snake case so that detectors
+// and rules compare like with like: "Kunden-Nr." becomes "kunden_nr" and
+// "customerID" becomes "customer_id".
+func NormalizeField(s string) string {
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	prev := rune(0)
+	runes := []rune(s)
+	for i, r := range runes {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			lowerNext := i+1 < len(runes) && runes[i+1] >= 'a' && runes[i+1] <= 'z'
+			if prev >= 'a' && prev <= 'z' || prev >= '0' && prev <= '9' || prev >= 'A' && prev <= 'Z' && lowerNext {
+				b.WriteByte('_')
+			}
+			b.WriteRune(r + ('a' - 'A'))
+		case r == '.' && i > 0 && i < len(runes)-1:
+			trimUnderscore(&b)
+			b.WriteByte('.')
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 0x7f && isWord(r):
+			b.WriteRune(r)
+		default:
+			if b.Len() > 0 && !strings.HasSuffix(b.String(), "_") && !strings.HasSuffix(b.String(), ".") {
+				b.WriteByte('_')
+			}
+		}
+		prev = r
+	}
+	out := strings.Trim(b.String(), "_.")
+	if len(out) > 200 {
+		out = out[:200]
+	}
+	return strings.ToLower(out)
+}
+
+func trimUnderscore(b *strings.Builder) {
+	s := b.String()
+	if strings.HasSuffix(s, "_") {
+		b.Reset()
+		b.WriteString(strings.TrimRight(s, "_"))
+	}
+}
