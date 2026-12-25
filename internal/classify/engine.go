@@ -272,7 +272,7 @@ func (in *Inspection) Segment(s parse.Segment) {
 	}
 	fs.examined++
 	fs.bytes += int64(len(s.Text))
-	input := &Input{Text: s.Text, Field: field, Neighbors: in.neighbors, Container: in.container}
+	input := &Input{Text: s.Text, Field: field, Neighbors: in.neighbors, Container: in.container, Kind: string(s.Kind)}
 	seen := map[string]bool{}
 	for _, m := range in.eng.Scan(input) {
 		key := aggKey{field, m.Class}
