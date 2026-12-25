@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -331,16 +330,11 @@ func TestARestartOfTheServerInTheMiddleOfAReadDoesNotLoseOrRepeatADocument(t *te
 	s2 := open(t, e.settings(user, "databases", "app"), pw)
 	restarted := make(chan error, 1)
 	seen, st, err := readWithEvents(t, s2, o, connector.ReadPlan{Mode: "full"}, map[int]func(){1100: func() {
-		go func() { restarted <- srv.Restart() }()
-		// Hold the read until the server is down, so that the next batch is asked for from nothing.
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-			c, err := net.DialTimeout("tcp", srv.Addr(), time.Second)
-			if err != nil {
-				return
-			}
-			_ = c.Close()
+		// The read waits until the server is gone, so the next batch is asked for from nothing.
+		if err := srv.Stop(); err != nil {
+			t.Errorf("stop: %v", err)
 		}
-		t.Error("the server did not go down")
+		go func() { restarted <- srv.Resume() }()
 	}})
 	if rerr := <-restarted; rerr != nil {
 		t.Fatalf("restart: %v", rerr)

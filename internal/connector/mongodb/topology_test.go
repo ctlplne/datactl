@@ -29,6 +29,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/event"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/connectortest"
@@ -451,11 +452,10 @@ func TestAReplicaSetIsReadFromSecondariesSurvivesAStepDownAndKeepsToItsAllowList
 	root := rsRoot(t, rs)
 	ctx := context.Background()
 	docs := mixedKeyDocs(3000)
-	if _, err := root.Database("app").Collection("c").InsertMany(ctx, docs, options.InsertMany().SetOrdered(false)); err != nil {
-		t.Fatal(err)
-	}
-	// Wait until the secondaries have the data: majority write concern ensures it.
-	if _, err := root.Database("app").Collection("marker").InsertOne(ctx, bson.D{{Key: "x", Value: 1}}); err != nil {
+	// Acknowledged by every member, not by a majority: the read below goes to
+	// whichever secondary the driver picks.
+	all := options.Database().SetWriteConcern(&writeconcern.WriteConcern{W: 3})
+	if _, err := root.Database("app", all).Collection("c").InsertMany(ctx, docs, options.InsertMany().SetOrdered(false)); err != nil {
 		t.Fatal(err)
 	}
 	fast(t)

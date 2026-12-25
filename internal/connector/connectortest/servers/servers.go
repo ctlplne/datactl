@@ -503,6 +503,25 @@ func (s *Server) Restart() error {
 	return waitReady(s, 2*time.Minute, kinds[s.Kind].greet)
 }
 
+// Stop ends the server and returns when nothing of it runs any more, so that
+// open connections are dead too. A server that is shutting down refuses new
+// connections first and still answers the open ones.
+func (s *Server) Stop() error {
+	if s.External() {
+		return errors.New("the server was not started by this test run")
+	}
+	_, err := dockerOut(90*time.Second, "stop", "-t", "2", s.Container)
+	return err
+}
+
+// Resume starts a stopped server again and waits until it answers.
+func (s *Server) Resume() error {
+	if _, err := dockerOut(90*time.Second, "start", s.Container); err != nil {
+		return err
+	}
+	return waitReady(s, 2*time.Minute, kinds[s.Kind].greet)
+}
+
 // Pause freezes every process of the container, which clients see as a server
 // that stopped answering without closing its connections.
 func (s *Server) Pause() error {

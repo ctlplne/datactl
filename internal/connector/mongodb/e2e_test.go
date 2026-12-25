@@ -79,7 +79,7 @@ func TestTheScanExecutorReadsMongoDBEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tenant := env.NewTenant(t, "e2e-mongodb")
+	tenant := env.RunsHost(t, env.NewTenant(t, "e2e-mongodb"))
 	var attempts []netx.Attempt
 	var mu sync.Mutex
 	var clock atomic.Int64

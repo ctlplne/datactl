@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/testpg"
@@ -48,4 +50,20 @@ func (e Env) NewTenant(t testing.TB, slug string) ids.UUID {
 		t.Fatalf("create tenant: %v", err)
 	}
 	return id
+}
+
+// RunsHost makes a tenant the one that holds the platform administrators and
+// so runs the host. Others cannot reach the host itself, which is where the
+// servers of a test listen.
+func (e Env) RunsHost(t testing.TB, tenant ids.UUID) ids.UUID {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), e.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), "UPDATE datactl.tenants SET is_platform = (id = $1)", tenant.String()); err != nil {
+		t.Fatalf("make a tenant run the host: %v", err)
+	}
+	return tenant
 }

@@ -77,7 +77,7 @@ func TestTheScanExecutorReadsEachProductEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tenant := env.NewTenant(t, "e2e-"+e.kind())
+		tenant := env.RunsHost(t, env.NewTenant(t, "e2e-"+e.kind()))
 		var attempts []netx.Attempt
 		var mu sync.Mutex
 		var clock atomic.Int64
