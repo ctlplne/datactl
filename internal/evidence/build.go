@@ -2,7 +2,6 @@ package evidence
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/archive"
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/canon"
 	"github.com/ctlplne/datactl/internal/crypto"
@@ -61,29 +61,12 @@ type Request struct {
 	IncludeNames bool
 }
 
-// countingWriter counts what leaves for the destination and hashes it.
-type countingWriter struct {
-	w io.Writer
-	n int64
-	h interface {
-		Write([]byte) (int, error)
-		Sum([]byte) []byte
-	}
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += int64(n)
-	_, _ = c.h.Write(p[:n])
-	return n, err
-}
-
 // run holds the state of one build.
 type run struct {
 	*Builder
 	req   Request
 	scope Scope
-	z     *zipWriter
+	z     *archive.Writer
 	gaps  []map[string]any
 	// restores are the records in the run that say that the installation came
 	// back from a backup
@@ -126,8 +109,7 @@ func (b *Builder) Build(ctx context.Context, req Request, out io.Writer) (*Summa
 		t := b.now()
 		r.scope.To = &t
 	}
-	cw := &countingWriter{w: out, h: crypto.NewDigest()}
-	r.z = newZipWriter(cw, l)
+	r.z = archive.New(out, archive.Limits{FileBytes: l.FileBytes, TotalBytes: l.BundleBytes})
 	// Make sure that the keys exist and that a checkpoint covers everything
 	// up to the request, so that the end of the chain is anchored.
 	err := b.DB.InTenant(ctx, req.Tenant, func(ctx context.Context, tx db.Tx) (err error) {
@@ -173,7 +155,7 @@ func (b *Builder) Build(ctx context.Context, req Request, out io.Writer) (*Summa
 	if err != nil {
 		return nil, err
 	}
-	if err := r.keysFile(keyList); err != nil {
+	if err := r.z.Keys(keyList); err != nil {
 		return nil, err
 	}
 	if err := r.readme(); err != nil {
@@ -182,11 +164,8 @@ func (b *Builder) Build(ctx context.Context, req Request, out io.Writer) (*Summa
 	if err := r.manifest(); err != nil {
 		return nil, err
 	}
-	if err := r.z.zw.Close(); err != nil {
-		return nil, err
-	}
-	s := &Summary{Gaps: r.gaps, Size: cw.n, Digest: crypto.FormatDigest(cw.h.Sum(nil))}
-	for _, f := range r.z.sortedFiles() {
+	s := &Summary{Gaps: r.gaps, Size: r.z.Size(), Digest: r.z.Digest()}
+	for _, f := range r.z.Files() {
 		s.Files = append(s.Files, FileSummary{Name: f.Name, Size: f.Size, Records: f.Records})
 	}
 	if s.Gaps == nil {
@@ -258,7 +237,7 @@ type manifestDoc struct {
 	People      map[string]any   `json:"people"`
 	SigningKey  string           `json:"signing_key"`
 	Audit       map[string]any   `json:"audit"`
-	Files       []fileInfo       `json:"files"`
+	Files       []archive.File   `json:"files"`
 	Gaps        []map[string]any `json:"gaps"`
 	Limits      Limits           `json:"limits"`
 }
@@ -288,60 +267,11 @@ func (r *run) manifest() error {
 		Scope: r.scopeDoc(), Restricted: r.req.Visibility.Restricted(), People: map[string]any{"names_included": r.req.IncludeNames},
 		SigningKey: r.signer.Public().ID(),
 		Audit:      map[string]any{"events": r.audit.events, "first_seq": r.audit.firstSeq, "last_seq": r.audit.lastSeq, "first_prev": r.audit.firstPrev},
-		Files:      r.z.sortedFiles(), Gaps: r.gaps, Limits: r.Limits}
+		Files:      r.z.Files(), Gaps: r.gaps, Limits: r.Limits}
 	if doc.Gaps == nil {
 		doc.Gaps = []map[string]any{}
 	}
-	body, err := canon.Marshal(doc)
-	if err != nil {
-		return fmt.Errorf("evidence: manifest: %w", err)
-	}
-	sig, err := canon.Marshal(map[string]any{"schema": schemaSignature, "algorithm": "ed25519", "purpose": string(crypto.PurposeEvidence),
-		"key_id": r.signer.Public().ID(), "signature": base64.StdEncoding.EncodeToString(r.signer.Sign(body))})
-	if err != nil {
-		return err
-	}
-	if err := r.z.whole("manifest.json", "", 0, body); err != nil {
-		return err
-	}
-	return r.z.whole("manifest.sig", "", 0, sig)
-}
-
-// keysFile writes the public key history.
-func (r *run) keysFile(list []keys.PublicKey) error {
-	type rec struct {
-		CreatedAt string `json:"created_at"`
-		ID        string `json:"id"`
-		Public    string `json:"public_key"`
-		Purpose   string `json:"purpose"`
-		RetiredAt string `json:"retired_at,omitempty"`
-		RevokedAt string `json:"revoked_at,omitempty"`
-	}
-	out := []rec{}
-	for _, k := range list {
-		if k.Purpose != string(crypto.PurposeAudit) && k.Purpose != string(crypto.PurposeEvidence) {
-			continue
-		}
-		x := rec{CreatedAt: timeText(k.CreatedAt), ID: k.ID, Public: k.Public, Purpose: k.Purpose}
-		if k.RetiredAt != nil {
-			x.RetiredAt = timeText(*k.RetiredAt)
-		}
-		if k.RevokedAt != nil {
-			x.RevokedAt = timeText(*k.RevokedAt)
-		}
-		out = append(out, x)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].CreatedAt != out[j].CreatedAt {
-			return out[i].CreatedAt < out[j].CreatedAt
-		}
-		return out[i].ID < out[j].ID
-	})
-	body, err := canon.Marshal(map[string]any{"schema": schemaKeys, "keys": out})
-	if err != nil {
-		return err
-	}
-	return r.z.whole("keys.json", schemaKeys, int64(len(out)), body)
+	return r.z.Seal(doc, r.signer)
 }
 
 // contributed runs the sections of other packages.
@@ -353,7 +283,7 @@ func (r *run) contributed(ctx context.Context, tx db.Tx) {
 		}
 		err := s.Contribute(ctx, tx, c)
 		if c.file != nil {
-			c.file.e.finish()
+			c.file.e.Close()
 		}
 		if err != nil {
 			// What was written stays in the file; the gap says it stops early.
@@ -370,10 +300,10 @@ func (c *Contribution) File(name, schema string, limit int) (*Records, error) {
 		return nil, fmt.Errorf("%w: file name %q", ErrInvalid, name)
 	}
 	if c.file != nil {
-		c.file.e.finish()
+		c.file.e.Close()
 		c.file = nil
 	}
-	e, err := c.b.z.create(name, schema)
+	e, err := c.b.z.Create(name, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +341,7 @@ func (r *run) readme() error {
 		"approvals.jsonl":   "accesses that were approved as intended, for how long and by whom",
 		"people.json":       "names for the opaque person references (only because they were asked for)",
 	}
-	for _, f := range r.z.sortedFiles() {
+	for _, f := range r.z.Files() {
 		d := desc[f.Name]
 		if strings.HasPrefix(f.Name, "policies/") {
 			d = "a policy revision that was in force, with its digest"
@@ -438,7 +368,7 @@ func (r *run) readme() error {
 	}
 	b.WriteString("\nWhat a valid signature proves\n-----------------------------\nThat the records here are exactly the ones the datactl server wrote down and signed, in this order,\nwith nothing changed, removed or added since. A valid result with declared gaps means the same for\nwhat is here, and the gaps are what the bundle itself says it leaves out.\n\n")
 	b.WriteString("What it does not prove\n----------------------\n - That nothing else happened. Anything that was never recorded, or is not in this bundle, is not shown.\n - That the recorded facts are true. It shows what datactl recorded, not that the outside world agrees.\n - Anything about events after the last checkpoint beyond the hash chain: those records are linked but not signed.\n - That the signing key was never stolen. Someone who holds a stolen key can make a bundle that it verifies.\n")
-	return r.z.whole("README.txt", "text/plain", 0, []byte(b.String()))
+	return r.z.Whole("README.txt", "text/plain", 0, []byte(b.String()))
 }
 
 // peopleSection writes people.json for the references that were mentioned.
@@ -472,5 +402,5 @@ func (r *run) peopleSection(ctx context.Context, tx db.Tx) error {
 	if err != nil {
 		return err
 	}
-	return r.z.whole("people.json", schemaPeople, int64(len(out)), body)
+	return r.z.Whole("people.json", schemaPeople, int64(len(out)), body)
 }

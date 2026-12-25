@@ -2,6 +2,7 @@ package evidence
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -83,14 +84,9 @@ func (s *Service) Register(a *api.API) {
 			if err != nil {
 				return nil, err
 			}
-			return &huma.StreamResponse{Body: func(hc huma.Context) {
-				hc.SetHeader("Content-Type", "application/zip")
-				hc.SetHeader("Content-Disposition", `attachment; filename="`+ids.Format("evd", id)+`.zip"`)
-				hc.SetHeader("Content-Length", strconv.FormatInt(d.Size, 10))
-				hc.SetHeader("X-Evidence-Digest", d.Digest)
-				hc.SetHeader("Cache-Control", "no-store")
-				hc.SetStatus(http.StatusOK)
-				_ = s.Stream(hc.Context(), d, hc.BodyWriter())
-			}}, nil
+			return a.Stream("download-evidence-export", map[string]string{
+				"Content-Type": "application/zip", "Content-Disposition": `attachment; filename="` + ids.Format("evd", id) + `.zip"`,
+				"Content-Length": strconv.FormatInt(d.Size, 10), "X-Evidence-Digest": d.Digest, "Cache-Control": "no-store",
+			}, func(ctx context.Context, w io.Writer) error { return s.Stream(ctx, d, w) }), nil
 		})
 }

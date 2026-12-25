@@ -391,3 +391,34 @@ func nullTime(t time.Time) *time.Time {
 	}
 	return &t
 }
+
+// ActionRestore is the record that a restore writes on top of the last record
+// of the backup.
+const ActionRestore = "installation.restore"
+
+// RestoreGap turns the record of a restore into the gap that evidence and
+// exports declare: what happened between the backup and the restore is not in
+// the trail. It returns nil for every other record.
+func RestoreGap(canonical string) map[string]any {
+	if !strings.Contains(canonical, ActionRestore) {
+		return nil
+	}
+	var ev struct {
+		Action string `json:"action"`
+		Seq    int64  `json:"seq"`
+		At     string `json:"at"`
+		Detail struct {
+			SnapshotAt string `json:"snapshot_at"`
+			KnownSeq   int64  `json:"known_seq"`
+		} `json:"detail"`
+	}
+	if json.Unmarshal([]byte(canonical), &ev) != nil || ev.Action != ActionRestore {
+		return nil
+	}
+	out := map[string]any{"code": "audit.restored", "seq": ev.Seq, "restored_at": ev.At, "snapshot_at": ev.Detail.SnapshotAt,
+		"detail": fmt.Sprintf("The installation was restored from a backup at %s. Whatever happened between the backup (%s) and then was lost with the old installation and is not in the trail.", ev.At, ev.Detail.SnapshotAt)}
+	if ev.Detail.KnownSeq > 0 {
+		out["known_seq"] = ev.Detail.KnownSeq
+	}
+	return out
+}

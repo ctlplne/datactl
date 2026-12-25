@@ -420,7 +420,7 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		if l.Known > l.Last {
 			d["known_seq"] = l.Known
 		}
-		if err := audit.Append(ctx, tx, tenant, audit.Event{Actor: audit.System, Action: "installation.restore", Outcome: audit.Success, Target: audit.Target{Type: "installation", ID: out.Manifest.Instance}, Detail: d}); err != nil {
+		if err := audit.Append(ctx, tx, tenant, audit.Event{Actor: audit.System, Action: audit.ActionRestore, Outcome: audit.Success, Target: audit.Target{Type: "installation", ID: out.Manifest.Instance}, Detail: d}); err != nil {
 			return err
 		}
 	}

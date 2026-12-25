@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/canon"
 	"github.com/ctlplne/datactl/internal/db"
 )
@@ -15,11 +16,11 @@ import (
 // contiguous run, either the exact event or, for what the requester may not
 // see, a withheld record that keeps the chain checkable.
 func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
-	e, err := r.z.create("audit.jsonl", "datactl.audit/v1")
+	e, err := r.z.Create("audit.jsonl", "datactl.audit/v1")
 	if err != nil {
 		return err
 	}
-	defer e.finish()
+	defer e.Close()
 	rec := &Records{e: e}
 	first, last, head, err := r.auditBounds(ctx, tx)
 	if err != nil {
@@ -66,7 +67,7 @@ func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
 		}
 		reason := r.withheldReason(canonical, targetType, targetID)
 		if targetType == "installation" {
-			if back := restoreOf(canonical); back != nil {
+			if back := audit.RestoreGap(canonical); back != nil {
 				// It tells every reader where the trail has a hole, and names
 				// nothing but times.
 				reason = ""
@@ -118,7 +119,7 @@ func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
 		if n, _ := back["seq"].(int64); n > seq {
 			continue
 		}
-		r.gap("audit.restored", fmt.Sprintf("The installation was restored from a backup at %v. Whatever happened between the backup (%v) and then was lost with the old installation and is not in the trail.", back["restored_at"], back["snapshot_at"]), back)
+		r.gaps = append(r.gaps, back)
 	}
 	if truncated {
 		r.gap("audit.truncated", fmt.Sprintf("The run was cut after %d events, the limit of a bundle.", limit), map[string]any{"limit": limit, "after_seq": seq})
@@ -129,27 +130,6 @@ func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
 		}
 	}
 	return nil
-}
-
-// restoreOf reads the record of a restore, or returns nil for another record.
-func restoreOf(canonical string) map[string]any {
-	var ev struct {
-		Action string `json:"action"`
-		Seq    int64  `json:"seq"`
-		At     string `json:"at"`
-		Detail struct {
-			SnapshotAt string `json:"snapshot_at"`
-			KnownSeq   int64  `json:"known_seq"`
-		} `json:"detail"`
-	}
-	if json.Unmarshal([]byte(canonical), &ev) != nil || ev.Action != "installation.restore" {
-		return nil
-	}
-	out := map[string]any{"seq": ev.Seq, "restored_at": ev.At, "snapshot_at": ev.Detail.SnapshotAt}
-	if ev.Detail.KnownSeq > 0 {
-		out["known_seq"] = ev.Detail.KnownSeq
-	}
-	return out
 }
 
 var withheldText = map[string]func(int64) string{
@@ -218,11 +198,11 @@ func (r *run) mentionActors(line []byte) {
 
 // checkpointSection writes the signed checkpoints that lie inside the run.
 func (r *run) checkpointSection(ctx context.Context, tx db.Tx) error {
-	e, err := r.z.create("checkpoints.jsonl", schemaCheckpoint)
+	e, err := r.z.Create("checkpoints.jsonl", schemaCheckpoint)
 	if err != nil {
 		return err
 	}
-	defer e.finish()
+	defer e.Close()
 	rec := &Records{e: e}
 	var latest int64
 	if r.audit.events > 0 {

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/archive"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
@@ -28,8 +29,6 @@ const Schema = "datactl.evidence/v1"
 
 // Schemas of the records.
 const (
-	schemaSignature  = "datactl.signature/v1"
-	schemaKeys       = "datactl.keys/v1"
 	schemaWithheld   = "datactl.audit-withheld/v1"
 	schemaCheckpoint = "datactl.checkpoint-record/v1"
 	schemaChange     = "datactl.change/v1"
@@ -59,8 +58,6 @@ type Limits struct {
 var DefaultLimits = Limits{AuditEvents: 200_000, Checkpoints: 20_000, Changes: 1_000, Decisions: 100_000, Policies: 500,
 	Cases: 20_000, Owners: 100_000, Approvals: 20_000,
 	FileBytes: 256 << 20, BundleBytes: 1 << 30, Extend: 5_000}
-
-const maxLine = 1 << 20 // one record; the verifier accepts 4 MiB
 
 // Scope says what a bundle is about.
 type Scope struct {
@@ -129,9 +126,9 @@ func (c *Contribution) SeesArgs() []any {
 func (c *Contribution) Write(rec map[string]any) (more bool, err error) {
 	err = c.file.Add(rec)
 	if errors.Is(err, ErrLimit) {
-		section := strings.TrimSuffix(c.file.e.info.Name, ".jsonl")
+		section := strings.TrimSuffix(c.file.e.Name(), ".jsonl")
 		n := c.file.Count()
-		c.Gap(Gap{Code: section + ".truncated", Detail: fmt.Sprintf("Only the first %d records of %s are included.", n, c.file.e.info.Name), Fields: map[string]any{"limit": n}})
+		c.Gap(Gap{Code: section + ".truncated", Detail: fmt.Sprintf("Only the first %d records of %s are included.", n, c.file.e.Name()), Fields: map[string]any{"limit": n}})
 		return false, nil
 	}
 	return err == nil, err
@@ -191,7 +188,7 @@ type Section interface {
 // Errors.
 var (
 	// ErrLimit means a record did not fit. The section stops and declares it.
-	ErrLimit    = errors.New("evidence: limit reached")
+	ErrLimit    = archive.ErrFull
 	ErrInvalid  = errors.New("evidence: invalid request")
 	ErrNotFound = errors.New("evidence: not found or outside your scope")
 	ErrState    = errors.New("evidence: not possible in this state")
@@ -208,7 +205,7 @@ var (
 var reserved = map[string]bool{"audit.jsonl": true, "checkpoints.jsonl": true, "changes.jsonl": true, "decisions.jsonl": true}
 
 // timeText is the time format of records: RFC 3339, UTC, six fractional digits.
-func timeText(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000Z") }
+func timeText(t time.Time) string { return archive.Time(t) }
 
 func timePtr(t *time.Time) any {
 	if t == nil {

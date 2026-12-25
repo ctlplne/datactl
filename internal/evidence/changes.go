@@ -112,11 +112,11 @@ type changeRow struct {
 func (r *run) changesSection(ctx context.Context, tx db.Tx) error {
 	// Resolved first, because the audit section needs the set. It is called
 	// again here only to read the rows.
-	e, err := r.z.create("changes.jsonl", schemaChange)
+	e, err := r.z.Create("changes.jsonl", schemaChange)
 	if err != nil {
 		return err
 	}
-	defer e.finish()
+	defer e.Close()
 	rec := &Records{e: e}
 	list, hidden, err := r.changeSetList(ctx, tx)
 	if err != nil {

@@ -19,11 +19,11 @@ import (
 // columns that identify who asked for what, what was decided and under which
 // policy, and a digest of the stated purpose instead of its text.
 func (r *run) decisionsSection(ctx context.Context, tx db.Tx) error {
-	e, err := r.z.create("decisions.jsonl", schemaDecision)
+	e, err := r.z.Create("decisions.jsonl", schemaDecision)
 	if err != nil {
 		return err
 	}
-	defer e.finish()
+	defer e.Close()
 	rec := &Records{e: e}
 	v := r.req.Visibility
 	if r.scope.Kind != "range" {
@@ -152,7 +152,7 @@ func (r *run) policySection(ctx context.Context, tx db.Tx) error {
 		if err != nil {
 			return err
 		}
-		if err := r.z.whole(fmt.Sprintf("policies/%s-r%d.json", slug, rev), schemaPolicy, 1, body); err != nil {
+		if err := r.z.Whole(fmt.Sprintf("policies/%s-r%d.json", slug, rev), schemaPolicy, 1, body); err != nil {
 			return err
 		}
 		count++
