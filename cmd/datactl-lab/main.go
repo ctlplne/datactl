@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/ctlplne/datactl/lab/cli"
+	"github.com/ctlplne/datactl/lab/corpus"
 	"github.com/ctlplne/datactl/lab/dataset"
 	"github.com/ctlplne/datactl/lab/services"
 )
@@ -17,6 +18,6 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	commands := slices.Concat(dataset.Commands(), services.Commands())
+	commands := slices.Concat(dataset.Commands(), corpus.Commands(), services.Commands())
 	os.Exit(cli.Main(ctx, "datactl-lab", commands, os.Args[1:], os.Stderr))
 }
