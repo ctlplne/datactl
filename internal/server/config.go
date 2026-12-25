@@ -54,6 +54,9 @@ type Config struct {
 		Every time.Duration `yaml:"every"`
 		Dir   string        `yaml:"dir"` // copies of signed audit checkpoints, ideally on another system
 	} `yaml:"checkpoints"`
+	Evidence struct {
+		Retention time.Duration `yaml:"retention"` // how long a built evidence bundle is kept; 7 days when zero
+	} `yaml:"evidence"`
 }
 
 // Defaults returns a configuration for a single host.

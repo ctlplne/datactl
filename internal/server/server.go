@@ -30,6 +30,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/evidence"
 	"github.com/ctlplne/datactl/internal/explorer"
 	"github.com/ctlplne/datactl/internal/gateway"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
@@ -61,25 +62,26 @@ var RegisterConnectors = sync.OnceFunc(func() {
 
 // App is the assembled product.
 type App struct {
-	cfg     Config
-	log     *slog.Logger
-	db      *db.DB
-	keys    *keys.Manager
-	auth    *authn.Service
-	api     *api.API
-	handler http.Handler
-	runner  *jobs.Runner
-	sources *sources.Service
-	changes *changes.Service
-	owners  *stewards.Service
-	cases   *cases.Service
-	access  *access.Service
-	notify  *notify.Service
-	gwctl   *gatewayctl.Service
-	bus     *gatewayctl.Bus
-	inst    string
-	node    string        // stays the same across restarts of this data directory
-	claimed chan struct{} // closed when the installation has an administrator
+	cfg      Config
+	log      *slog.Logger
+	db       *db.DB
+	keys     *keys.Manager
+	auth     *authn.Service
+	api      *api.API
+	handler  http.Handler
+	runner   *jobs.Runner
+	sources  *sources.Service
+	changes  *changes.Service
+	owners   *stewards.Service
+	cases    *cases.Service
+	access   *access.Service
+	notify   *notify.Service
+	gwctl    *gatewayctl.Service
+	bus      *gatewayctl.Bus
+	inst     string
+	node     string        // stays the same across restarts of this data directory
+	claimed  chan struct{} // closed when the installation has an administrator
+	evidence *evidence.Service
 }
 
 // New opens the database and wires the services. It serves nothing yet.
@@ -120,6 +122,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec}
 	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
+	a.evidence = &evidence.Service{DB: d, Keys: km, Log: log, Retention: cfg.Evidence.Retention, Sections: []evidence.Section{cases.Evidence{}, stewards.Evidence{}, access.Evidence{}}}
 	a.owners = &stewards.Service{DB: d, Changed: look}
 	a.access = &access.Service{DB: d, Changed: look}
 	a.notify = &notify.Service{DB: d, Keys: km, Log: log, PublicURL: cfg.PublicURL,
@@ -135,7 +138,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(),
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, cls, &policies.Service{DB: d}, a.gwctl}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, cls, &policies.Service{DB: d}, a.gwctl}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -160,12 +163,16 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	for kind, h := range a.notify.Handlers() {
 		a.runner.Handle(kind, h)
 	}
+	for kind, h := range a.evidence.Handlers() {
+		a.runner.Handle(kind, h)
+	}
 	inst, err := a.auth.Installation(ctx)
 	if err != nil {
 		d.Close()
 		return nil, err
 	}
 	a.inst = inst.InstanceID
+	a.evidence.Instance = inst.InstanceID
 	return a, nil
 }
 
@@ -337,6 +344,9 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.notify.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("notifications could not be tidied", "error", err)
+			}
+			if _, err := a.evidence.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("evidence bundles could not be tidied", "error", err)
 			}
 			if signing {
 				if err := a.checkpoint(ctx, tenant); err != nil && ctx.Err() == nil {

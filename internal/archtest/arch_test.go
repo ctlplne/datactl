@@ -113,10 +113,17 @@ func TestCryptographyStaysInOnePackage(t *testing.T) {
 }
 
 func TestVerifierUsesOnlyTheStandardLibrary(t *testing.T) {
+	found := false
+	defer func() {
+		if !found {
+			t.Error("cmd/datactl-verify was not found, so nothing was checked")
+		}
+	}()
 	for _, p := range packages(t) {
 		if p.ImportPath != module+"/cmd/datactl-verify" {
 			continue
 		}
+		found = true
 		for _, imp := range p.Imports {
 			if strings.Contains(strings.Split(imp, "/")[0], ".") {
 				t.Errorf("the verifier imports %s; it must stay standard library only", imp)
