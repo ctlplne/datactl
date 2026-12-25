@@ -217,6 +217,14 @@ type ObjectAccessReader interface {
 	ReadObjectAccess(ctx context.Context, objects []Ref, emit func(AccessFact) error) error
 }
 
+// Noter says, after a session was used, what was left out on purpose or could
+// not be known and is not an error: a listing that an optional permission would
+// have allowed, or parts that the provider does not reveal. The scan keeps the
+// notes with its coverage. They are safe text without values or names.
+type Noter interface {
+	Notes() []string
+}
+
 // ErrCursorExpired means the provider no longer accepts a delta cursor.
 var ErrCursorExpired = errors.New("connector: change cursor expired")
 

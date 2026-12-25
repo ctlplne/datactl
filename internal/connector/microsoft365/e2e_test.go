@@ -438,6 +438,30 @@ func TestChangeScansAndGapsThroughTheProduct(t *testing.T) {
 		t.Errorf("group: %+v", detail)
 	}
 
+	// The operator sees what is closed, since when, why and how much is under it.
+	var closed api.Page[access.GapInfo]
+	admin.Must("GET", "/api/v1/sources/"+src.ID+"/access-gaps?limit=2", nil, &closed)
+	if len(closed.Items) != 2 || closed.Next == "" {
+		t.Fatalf("first page: %+v", closed)
+	}
+	var rest api.Page[access.GapInfo]
+	admin.Must("GET", "/api/v1/sources/"+src.ID+"/access-gaps?after="+closed.Next, nil, &rest)
+	seen := map[string]int64{}
+	for _, g := range append(closed.Items, rest.Items...) {
+		if g.Since.IsZero() || g.Reason == "" || (g.Object == "") == (g.Group == "") {
+			t.Errorf("%+v", g)
+		}
+		seen[g.Kind+" "+g.Type+" "+g.Name] = g.Objects
+	}
+	if len(seen) != 3 || rest.Next != "" || seen["object site sites/Other"] != 3 || seen["object onedrive onedrive/kim@contoso.example"] != 3 || seen["group group Group "+staff] == 0 {
+		t.Errorf("gaps: %v", seen)
+	}
+	// Somebody who may not read the access of this source learns nothing.
+	outsider := admin.Join("eve@halden.example", apitest.Role("ai_developer"))
+	if status, _ := outsider.Do("GET", "/api/v1/sources/"+src.ID+"/access-gaps", nil, nil); status != 403 && status != 404 {
+		t.Errorf("status %d", status)
+	}
+
 	// Everything answers again: the gaps go.
 	f.Hook = nil
 	f.Edit(func() { f.Sites[1].Denied, f.Groups[0].Denied = false, false })

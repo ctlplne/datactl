@@ -78,7 +78,7 @@ Users come from `ACL LIST`: enabled or not, `nopass`, key permissions and rules 
 
 The differential test creates 40 random ACL users (key patterns with and without `%R` and `%W`, command categories and single commands, in different orders), logs in as each, tries the commands for reading, writing and deleting on keys of the hash and string collections, and compares with the evaluator: 468 comparisons, no mismatch; the server allowed 132 of them.
 
-Not read: ACL selectors are evaluated by the server through `ACL DRYRUN` only for the representative keys; pub/sub channel permissions are not part of the facts; on Redis before 7.0 and Valkey before 7.2 `ACL DRYRUN` does not exist and the read returns the users without grants and the error `incomplete`.
+Not read: ACL selectors are evaluated by the server through `ACL DRYRUN` only for the representative keys; pub/sub channel permissions are not part of the facts; on Redis before 7.0 and Valkey before 7.2 `ACL DRYRUN` does not exist, as when the scan user may not call it: the users are read and each database is reported as a gap, so that answers about it say that the rights could not be read.
 
 ## Failures
 

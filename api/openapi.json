@@ -7552,6 +7552,59 @@
         ],
         "type": "object"
       },
+      "GapInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "An object with everything inside it, or the members of a group",
+            "enum": [
+              "object",
+              "group"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The path of the object, or the name of the group",
+            "type": "string"
+          },
+          "object_id": {
+            "type": "string"
+          },
+          "objects": {
+            "description": "Objects under the closed one, itself included; for a group, the objects that are granted to it or to a group it is in",
+            "format": "int64",
+            "type": "integer"
+          },
+          "principal_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "since": {
+            "description": "When a permission read first could not look into it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "The kind of the object or principal, such as site, bucket or group",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "type",
+          "since",
+          "reason",
+          "objects"
+        ],
+        "type": "object"
+      },
       "GapsOut": {
         "additionalProperties": false,
         "properties": {
@@ -11614,6 +11667,28 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/Finding"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "Pass as after to get the next page; absent on the last page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageGapInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GapInfo"
             },
             "type": [
               "array",
@@ -41143,6 +41218,132 @@
         ],
         "x-datactl-access": "permission",
         "x-datactl-permission": "sources.manage"
+      }
+    },
+    "/api/v1/sources/{id}/access-gaps": {
+      "get": {
+        "description": "Each entry says what is closed, since when, why, and how many objects it affects. What was known there is kept and shown as unconfirmed.",
+        "operationId": "list-source-access-gaps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Page size",
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageGapInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show what of a source the permission reads cannot look into",
+        "tags": [
+          "Access"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "access.read"
       }
     },
     "/api/v1/sources/{id}/activity-feeds": {

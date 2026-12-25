@@ -82,7 +82,17 @@ func (a *accessEmitter) grant(g connector.Grant, p principalRef) error {
 	return a.emit(connector.AccessFact{Grant: &g})
 }
 
-func (a *accessEmitter) fail(err error) { a.errs = append(a.errs, err) }
+// fail records what broke off for the whole account, so that nothing of it is
+// taken for gone.
+func (a *accessEmitter) fail(err error) {
+	a.errs = append(a.errs, fmt.Errorf("%w: %w", connector.ErrIncomplete, err))
+}
+
+// closed reports one container or path whose permissions could not be read.
+// What was known about it stays, and the rest of the account is read as usual.
+func (a *accessEmitter) closed(object, why string) error {
+	return a.emit(connector.AccessFact{Gap: &connector.Gap{Object: object, Reason: why}})
+}
 
 func cloneMap(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m)+4)
@@ -138,8 +148,10 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	var usable []containerInfo
 	for _, c := range cs {
 		if c.state != connector.StatePresent || c.err != nil {
-			if c.err != nil {
-				a.fail(fmt.Errorf("container %s: %w", c.name, c.err))
+			if c.err != nil && !errors.Is(c.err, connector.ErrNotFound) {
+				if err := a.closed(s.containerID(c.name), "the container could not be read"); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -228,8 +240,7 @@ func (a *accessEmitter) container(ctx context.Context, c containerInfo, prot map
 	// Stored access policies.
 	var ids signedIdentifiers
 	if err := s.getXML(ctx, "GetContainerACL", call{method: http.MethodGet, base: s.set.blob, path: blobPath(c.name, ""), query: url.Values{"restype": {"container"}, "comp": {"acl"}}}, &ids); err != nil {
-		a.fail(fmt.Errorf("container %s stored access policies: %w", c.name, err))
-		return nil
+		return a.closed(cid, "the stored access policies of the container could not be read")
 	}
 	for _, it := range ids.Items {
 		var actions []string

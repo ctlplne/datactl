@@ -184,7 +184,8 @@ func (s *session) siteList(ctx context.Context) ([]siteEntry, error) {
 				if err != nil {
 					return nil, err
 				}
-				out = append(out, siteEntry{site: site{ID: ref, Name: ref}, key: siteKey(ref, ref), state: state, note: note})
+				// Named as when it could be read, so that paths and scopes hold.
+				out = append(out, siteEntry{site: site{ID: ref, Name: ref[strings.LastIndexByte(ref, '/')+1:]}, key: siteKey(ref, ref), state: state, note: note})
 				continue
 			}
 			out = append(out, siteEntry{site: x, key: siteKey(ref, x.ID)})

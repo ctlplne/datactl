@@ -37,7 +37,8 @@ What datactl does with each data source and channel, and what that has been trie
 | Elasticsearch and DynamoDB | planned | none | Nothing |
 | Snowflake, BigQuery, Redshift, Databricks | planned | none | Nothing |
 | Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | stand-in | A stand-in written here. Never a tenant. |
-| Slack, Box, Dropbox | planned | none | Nothing |
+| Slack | implemented | none | A stand-in written here. Never a workspace. |
+| Box, Dropbox | planned | none | Nothing |
 | Salesforce, ServiceNow, Jira, Confluence | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |
 | Entra ID, Okta, cloud IAM, SaaS identities | planned | none | Nothing |
@@ -262,6 +263,16 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real tenant. Chats, OneNote, mailbox delegation and permissions of lists are not read. |
 | Ledger row | `sources.microsoft365` |
 | Read | [microsoft365.md](../operators/sources/microsoft365.md) |
+
+### Slack
+
+| | |
+|---|---|
+| Works | Channels, threads, files, guests, shared channels, public links, user groups, activity from the audit log and change scans against the stand-in. |
+| Partial | Without Enterprise Grid, private channels that the account is not in are not seen. Sharing changes on older files wait for a full scan. |
+| Missing or unproven | A real workspace. Apps and their scopes, the Discovery API, reactions and calls are not read. |
+| Ledger row | `sources.slack` |
+| Read | [slack.md](../operators/sources/slack.md) |
 
 ## Channels
 

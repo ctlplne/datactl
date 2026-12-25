@@ -167,7 +167,7 @@ The account key (while shared key authorisation is allowed) is shown as a group 
 
 ## Load and cost
 
-Azure bills storage transactions. A listing page is one "list and create container" operation per call; reads are read operations. Counts per run: about one request per 5000 names per container for listing, 1 per container for ACLs and about ten for the account with the management plane. Content reads are ranged and bounded by the plan, so the bytes follow the sampling plan and not the blob sizes. Data Lake ACL reads cost one request per file or folder and are capped by `max_acl_reads`; what remains is reported as incomplete. The connector does not estimate prices.
+Azure bills storage transactions. A listing page is one "list and create container" operation per call; reads are read operations. Counts per run: about one request per 5000 names per container for listing, 1 per container for ACLs and about ten for the account with the management plane. Content reads are ranged and bounded by the plan, so the bytes follow the sampling plan and not the blob sizes. Data Lake ACL reads cost one request per file or folder and are capped by `max_acl_reads`; each path that remains is reported as not read (a gap). The connector does not estimate prices.
 
 Throttling: answers 429 and 503, `ServerBusy` and connection failures are retried up to six times with exponential backoff, jitter and the server's `Retry-After` (at most 60 seconds). If the service keeps refusing, the container is reported as `throttled`, the run ends with `ErrThrottled` and the resume point stays valid. The budget sets concurrency (default 4), request rate (default 50 per second) and the byte rate of content reads. Memory is bounded by the page size.
 
@@ -193,7 +193,7 @@ Throttling: answers 429 and 503, `ServerBusy` and connection failures are retrie
 | `ErrKeyUnavailable` | The blob uses a customer-provided key. |
 | `ErrChanged` | The blob is no longer the listed revision (a failed `If-Match`, or another ETag in the answer). |
 | `connector.ErrNotFound` | The blob or container is gone. |
-| `connector.ErrIncomplete` | A read emitted valid facts but could not cover everything, for example the ACL budget. |
+| `connector.ErrIncomplete` | Something that concerns the whole account could not be read, such as the role assignments. Nothing is ended. A single container or path that refuses, or lies past the ACL budget, is a gap instead: what was known about it stays and is shown as unconfirmed. |
 
 Errors name the operation and the service's error code only. Query strings, SAS tokens, signatures, keys, tokens and response messages never appear in errors, reports or logs; a test provokes failures in every mode and searches the output for them.
 

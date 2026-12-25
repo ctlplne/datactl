@@ -1446,8 +1446,67 @@ capabilities:
         kind: stand_in
         run: ci-51839820196
     unproven: "Never run against a Microsoft 365 tenant. An expiry of a link cannot be set."
+  - id: sources.slack
+    title: "Discover Slack channels, messages and files and who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "a Slack workspace, and an Enterprise Grid organisation"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/slack.md]
+    proof:
+      - test: internal/connector/slack.TestDiscoverListsChannelsDaysAndFiles
+        asserts: "channels, days of messages and files are listed, direct messages only when switched on"
+        kind: stand_in
+      - test: internal/connector/slack.TestEffectiveReadersMatchTheDocumentation
+        asserts: "in 60 made-up workspaces the readers equal those of an evaluator written separately from Slack's help pages, before and after a removal"
+        kind: stand_in
+      - test: internal/connector/slack.TestMembersThatCannotBeListedAreUnknownAndAGap
+        asserts: "members that cannot be listed are shown as unknown and recorded as a gap"
+        kind: stand_in
+      - test: internal/connector/slack.TestChangesFeedSeesNewEditedAndDeletedMessages
+        asserts: "new, edited and deleted messages within the window are noticed by a scan of changes"
+        kind: stand_in
+      - test: internal/connector/slack.TestCheckNamesTheMissingScope
+        asserts: "the check names the missing scope for each operation"
+        kind: stand_in
+      - test: internal/connector/slack.TestReadingSendsOnlyDocumentedReadsAndLeaksNothing
+        asserts: "scanning sends only documented read requests to Slack's hosts and reports neither message text nor link addresses"
+        kind: stand_in
+    unproven: "Never run against a Slack workspace. Whether history messages carry reply counts, and which hosts serve files, have to be confirmed there."
+    support:
+      group: "source"
+      name: "Slack"
+      tried: "A stand-in written here. Never a workspace."
+      works: "Channels, threads, files, guests, shared channels, public links, user groups, activity from the audit log and change scans against the stand-in."
+      partial: "Without Enterprise Grid, private channels that the account is not in are not seen. Sharing changes on older files wait for a full scan."
+      missing: "A real workspace. Apps and their scopes, the Discovery API, reactions and calls are not read."
+  - id: sources.slack.changes
+    title: "Revoke a public Slack file link or remove a guest from a channel after review"
+    section: "9"
+    stage: D2
+    roles: [data_engineer, approver]
+    status: implemented
+    evidence: none
+    counterpart: "a Slack workspace"
+    surfaces:
+      docs: [docs/operators/sources/slack.md]
+    proof:
+      - test: internal/connector/slack.TestFromScanToVerifiedChanges
+        asserts: "through the product: scan, classify, propose, approve, revoke a link and remove a guest, observe"
+        kind: stand_in
+      - test: internal/connector/slack.TestWhatIsNotRemoved
+        asserts: "full members, the general channel and channels that the account is not in are refused"
+        kind: stand_in
+      - test: internal/connector/slack.TestColleaguesAndLostAnswers
+        asserts: "a change made meanwhile is noticed and an unconfirmed write is not called done"
+        kind: stand_in
+    unproven: "Never run against a Slack workspace. Neither change can be taken back by datactl."
   - id: sources.catalog.collaboration
-    title: "Discover Slack, Box and Dropbox content and sharing"
+    title: "Discover Box and Dropbox content and sharing"
     section: "6"
     stage: D2
     roles: [data_engineer]
@@ -1455,11 +1514,11 @@ capabilities:
     evidence: none
     support:
       group: "source"
-      name: "Slack, Box, Dropbox"
+      name: "Box, Dropbox"
       tried: "Nothing"
       works: "Nothing"
       partial: "Nothing"
-      missing: "No connector for Slack, Box or Dropbox. Google Workspace has a row of its own, not run against a tenant."
+      missing: "No connector for Box or Dropbox. Google Workspace and Slack have rows of their own, not run against a tenant."
   - id: sources.catalog.business_apps
     title: "Discover Salesforce, ServiceNow, Jira and Confluence records and permissions"
     section: "6"
@@ -1796,7 +1855,7 @@ capabilities:
     counterpart: "PostgreSQL 16"
     surfaces:
       console: ["/principals/*", "/explore/objects/:id/access/:principal"]
-      api: [list-object-access, explain-object-access, list-principals, get-principal, list-principal-reach, link-principal, list-identities]
+      api: [list-object-access, explain-object-access, list-source-access-gaps, list-principals, get-principal, list-principal-reach, link-principal, list-identities]
     proof:
       - test: internal/access.TestAnswersMatchPostgreSQL
         asserts: "every answer is compared with a real login that tries to read"

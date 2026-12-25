@@ -81,6 +81,8 @@ func rulesFor(kind string) *rules {
 		return &mongoRules
 	case "microsoft365":
 		return &microsoft365Rules
+	case "slack":
+		return &slackRules
 	case "snowflake":
 		return &snowflakeRules
 	case "bigquery":
@@ -615,4 +617,22 @@ var bigqueryRules = rules{
 		return out
 	},
 	missing: "IAM deny policies, principal access boundaries, VPC Service Controls, the members of groups and domains, who may read columns with a policy tag and the grantees of row access policies are not read.",
+}
+
+// Slack -----------------------------------------------------------------------
+
+// Rights are additive. A channel passes its members on to the messages in it; a
+// file has its own grants, since being listed under a workspace says nothing
+// about who reads it. A public link is for whoever has it and does not make
+// every account a reader.
+var slackRules = rules{
+	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Condition },
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	joins:   func(*Principal, *Principal) bool { return false },
+	missing: "Shares of a file into private conversations that the scanning account is not in are not reported by Slack, and private channels that it is not in are seen only on Enterprise Grid. Exports and data access that an owner has set up are not evaluated.",
 }

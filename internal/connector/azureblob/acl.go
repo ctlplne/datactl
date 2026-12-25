@@ -178,32 +178,28 @@ func (s *session) listPaths(ctx context.Context, container string, fn func(dfsPa
 
 // acls emits the ACL grants of one file system of a hierarchical namespace
 // account. Each ACL costs one request, bounded by max_acl_reads; whatever is
-// left unread is reported as incomplete.
+// left unread is a gap.
 func (a *accessEmitter) acls(ctx context.Context, c containerInfo, scope connector.Scope) error {
 	s := a.s
 	budget := s.set.maxACL
 	root, err := s.getACL(ctx, c.name, "")
 	if err != nil {
-		a.fail(fmt.Errorf("container %s root ACL: %w", c.name, err))
-		return nil
+		return a.closed(s.containerID(c.name), "the access control list of the container could not be read")
 	}
 	dirs := map[string]*dirACL{"": root}
-	unread, denied := 0, 0
 	err = s.listPaths(ctx, c.name, func(p dfsPath) error {
 		name := strings.Trim(p.name, "/")
 		if ok, _ := scope.Match(c.name + "/" + name); !ok && (!p.dir || !scope.MayContain(c.name+"/"+name)) {
 			return nil
 		}
 		if budget <= 0 {
-			unread++
-			return nil
+			return a.closed(s.objectID(c.name, name, ""), "max_acl_reads was reached before the access control list was read")
 		}
 		budget--
 		t, err := s.getACL(ctx, c.name, name)
 		switch {
 		case errors.Is(err, connector.ErrDenied):
-			denied++
-			return nil
+			return a.closed(s.objectID(c.name, name, ""), "the access control list could not be read")
 		case errors.Is(err, connector.ErrNotFound):
 			return nil // removed since the listing
 		case err != nil:
@@ -225,20 +221,10 @@ func (a *accessEmitter) acls(ctx context.Context, c containerInfo, scope connect
 		}
 		return a.aclGrants(c, name, p.dir, t, chain)
 	})
-	if err != nil {
-		if errors.Is(err, connector.ErrDenied) || errors.Is(err, ErrThrottled) {
-			a.fail(fmt.Errorf("container %s file and folder ACLs: %w", c.name, err))
-			return nil
-		}
-		return err
+	if errors.Is(err, connector.ErrDenied) || errors.Is(err, ErrThrottled) {
+		return a.closed(s.containerID(c.name), "the files and folders of the container could not be listed")
 	}
-	if denied > 0 {
-		a.fail(fmt.Errorf("container %s: the ACLs of %d paths could not be read: %w", c.name, denied, connector.ErrDenied))
-	}
-	if unread > 0 {
-		a.fail(fmt.Errorf("%w: the ACLs of %d paths in container %s were not read (max_acl_reads=%d)", connector.ErrIncomplete, unread, c.name, s.set.maxACL))
-	}
-	return nil
+	return err
 }
 
 func parentOf(name string) string {

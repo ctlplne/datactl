@@ -122,7 +122,15 @@ func (s *session) databases(ctx context.Context) (out []dbEntry, partial bool, e
 // collections only may not run listCollections; then the names come from the
 // authorized listing and carry no UUIDs.
 func (s *session) collections(ctx context.Context, db string) ([]collEntry, error) {
+	out, _, err := s.listCollections(ctx, db)
+	return out, err
+}
+
+// listCollections also says whether the list is whole. An account that may not
+// list a database is shown the collections that it has a right on.
+func (s *session) listCollections(ctx context.Context, db string) ([]collEntry, bool, error) {
 	var out []collEntry
+	whole := true
 	err := s.each(ctx, db, bson.D{{Key: "listCollections", Value: 1}}, func(d bson.Raw) error {
 		e := collEntry{db: db, name: str(d, "name"), typ: str(d, "type")}
 		if o, err := d.LookupErr("options"); err == nil {
@@ -140,7 +148,7 @@ func (s *session) collections(ctx context.Context, db string) ([]collEntry, erro
 	})
 	err = unwrapCallback(err)
 	if KindOf(err) == ErrPermission {
-		out = nil
+		out, whole = nil, false
 		err = s.each(ctx, db, bson.D{{Key: "listCollections", Value: 1}, {Key: "nameOnly", Value: true}, {Key: "authorizedCollections", Value: true}}, func(d bson.Raw) error {
 			out = append(out, collEntry{db: db, name: str(d, "name"), typ: str(d, "type"), namedBy: true})
 			return nil
@@ -148,10 +156,10 @@ func (s *session) collections(ctx context.Context, db string) ([]collEntry, erro
 		err = unwrapCallback(err)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
-	return out, nil
+	return out, whole, nil
 }
 
 func (e collEntry) id() string {

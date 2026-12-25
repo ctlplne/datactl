@@ -173,7 +173,7 @@ A read of an object that is no longer live makes one more request (`objects.get`
 
 ## Load and cost
 
-Counts per run: one list request per 1000 objects (a Class A operation), one request per bucket for settings and for IAM, one per managed folder, and about two for a whole check. Object ACLs come with the listing at no request of their own and are bounded by `max_acl_objects`; what remains is reported as incomplete. Reads are ranged and bounded by the plan. The connector does not estimate prices.
+Counts per run: one list request per 1000 objects (a Class A operation), one request per bucket for settings and for IAM, one per managed folder, and about two for a whole check. Object ACLs come with the listing at no request of their own and are bounded by `max_acl_objects`; each object that remains is reported as not read (a gap). Reads are ranged and bounded by the plan. The connector does not estimate prices.
 
 Throttling: 429, 503 and 403 `rateLimitExceeded` are retried up to six times with exponential backoff, jitter and `Retry-After` (at most 60 seconds). If the service keeps refusing, the bucket is `throttled` and the run ends with `ErrThrottled`; the resume point stays valid. The budget sets concurrency (default 4), request rate (default 50 per second) and the byte rate of reads. Memory is bounded by the page size, and by 20,000 managed folders per bucket.
 
@@ -198,7 +198,7 @@ Throttling: 429, 503 and 403 `rateLimitExceeded` are retried up to six times wit
 | `ErrChanged` | The object is no longer the listed generation. |
 | `ErrSoftDeleted` | There is no live object and a soft-delete policy still holds the generation. It also matches `connector.ErrNotFound`. |
 | `connector.ErrNotFound` | The service reports no such object or bucket. If the identity may not look up soft-deleted objects, the message says that whether one is held could not be read. |
-| `connector.ErrIncomplete` | Valid facts, but not everything in scope, for example the ACL budget or a managed folder name with a pattern character. |
+| `connector.ErrIncomplete` | Something that concerns the whole project could not be read: the project IAM policy or the HMAC keys. Nothing is ended. A single bucket or object that cannot be read, including a managed folder name with a pattern character and objects past `max_acl_objects`, is a gap instead: what was known about it stays and is shown as unconfirmed. |
 
 Errors name the operation and the service's error reason only. Tokens, keys, signed assertions and response messages never appear in errors, reports or logs; a test provokes failures in every path and searches the output for them.
 

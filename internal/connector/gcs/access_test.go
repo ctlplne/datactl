@@ -117,8 +117,8 @@ func TestManagedFolderIAMBecomesAPrefixGrant(t *testing.T) {
 	setPolicy(f, "data/managed/finance/", binding("roles/storage.objectViewer", "group:cfo@example.test"))
 	s, _ := newTestSession(t, f, nil, nil)
 	facts, err := readAccess(t, s, connector.Scope{})
-	if !errors.Is(err, connector.ErrIncomplete) {
-		t.Fatalf("a folder name that cannot be matched must be reported: %v", err)
+	if err != nil || !slices.Equal(gaps(facts), []string{"gs://data"}) {
+		t.Fatalf("a folder name that cannot be matched must be reported: %v %q", err, gaps(facts))
 	}
 	gs := grantsOf(facts, "managed_folder_iam")
 	if len(gs) != 1 || gs[0].Resource != "gs://data" || gs[0].Attributes["resource_scope"] != "objects" || gs[0].Attributes["key_pattern"] != "finance/*" || gs[0].Attributes["managed_folder"] != "finance/" {
@@ -205,8 +205,8 @@ func TestACLsApplyOnlyWhileUniformAccessIsOff(t *testing.T) {
 	}
 	// The ACL budget names the gap.
 	s2, _ := newTestSession(t, f, map[string]string{"max_acl_objects": "1"}, nil)
-	if _, err := readAccess(t, s2, connector.Scope{}); !errors.Is(err, connector.ErrIncomplete) {
-		t.Fatalf("err = %v", err)
+	if facts, err := readAccess(t, s2, connector.Scope{}); err != nil || len(gaps(facts)) == 0 {
+		t.Fatalf("err = %v, gaps %q", err, gaps(facts))
 	}
 }
 
@@ -215,8 +215,8 @@ func TestPermissionLossInAccessReadsIsReported(t *testing.T) {
 	f.addBucket("data", nil) // no policy: the fake answers 403
 	s, _ := newTestSession(t, f, nil, nil)
 	facts, err := readAccess(t, s, connector.Scope{})
-	if !errors.Is(err, connector.ErrDenied) || !strings.Contains(err.Error(), "bucket data IAM policy") {
-		t.Fatalf("err = %v facts=%d", err, len(facts))
+	if err != nil || !slices.Equal(gaps(facts), []string{"gs://data"}) {
+		t.Fatalf("err = %v facts=%d gaps %q", err, len(facts), gaps(facts))
 	}
 }
 

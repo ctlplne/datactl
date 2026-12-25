@@ -55,7 +55,13 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		if d.notVisible || !scope.MayContain(d.name) {
 			continue
 		}
-		cs, err := s.collections(ctx, d.name)
+		cs, whole, err := s.listCollections(ctx, d.name)
+		if err == nil && !whole || KindOf(err) == ErrPermission {
+			// What is not listed is not gone.
+			if gerr := emit(connector.AccessFact{Gap: &connector.Gap{Object: dbID(d.name), Reason: "the account may not list the collections of the database"}}); gerr != nil {
+				return gerr
+			}
+		}
 		if err != nil {
 			if KindOf(err) == ErrPermission || KindOf(err) == ErrNotFound {
 				world = append(world, objects{db: d.name})

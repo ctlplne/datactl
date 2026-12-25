@@ -3,7 +3,6 @@ package redis
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -132,7 +131,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 			return err
 		}
 	}
-	var incomplete []string
+	evaluated := true
 	for _, u := range users {
 		var cmds [][]string
 		type q struct {
@@ -167,7 +166,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 			}
 			for i, r := range rs {
 				if e := r.err(); e != nil {
-					incomplete = append(incomplete, "ACL DRYRUN is not available on this server (Redis before 7.0, Valkey before 7.2): the rights of users cannot be evaluated")
+					evaluated = false
 					goto done
 				}
 				x := qs[start+i]
@@ -210,8 +209,18 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		}
 	}
 done:
-	if len(incomplete) > 0 {
-		return fmt.Errorf("%w: %s", connector.ErrIncomplete, slices.Compact(incomplete)[0])
+	if evaluated {
+		return nil
+	}
+	// Without ACL DRYRUN (Redis before 7.0, Valkey before 7.2, or a scan user
+	// who may not call it) nobody's rights on the keys are known. Each database
+	// says so; users are still reported, and removed ones still end.
+	for _, tg := range targets {
+		if tg.typ == "" {
+			if err := emit(connector.AccessFact{Gap: &connector.Gap{Object: tg.id, Reason: "ACL DRYRUN is not available: the rights of users on the keys cannot be evaluated"}}); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

@@ -42,6 +42,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/s3"
+	"github.com/ctlplne/datactl/internal/connector/slack"
 	"github.com/ctlplne/datactl/internal/connector/snowflake"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
@@ -83,6 +84,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	gcs.Register()
 	gcpproject.Register()
 	microsoft365.Register()
+	slack.Register()
 	googleworkspace.Register()
 	snowflake.Register()
 	bigquery.Register()

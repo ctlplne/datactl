@@ -66,6 +66,28 @@ func (s *Service) Register(a *api.API) {
 			}
 			return &body[ObjectAccess]{*o}, nil
 		})
+	type gapsIn struct {
+		api.PathID
+		api.Limit
+		After string `query:"after" maxLength:"40"`
+	}
+	api.Register(a, api.Op{ID: "list-source-access-gaps", Method: http.MethodGet, Path: "/api/v1/sources/{id}/access-gaps", Tag: tag, Permission: authz.AccessRead, Scoped: true,
+		Summary: "Show what of a source the permission reads cannot look into", Description: "Each entry says what is closed, since when, why, and how many objects it affects. What was known there is kept and shown as unconfirmed."},
+		func(ctx context.Context, p *authn.Principal, in *gapsIn) (*body[api.Page[GapInfo]], error) {
+			source, err := ids.Parse("src", in.ID)
+			if err != nil {
+				return nil, err
+			}
+			after, err := optional("gap", in.After)
+			if err != nil {
+				return nil, err
+			}
+			list, err := s.Gaps(ctx, p, source, after, in.Limit.Limit+1)
+			if err != nil {
+				return nil, err
+			}
+			return &body[api.Page[GapInfo]]{api.PageOf(list, in.Limit.Limit, func(g GapInfo) string { return g.ID })}, nil
+		})
 	type explainIn struct {
 		api.PathID
 		Principal string    `path:"principal" maxLength:"40"`

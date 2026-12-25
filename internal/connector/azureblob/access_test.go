@@ -323,9 +323,11 @@ func TestReadAccessPermissionLossIsAnErrorNotSilence(t *testing.T) {
 		return false
 	})
 	s, _ := newTestSession(t, f, map[string]string{"management_endpoint": f.srv.URL, "subscription_id": "sub1", "resource_group": "rg1"}, nil)
-	_, err := readAccess(t, s, connector.Scope{})
-	if !errors.Is(err, connector.ErrDenied) {
-		t.Fatalf("err = %v", err)
+	facts, err := readAccess(t, s, connector.Scope{})
+	// The role assignments concern the whole account: nothing may be ended. The
+	// refused stored policies concern their containers, which say so.
+	if !errors.Is(err, connector.ErrIncomplete) || len(gaps(facts)) == 0 {
+		t.Fatalf("err = %v, gaps %q", err, gaps(facts))
 	}
 	if !strings.Contains(err.Error(), "role assignments") {
 		t.Fatalf("the unreadable role assignments (404 in this fake) must be named: %v", err)
@@ -404,9 +406,9 @@ func TestDataLakeACLBudgetAndDenialAreReported(t *testing.T) {
 	f.dfs["fs/b"]["deny"] = "1"
 	f.mu.Unlock()
 	s, _ := newTestSession(t, f, map[string]string{"dfs_endpoint": f.srv.URL + "/dfs", "max_acl_reads": "2"}, nil)
-	_, err := readAccess(t, s, connector.Scope{})
-	if !errors.Is(err, connector.ErrDenied) || !errors.Is(err, connector.ErrIncomplete) {
-		t.Fatalf("err = %v", err)
+	facts, err := readAccess(t, s, connector.Scope{})
+	if err != nil || len(gaps(facts)) != 2 {
+		t.Fatalf("err = %v, gaps %q", err, gaps(facts))
 	}
 	// Without a data lake endpoint on a hierarchical account, the gap is named.
 	s2, _ := newTestSession(t, f, map[string]string{"endpoint": f.srv.URL, "account": "acct1"}, nil)

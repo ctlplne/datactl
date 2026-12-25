@@ -127,7 +127,17 @@ func (a *accessEmitter) grant(g connector.Grant, p principalRef) error {
 	return a.emit(connector.AccessFact{Grant: &g})
 }
 
-func (a *accessEmitter) fail(err error) { a.errs = append(a.errs, err) }
+// fail records what broke off for the whole project, so that nothing of it is
+// taken for gone.
+func (a *accessEmitter) fail(err error) {
+	a.errs = append(a.errs, fmt.Errorf("%w: %w", connector.ErrIncomplete, err))
+}
+
+// closed reports one bucket or object whose permissions could not be read. What
+// was known about it stays, and the rest of the project is read as usual.
+func (a *accessEmitter) closed(object, why string) error {
+	return a.emit(connector.AccessFact{Gap: &connector.Gap{Object: object, Reason: why}})
+}
 
 func cloneMap(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m)+4)
@@ -169,8 +179,10 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	}
 	for _, b := range bs {
 		if !b.known {
-			if b.err != nil {
-				a.fail(fmt.Errorf("bucket %s: %w", b.name, b.err))
+			if b.err != nil && !errors.Is(b.err, connector.ErrNotFound) {
+				if err := a.closed(bucketID(b.name), "the bucket could not be read"); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -308,7 +320,9 @@ func (a *accessEmitter) bucket(ctx context.Context, b bucketInfo, project *polic
 		"uniform_bucket_level_access": prot["uniform_bucket_level_access"], "public_access_prevention": prot["public_access_prevention"]}}
 	// Bucket IAM.
 	if p, err := a.iamPolicy(ctx, "GetBucketIamPolicy", bucketPath(b.name, "iam")); err != nil {
-		a.fail(fmt.Errorf("bucket %s IAM policy: %w", b.name, err))
+		if err := a.closed(bucketID(b.name), "the IAM policy of the bucket could not be read"); err != nil {
+			return err
+		}
 	} else {
 		t := base
 		t.source, t.ref = "bucket_iam", "bucketiam:"+b.name
@@ -335,7 +349,9 @@ func (a *accessEmitter) bucket(ctx context.Context, b bucketInfo, project *polic
 		return nil
 	}
 	if b.j.IAMConfiguration == nil || b.j.IAMConfiguration.UBLA == nil {
-		a.fail(fmt.Errorf("bucket %s: whether ACLs apply is unknown because uniform bucket-level access was not reported", b.name))
+		if err := a.closed(bucketID(b.name), "whether ACLs apply is unknown because uniform bucket-level access was not reported"); err != nil {
+			return err
+		}
 	}
 	return a.acls(ctx, b, base, scope)
 }
@@ -344,24 +360,30 @@ func (a *accessEmitter) managedFolderIAM(ctx context.Context, b bucketInfo, base
 	names, err := a.s.managedFolders(ctx, b.name)
 	if err != nil && !errors.Is(err, connector.ErrIncomplete) {
 		if errors.Is(err, connector.ErrDenied) {
-			a.fail(fmt.Errorf("bucket %s managed folders: %w", b.name, err))
+			return a.closed(base.resource, "the managed folders of the bucket could not be listed")
 		}
 		return nil // not supported on this bucket is not a gap
 	}
 	if err != nil {
-		a.fail(err)
+		if err := a.closed(base.resource, "the bucket has more managed folders than are read"); err != nil {
+			return err
+		}
 	}
 	for _, n := range names {
 		if ok, _ := scope.Match(b.name + "/" + n); !ok && !scope.MayContain(b.name+"/"+n) {
 			continue
 		}
 		if strings.ContainsAny(n, "*?") {
-			a.fail(fmt.Errorf("bucket %s: a managed folder name contains a pattern character and is not matched: %w", b.name, connector.ErrIncomplete))
+			if err := a.closed(base.resource, "a managed folder name contains a pattern character and is not matched"); err != nil {
+				return err
+			}
 			continue
 		}
 		p, err := a.iamPolicy(ctx, "GetManagedFolderIamPolicy", bucketPath(b.name, "managedFolders", url.PathEscape(n), "iam"))
 		if err != nil {
-			a.fail(fmt.Errorf("bucket %s managed folder IAM policy: %w", b.name, err))
+			if err := a.closed(base.resource, "the IAM policy of a managed folder could not be read"); err != nil {
+				return err
+			}
 			continue
 		}
 		t := base
@@ -413,8 +435,7 @@ var objectACLActions = map[string][]string{
 func (a *accessEmitter) aclGrant(resource string, e aclJSON, actions map[string][]string, base target, source, scope, pattern, native, cond string) error {
 	acts, ok := actions[e.Role]
 	if !ok {
-		a.fail(fmt.Errorf("bucket %s: ACL role %q is not understood", base.bucket, e.Role))
-		return nil
+		return a.closed(resource, "an access control list names a role that is not understood")
 	}
 	who := aclPrincipal(e)
 	c := cond
@@ -441,8 +462,7 @@ func (a *accessEmitter) acls(ctx context.Context, b bucketInfo, base target, sco
 	s := a.s
 	var full bucketJSON
 	if err := s.getJSON(ctx, "GetBucketACL", call{method: http.MethodGet, base: s.set.api, path: bucketPath(b.name), query: url.Values{"projection": {"full"}}}, &full); err != nil {
-		a.fail(fmt.Errorf("bucket %s ACLs: %w", b.name, err))
-		return nil
+		return a.closed(bucketID(b.name), "the access control lists of the bucket could not be read")
 	}
 	for _, e := range full.ACL {
 		if err := a.aclGrant(bucketID(b.name), e, bucketACLActions, base, "bucket_acl", "all", "", "bucket ACL", ""); err != nil {
@@ -468,16 +488,17 @@ func (a *accessEmitter) acls(ctx context.Context, b bucketInfo, base target, sco
 		}
 		var l objectList
 		if err := s.getJSON(ctx, "ListObjectACLs", call{method: http.MethodGet, base: s.set.api, path: bucketPath(b.name, "o"), query: q}, &l); err != nil {
-			a.fail(fmt.Errorf("bucket %s object ACLs: %w", b.name, err))
-			return nil
+			return a.closed(bucketID(b.name), "the access control lists of the objects could not be read")
 		}
 		for _, o := range l.Items {
 			if ok, _ := scope.Match(b.name + "/" + o.Name); !ok {
 				continue
 			}
 			if read >= s.set.maxACL {
-				a.fail(fmt.Errorf("%w: object ACLs of bucket %s were read for %d objects only (max_acl_objects)", connector.ErrIncomplete, b.name, read))
-				return nil
+				if err := a.closed(objectID(b.name, o.Name, ""), "max_acl_objects was reached before the object was read"); err != nil {
+					return err
+				}
+				continue
 			}
 			read++
 			for _, e := range o.ACL {

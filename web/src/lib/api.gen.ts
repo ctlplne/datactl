@@ -3330,6 +3330,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/access-gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what of a source the permission reads cannot look into
+         * @description Each entry says what is closed, since when, why, and how many objects it affects. What was known there is kept and shown as unconfirmed.
+         */
+        get: operations["list-source-access-gaps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/activity-feeds": {
         parameters: {
             query?: never;
@@ -6110,6 +6130,31 @@ export interface components {
             /** Format: date-time */
             to: string;
         };
+        GapInfo: {
+            id: string;
+            /**
+             * @description An object with everything inside it, or the members of a group
+             * @enum {string}
+             */
+            kind: "object" | "group";
+            /** @description The path of the object, or the name of the group */
+            name: string;
+            object_id?: string;
+            /**
+             * Format: int64
+             * @description Objects under the closed one, itself included; for a group, the objects that are granted to it or to a group it is in
+             */
+            objects: number;
+            principal_id?: string;
+            reason: string;
+            /**
+             * Format: date-time
+             * @description When a permission read first could not look into it
+             */
+            since: string;
+            /** @description The kind of the object or principal, such as site, bucket or group */
+            type: string;
+        };
         GapsOut: {
             items: components["schemas"]["Gap"][];
         };
@@ -7315,6 +7360,11 @@ export interface components {
         };
         PageFinding: {
             items: components["schemas"]["Finding"][];
+            /** @description Pass as after to get the next page; absent on the last page */
+            next?: string;
+        };
+        PageGapInfo: {
+            items: components["schemas"]["GapInfo"][];
             /** @description Pass as after to get the next page; absent on the last page */
             next?: string;
         };
@@ -25427,6 +25477,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Source"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-source-access-gaps": {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageGapInfo"];
                 };
             };
             /** @description Bad Request */

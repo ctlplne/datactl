@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -113,6 +114,9 @@ type Counts struct {
 	// AccessGaps counts the objects and groups whose permissions could not be
 	// read. What was known under them stays, shown as unconfirmed.
 	AccessGaps int64 `json:"access_gaps,omitempty"`
+	// Notes say what the connector left out on purpose or could not know
+	// (connector.Noter).
+	Notes []string `json:"notes,omitempty"`
 	// Relisted says why a scan of changes listed everything instead:
 	// no_position, position_expired or mass_deletion_reported.
 	Relisted string `json:"relisted,omitempty"`
@@ -409,6 +413,8 @@ func (r *run) execute(ctx context.Context) error {
 		return err
 	}
 	defer s.Close()
+	// Runs before Close, after whatever the scan did with the session.
+	defer r.note(s)
 	kind := r.kind
 	if kind == "changes" {
 		done, err := r.changes(ctx, s)
@@ -436,6 +442,18 @@ func (r *run) execute(ctx context.Context) error {
 }
 
 const batchSize = 200
+
+func (r *run) note(s connector.Session) {
+	n, ok := s.(connector.Noter)
+	if !ok {
+		return
+	}
+	for _, v := range n.Notes() {
+		if len(r.counts.Notes) < 20 && !slices.Contains(r.counts.Notes, v) {
+			r.counts.Notes = append(r.counts.Notes, clip(v, 300))
+		}
+	}
+}
 
 func (r *run) discover(ctx context.Context, s connector.Session) error {
 	var batch []connector.Object
