@@ -216,3 +216,20 @@ func external(dsn string) (*Server, error) {
 	}
 	return srv, nil
 }
+
+// AsUser rewrites a DSN from NewDatabase to connect as another role. The
+// private server trusts local connections; an external server needs the role's
+// password in DATACTL_TEST_PG_ROLE_PASSWORD.
+func AsUser(t testing.TB, dsn, user string) string {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw := os.Getenv("DATACTL_TEST_PG_ROLE_PASSWORD"); pw != "" {
+		u.User = url.UserPassword(user, pw)
+	} else {
+		u.User = url.User(user)
+	}
+	return u.String()
+}

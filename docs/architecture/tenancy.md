@@ -12,5 +12,20 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 
 | Function | Purpose | Returns |
 |---|---|---|
+| `installation_state` | Tells the sign-in page whether the first administrator still has to be created | Instance ID and two flags |
+| `installation_open_claim` | Stores the hash of the one-time setup code printed by the installer | Whether it was stored |
+| `installation_claim` | Creates the first tenant when the setup code is right and unused | True or false |
+| `tenant_create` | Creates a tenant for a platform administrator; the caller is authorised first | Nothing |
+| `tenant_list` | Platform administration and schedulers list tenants | Platform metadata only |
+| `find_sign_in` | Finds which tenants an active account with this email belongs to | Tenant and user IDs |
+| `find_session` | Resolves a session token hash | Tenant and session IDs |
+| `find_api_token` | Resolves an API token hash | Tenant and token IDs |
+| `find_service` | Resolves a worker, gateway or agent token hash | Tenant and service IDs |
+| `find_invite` | Resolves an invitation token hash | Tenant and invitation IDs |
+| `throttle_record` | Counts failed sign-ins for a hashed key and computes the lockout | Lock end time |
+| `throttle_check` | Reads the lockout for a hashed key | Lock end time |
+| `jobs_claim` | Leases ready jobs fairly across tenants with a fencing token | Tenant, job and fence |
+| `jobs_expire` | Returns expired leases to the queue | Count |
+| `outbox_tenants` | Lists tenants with unpublished messages | Tenant IDs and oldest time |
 
-The table is filled as functions are added. A test compares this list with the functions in the database.
+Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. A test compares this list with the functions in the database.
