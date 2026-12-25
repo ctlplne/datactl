@@ -34,11 +34,26 @@ jobs:
         run: go vet ./...
       - name: Build
         run: make build
-      - name: Test with race detector and real PostgreSQL
+      - name: Restore the object store used by tests
+        id: minio
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/minio-bin
+          key: minio-9e49d5e7a648-mc-7394ce0dd2a8-${{ runner.os }}-${{ runner.arch }}
+      - name: Build the object store used by tests
+        if: steps.minio.outputs.cache-hit != 'true'
+        run: |
+          # Pinned source, checked against the Go checksum database. The project
+          # no longer publishes binaries.
+          export GOBIN="$HOME/minio-bin" GOFLAGS=
+          go install github.com/minio/minio@v0.0.0-20251015172955-9e49d5e7a648
+          go install github.com/minio/mc@v0.0.0-20250813083541-7394ce0dd2a8
+      - name: Test with race detector, real PostgreSQL and a real object store
         run: |
           for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
-          export PATH="$pgbin:$PATH"
+          export PATH="$HOME/minio-bin:$pgbin:$PATH"
           initdb --version
+          minio --version
           go test -race -count=1 ./...
       - name: Validate qualification ledgers
         run: make ledgers

@@ -55,4 +55,5 @@ Avro files are read by our own bounded reader in `internal/parse/avro.go`. The c
 
 | Tool or module | Licence | Used for |
 |---|---|---|
+| MinIO server and `mc` | AGPL-3.0 | A real S3-compatible store for connector tests and the evaluation lab, run as separate programs. Never linked, never shipped. |
 | `github.com/modelcontextprotocol/go-sdk` | MIT and Apache-2.0 | `internal/mcp/conformance` only: the official Model Context Protocol SDK, used as an independent client and server to prove `internal/mcp`. No product package imports it. Its transitive modules (`google/jsonschema-go`, `golang.org/x/oauth2`, `segmentio/encoding`, `yosida95/uritemplate`) are permissive and test-only. |

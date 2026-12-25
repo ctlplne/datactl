@@ -24,7 +24,7 @@ func fromStatx(s *unix.Statx_t) statInfo {
 const statxMask = unix.STATX_BASIC_STATS | unix.STATX_BTIME
 
 func fromStat(st *unix.Stat_t) statInfo {
-	return statInfo{dev: uint64(st.Dev), ino: st.Ino, rdev: uint64(st.Rdev), mode: uint32(st.Mode), nlink: uint64(st.Nlink), uid: st.Uid, gid: st.Gid,
+	return statInfo{dev: st.Dev, ino: st.Ino, rdev: st.Rdev, mode: st.Mode, nlink: uint64(st.Nlink), uid: st.Uid, gid: st.Gid, //nolint:unconvert // Nlink is 32 bits on arm64
 		size: st.Size, mtime: time.Unix(st.Mtim.Unix()).UTC(), ctime: time.Unix(st.Ctim.Unix()).UTC()}
 }
 
@@ -82,9 +82,9 @@ func fsTypeOf(fd int) (string, bool, error) {
 	if err := unix.Fstatfs(fd, &sf); err != nil {
 		return "", false, err
 	}
-	name, ok := fsMagic[int64(sf.Type)&0xFFFFFFFF]
+	name, ok := fsMagic[sf.Type&0xFFFFFFFF]
 	if !ok {
-		name = "unknown(0x" + strconv.FormatInt(int64(sf.Type)&0xFFFFFFFF, 16) + ")"
+		name = "unknown(0x" + strconv.FormatInt(sf.Type&0xFFFFFFFF, 16) + ")"
 	}
 	return name, sf.Flags&unix.ST_RDONLY != 0, nil
 }

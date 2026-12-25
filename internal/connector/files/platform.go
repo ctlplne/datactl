@@ -39,11 +39,10 @@ type ace struct {
 	kind   string // user, group, everyone, owner, owner_group, mask, other, guid
 	id     uint32 // uid or gid for user and group
 	hasID  bool
-	guid   string // for principals that are not local users or groups
+	guid   string //nolint:unused // principals that are not local users or groups; macOS only
 	rights uint32
 	deny   bool
-	flags  string // inheritance flags, as the platform writes them
-	raw    uint32 // platform rights bits before reduction
+	flags  string //nolint:unused // inheritance flags as macOS writes them
 }
 
 // undecoded reports ACLs that exist or could not be read but cannot be

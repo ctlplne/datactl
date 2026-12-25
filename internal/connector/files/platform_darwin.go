@@ -204,7 +204,7 @@ func parseFilesec(buf []byte) (*aclInfo, error) {
 		guid := e[0:16]
 		flags := binary.LittleEndian.Uint32(e[16:20])
 		rights := binary.LittleEndian.Uint32(e[20:24])
-		a := ace{raw: rights, deny: flags&0xf == 2}
+		a := ace{deny: flags&0xf == 2}
 		switch flags & 0xf {
 		case 1, 2:
 		default:
