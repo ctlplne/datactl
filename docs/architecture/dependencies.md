@@ -18,3 +18,4 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 
 | Tool or module | Licence | Used for |
 |---|---|---|
+| `github.com/modelcontextprotocol/go-sdk` | MIT and Apache-2.0 | `internal/mcp/conformance` only: the official Model Context Protocol SDK, used as an independent client and server to prove `internal/mcp`. No product package imports it. Its transitive modules (`google/jsonschema-go`, `golang.org/x/oauth2`, `segmentio/encoding`, `yosida95/uritemplate`) are permissive and test-only. |
