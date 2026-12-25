@@ -173,3 +173,60 @@ func TestShutdownReturnsWorkWithoutCountingAttempt(t *testing.T) {
 		t.Fatalf("after shutdown: %s with %d attempts", st, n)
 	}
 }
+
+// TestResumeTakesBackOnlyOwnWork restarts one of two nodes. Its job continues
+// at once, the other node keeps its own, and the killed process can no longer
+// write a result.
+func TestResumeTakesBackOnlyOwnWork(t *testing.T) {
+	e := dbtest.New(t)
+	tenant := e.NewTenant(t, "resume")
+	mine, _ := enqueue(t, e, tenant, jobs.Spec{Kind: "slow", Queue: "a"})
+	theirs, _ := enqueue(t, e, tenant, jobs.Spec{Kind: "slow", Queue: "b"})
+	const nodeA, nodeB = "0190a0aa-0000-7000-8000-00000000000a", "0190a0aa-0000-7000-8000-00000000000b"
+	gate := make(chan struct{})
+	var results sync.Map
+	node := func(id, process, queue string) (stop func()) {
+		r := jobs.NewRunner(e.DB, quiet(), jobs.Options{Owner: id + "/" + process, Queues: []string{queue}, Poll: 20 * time.Millisecond, Lease: 10 * time.Minute})
+		r.Handle("slow", func(context.Context, *jobs.Job) (any, error) {
+			results.Store(process+" started", true)
+			if process != "second" {
+				<-gate
+			}
+			return process, nil
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); r.Run(ctx) }()
+		return func() { cancel(); <-done }
+	}
+	stopFirst, stopOther := node(nodeA, "first", "a"), node(nodeB, "other", "b")
+	eventually(t, "both nodes work", func() bool {
+		_, a := results.Load("first started")
+		_, b := results.Load("other started")
+		return a && b
+	})
+	if n, err := jobs.Resume(context.Background(), e.DB, nodeA); err != nil || n != 1 {
+		t.Fatalf("resumed %d jobs: %v", n, err)
+	}
+	if n, err := jobs.Resume(context.Background(), e.DB, "0190"); err != nil || n != 0 {
+		t.Fatalf("a short prefix took back %d jobs: %v", n, err)
+	}
+	stopSecond := node(nodeA, "second", "a")
+	eventually(t, "the restarted node finishes the job long before the lease ends", func() bool {
+		st, _, _ := state(t, e, tenant, mine)
+		return st == "succeeded"
+	})
+	close(gate) // the first process was only thought dead and now reports
+	stopFirst()
+	stopSecond()
+	stopOther()
+	var result string
+	if err := e.DB.ReadTenant(context.Background(), tenant, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, "SELECT result #>> '{}' FROM jobs WHERE id = $1", mine.String()).Scan(&result)
+	}); err != nil || result != "second" {
+		t.Errorf("the job's result is %q: %v", result, err)
+	}
+	if st, _, attempts := state(t, e, tenant, theirs); st != "succeeded" || attempts != 1 {
+		t.Errorf("the other node's job is %s after %d attempts", st, attempts)
+	}
+}

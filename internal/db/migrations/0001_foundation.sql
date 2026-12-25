@@ -570,6 +570,22 @@ CREATE FUNCTION datactl.jobs_expire() RETURNS integer
   $$;
 CALL datactl.lookup_function('datactl.jobs_expire()');
 
+-- jobs_resume returns the jobs that a node held when it was killed. The node
+-- calls it once at start, while it alone holds its data directory, so nothing
+-- of it can still be running. A job that keeps killing its node waits longer
+-- each time and ends as dead after its last attempt.
+CREATE FUNCTION datactl.jobs_resume(p_node text) RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, datactl
+  AS $$
+    WITH e AS (
+      UPDATE datactl.jobs SET state = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+        lease_owner = NULL, lease_until = NULL,
+        run_at = CASE WHEN attempts <= 1 THEN now() ELSE now() + least(interval '10 minutes', interval '5 seconds' * power(2, least(attempts, 10))) END
+      WHERE state = 'leased' AND length(p_node) >= 16 AND starts_with(lease_owner, p_node || '/') RETURNING 1)
+    SELECT count(*)::integer FROM e
+  $$;
+CALL datactl.lookup_function('datactl.jobs_resume(text)');
+
 CREATE FUNCTION datactl.outbox_tenants(p_limit integer) RETURNS TABLE (tenant_id uuid, oldest timestamptz)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, datactl
   AS $$ SELECT o.tenant_id, min(o.created_at) FROM datactl.outbox o WHERE o.published_at IS NULL GROUP BY o.tenant_id ORDER BY 2 LIMIT p_limit $$;

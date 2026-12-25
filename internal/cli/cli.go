@@ -195,6 +195,11 @@ func serve(ctx context.Context, args []string) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
+	unlock, err := lock(filepath.Join(cfg.DataDir, "lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return run(ctx, cfg, false, cfg.Logger())
 }
 

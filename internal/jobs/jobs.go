@@ -426,6 +426,16 @@ func nullText(s string) *string {
 	return &s
 }
 
+// Resume returns the jobs that this node held when it stopped without warning.
+// Call it before Run, and only while holding the node's exclusive lock.
+func Resume(ctx context.Context, d *db.DB, node string) (int, error) {
+	var n int
+	err := d.Lookup(ctx, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, "SELECT datactl.jobs_resume($1)", node).Scan(&n)
+	})
+	return n, err
+}
+
 // Sweep returns expired leases to the queue. One process at a time is enough;
 // running it in several is harmless.
 func Sweep(ctx context.Context, d *db.DB) (int, error) {

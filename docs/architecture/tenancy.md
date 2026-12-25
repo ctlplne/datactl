@@ -26,6 +26,7 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `throttle_check` | Reads the lockout for a hashed key | Lock end time |
 | `jobs_claim` | Leases ready jobs fairly across tenants with a fencing token | Tenant, job and fence |
 | `jobs_expire` | Returns expired leases to the queue | Count |
+| `jobs_resume` | Returns the jobs a restarted node held when it was killed | Count |
 | `outbox_tenants` | Lists tenants with unpublished messages | Tenant IDs and oldest time |
 
 Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. A test compares this list with the functions in the database.

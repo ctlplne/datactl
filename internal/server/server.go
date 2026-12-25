@@ -59,6 +59,7 @@ type App struct {
 	gwctl   *gatewayctl.Service
 	bus     *gatewayctl.Bus
 	inst    string
+	node    string        // stays the same across restarts of this data directory
 	claimed chan struct{} // closed when the installation has an administrator
 }
 
@@ -104,7 +105,10 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	})
 	mux.Handle("/", webui.Handler())
 	a.handler = api.WithRemote(cfg.proxies(), api.Middleware(log, cfg.Secure(), mux))
-	a.runner = jobs.NewRunner(d, log, jobs.Options{Owner: host + "/" + fmt.Sprint(os.Getpid()), Queues: []string{"default", "scan"}, Concurrency: cfg.Worker.Concurrency})
+	if a.node, err = nodeID(cfg.DataDir); err != nil {
+		return nil, err
+	}
+	a.runner = jobs.NewRunner(d, log, jobs.Options{Owner: a.node + "/" + ids.New().String(), Queues: []string{"default", "scan"}, Concurrency: cfg.Worker.Concurrency})
 	a.runner.Handle(scan.JobKind, exec.Handle)
 	inst, err := a.auth.Installation(ctx)
 	if err != nil {
@@ -113,6 +117,26 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	}
 	a.inst = inst.InstanceID
 	return a, nil
+}
+
+// nodeID returns the lasting identity of this data directory.
+func nodeID(dir string) (string, error) {
+	if dir == "" {
+		return ids.New().String(), nil
+	}
+	path := filepath.Join(dir, "node-id")
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if u, err := ids.ParseUUID(strings.TrimSpace(string(b))); err == nil {
+			return u.String(), nil
+		}
+		return "", fmt.Errorf("%s does not hold a node identity; remove it to create a new one", path)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	id := ids.New().String()
+	return id, os.WriteFile(path, []byte(id+"\n"), 0o600)
 }
 
 // API exposes the operation registry for documentation and tests.
@@ -137,6 +161,11 @@ func (a *App) Run(ctx context.Context) error {
 	background(func(ctx context.Context) { a.bus.Listen(ctx, a.cfg.Database.URL, a.log) })
 	background(a.housekeeping)
 	if a.cfg.Worker.Enabled {
+		if n, err := jobs.Resume(ctx, a.db, a.node); err != nil {
+			return err
+		} else if n > 0 {
+			a.log.Warn("continuing work that was interrupted when this node stopped", "jobs", n)
+		}
 		background(a.runner.Run)
 	}
 	if err := a.announceClaim(ctx); err != nil {
