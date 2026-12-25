@@ -125,6 +125,14 @@ type ChannelSettings struct {
 	ClientNames []string `json:"client_names,omitempty" maxItems:"100"`
 	// OwnDomains are the organisation's own mail domains.
 	OwnDomains []string `json:"own_domains,omitempty" maxItems:"200" doc:"Your own mail domains. Only senders in them get notices."`
+	// SenderHeader and SenderSecrets prove who hands mail over: the operator's
+	// own mail system adds the header with the secret; the relay checks it and
+	// removes it. Two values may be valid while one is being changed.
+	SenderHeader  string   `json:"sender_header,omitempty" maxLength:"100" doc:"A header name that starts with X-"`
+	SenderSecrets []string `json:"sender_secrets,omitempty" maxItems:"2" doc:"env:DATACTL_SECRET_… or file:/… references, read on the gateway host"`
+	// OnlyOwnSenders refuses envelope senders outside OwnDomains. It is on when
+	// not set and a network of the route is not private.
+	OnlyOwnSenders *bool `json:"only_own_senders,omitempty"`
 	// MaxRecipients, MaxMessageBytes and RatePerMinute bound a mail route.
 	MaxRecipients   int   `json:"max_recipients,omitempty" minimum:"0" maximum:"1000"`
 	MaxMessageBytes int64 `json:"max_message_bytes,omitempty" minimum:"0" maximum:"268435456"`

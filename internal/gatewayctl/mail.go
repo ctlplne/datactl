@@ -71,7 +71,7 @@ type MailRecipient struct {
 type MailApplied struct {
 	Round     int    `json:"round" minimum:"1"`
 	MessageID string `json:"message_id" maxLength:"80"`
-	Outcome   string `json:"outcome" enum:"released,delivered,refused,expired,failed,unknown"`
+	Outcome   string `json:"outcome" enum:"released,delivered,refused,expired,failed,unknown,settled"`
 }
 
 // MailSync is one exchange of a gateway: holds in, outcomes in, decisions out.
@@ -85,7 +85,7 @@ type MailSync struct {
 type MailCommand struct {
 	Round     int       `json:"round"`
 	MessageID string    `json:"message_id"`
-	Action    string    `json:"action" enum:"release,refuse"`
+	Action    string    `json:"action" enum:"release,refuse,drop" doc:"drop: another copy of the gateway carries the decision out"`
 	By        string    `json:"by" doc:"The reviewer, usr_…"`
 	At        time.Time `json:"at"`
 	Note      string    `json:"note,omitempty"`
@@ -120,6 +120,7 @@ type MailHold struct {
 	DecidedBy  string          `json:"decided_by,omitempty"`
 	DecidedAt  *time.Time      `json:"decided_at,omitempty"`
 	Note       string          `json:"note,omitempty"`
+	SettledBy  string          `json:"settled_by,omitempty" doc:"The hold whose decision also settled this one: that copy of the gateway carries it out, this one drops the message"`
 	Outcome    string          `json:"outcome,omitempty" doc:"What the gateway reported after it acted: released, delivered, refused, expired, failed or unknown"`
 }
 
@@ -128,15 +129,18 @@ type MailDecision struct {
 	Note string `json:"note" maxLength:"500" doc:"Why; shown to other reviewers, never sent to the sender"`
 }
 
+// copySilent holds when the copy of the gateway that has a message has not
+// reported for an hour.
+const copySilent = `COALESCE((SELECT c.heartbeat_at < now() - interval '1 hour' FROM gateway_copies c WHERE c.gateway_id = m.gateway_id AND c.id = m.copy_id), m.held_at < now() - interval '1 hour')`
+
 const mailCols = `m.id::text, m.gateway_id::text, m.copy_id::text, m.round, m.route, m.message_id, m.sender, m.recipients, m.classes, m.max_tier, m.code, m.rule_id, m.decision_id, m.bytes, m.needs_other, m.state, m.held_at, m.expires_at, COALESCE(m.decided_by::text,''), m.decided_at, m.note, m.outcome,
-	(m.state = 'held' OR m.state IN ('released','refused') AND m.applied_at IS NULL)
-	AND COALESCE((SELECT c.heartbeat_at < now() - interval '1 hour' FROM gateway_copies c WHERE c.gateway_id = m.gateway_id AND c.id = m.copy_id), m.held_at < now() - interval '1 hour')`
+	(m.state = 'held' OR m.state IN ('released','refused') AND m.applied_at IS NULL) AND ` + copySilent + `, COALESCE(m.settled_by::text,'')`
 
 func scanHold(row interface{ Scan(...any) error }) (*MailHold, error) {
 	var h MailHold
-	var id, gw, cp, by string
+	var id, gw, cp, by, settled string
 	var rcpts []byte
-	if err := row.Scan(&id, &gw, &cp, &h.Round, &h.Route, &h.MessageID, &h.Sender, &rcpts, &h.Classes, &h.MaxTier, &h.Code, &h.RuleID, &h.DecisionID, &h.Bytes, &h.NeedsOther, &h.State, &h.HeldAt, &h.ExpiresAt, &by, &h.DecidedAt, &h.Note, &h.Outcome, &h.CopyGone); err != nil {
+	if err := row.Scan(&id, &gw, &cp, &h.Round, &h.Route, &h.MessageID, &h.Sender, &rcpts, &h.Classes, &h.MaxTier, &h.Code, &h.RuleID, &h.DecisionID, &h.Bytes, &h.NeedsOther, &h.State, &h.HeldAt, &h.ExpiresAt, &by, &h.DecidedAt, &h.Note, &h.Outcome, &h.CopyGone, &settled); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(rcpts, &h.Recipients); err != nil {
@@ -145,7 +149,7 @@ func scanHold(row interface{ Scan(...any) error }) (*MailHold, error) {
 	for _, x := range []struct {
 		prefix, raw string
 		out         *string
-	}{{"mhd", id, &h.ID}, {"svc", gw, &h.Gateway}, {"cpy", cp, &h.Copy}, {"usr", by, &h.DecidedBy}} {
+	}{{"mhd", id, &h.ID}, {"svc", gw, &h.Gateway}, {"cpy", cp, &h.Copy}, {"usr", by, &h.DecidedBy}, {"mhd", settled, &h.SettledBy}} {
 		if x.raw == "" {
 			continue
 		}
@@ -169,39 +173,18 @@ func (s *Service) askAboutMail(ctx context.Context, tx db.Tx, p *authn.Principal
 	if err != nil {
 		return err
 	}
-	var roles []string
-	for _, r := range authz.Roles() {
-		if slices.Contains(r.Permissions, authz.MailRelease) {
-			roles = append(roles, r.ID)
-		}
-	}
 	// Somebody other than the sender, when the rule wants that: the sender is
 	// not even asked.
-	rows, err := tx.Query(ctx, `SELECT u.id::text FROM users u WHERE u.status = 'active' AND ($2 = false OR u.email_norm <> lower($3))
-		AND EXISTS (SELECT 1 FROM role_bindings b WHERE b.role = ANY($1) AND b.scope_type = 'tenant' AND (b.expires_at IS NULL OR b.expires_at > now())
-			AND (b.principal_type = 'user' AND b.principal_id = u.id
-				OR b.principal_type = 'group' AND b.principal_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id)))
-		ORDER BY u.id LIMIT 500`, roles, h.NeedsOther, strings.TrimSpace(h.Sender))
+	notSender := ""
+	if h.NeedsOther {
+		notSender = strings.TrimSpace(h.Sender)
+	}
+	people, err := holders(ctx, tx, authz.MailRelease, notSender)
 	if err != nil {
 		return err
 	}
-	var people []ids.UUID
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
-			return err
-		}
-		u, err := ids.ParseUUID(raw)
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		people = append(people, u)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
+	if len(people) == 0 {
+		return s.sayNobody(ctx, tx, p, id, h)
 	}
 	// No name, address, subject or content: a notification leaves datactl.
 	ask := MailAsk{Hold: id, Key: "mail/" + p.ID.String() + "/" + h.MessageID + "/" + strconv.Itoa(max(h.Round, 1)),
@@ -276,7 +259,7 @@ func (s *Service) SyncMail(ctx context.Context, p *authn.Principal, in MailSync)
 			err = tx.QueryRow(ctx, `INSERT INTO mail_holds AS m (tenant_id, id, gateway_id, copy_id, round, route, message_id, sender, recipients, classes, max_tier, code, rule_id, decision_id, bytes, needs_other, held_at, expires_at)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 				ON CONFLICT (tenant_id, gateway_id, copy_id, message_id) DO UPDATE SET round = EXCLUDED.round, recipients = EXCLUDED.recipients, expires_at = EXCLUDED.expires_at,
-					held_at = EXCLUDED.held_at, code = EXCLUDED.code, needs_other = EXCLUDED.needs_other, state = 'held', decided_by = NULL, decided_at = NULL, note = '', applied_at = NULL, outcome = ''
+					held_at = EXCLUDED.held_at, code = EXCLUDED.code, needs_other = EXCLUDED.needs_other, state = 'held', decided_by = NULL, decided_at = NULL, note = '', applied_at = NULL, outcome = '', settled_by = NULL
 				WHERE EXCLUDED.round > m.round OR EXCLUDED.round = m.round AND m.state = 'held'
 				RETURNING id::text`,
 				p.Tenant.String(), ids.New().String(), p.ID.String(), copyID.String(), max(h.Round, 1), h.Route, h.MessageID, h.Sender, rc, classes, h.MaxTier, h.Code, h.RuleID, h.DecisionID, h.Bytes, h.NeedsOther, h.HeldAt.UTC(), h.ExpiresAt.UTC()).Scan(&held)
@@ -286,11 +269,24 @@ func (s *Service) SyncMail(ctx context.Context, p *authn.Principal, in MailSync)
 			if err != nil {
 				return err
 			}
+			// A copy that reports after the message was decided elsewhere is
+			// told to drop it, and nobody is asked again.
+			if h.Round <= 1 {
+				tag, err := tx.Exec(ctx, `UPDATE mail_holds m SET state = d.state, decided_by = d.decided_by, decided_at = d.decided_at, note = d.note, settled_by = d.id
+					FROM (SELECT id, state, decided_by, decided_at, note FROM mail_holds WHERE message_id = $1 AND id <> $2 AND state IN ('released','refused') AND settled_by IS NULL AND expires_at > now() ORDER BY decided_at DESC LIMIT 1) d
+					WHERE m.id = $2 AND m.state = 'held'`, h.MessageID, held)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() > 0 {
+					continue
+				}
+			}
 			if err := s.askAboutMail(ctx, tx, p, held, h); err != nil {
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT message_id, round, state, COALESCE(decided_by::text,''), decided_at, note FROM mail_holds
+		rows, err := tx.Query(ctx, `SELECT message_id, round, state, COALESCE(decided_by::text,''), decided_at, note, settled_by IS NOT NULL FROM mail_holds
 			WHERE gateway_id = $1 AND copy_id = $2 AND state IN ('released','refused') AND applied_at IS NULL ORDER BY decided_at LIMIT 200`, p.ID.String(), copyID.String())
 		if err != nil {
 			return err
@@ -300,10 +296,14 @@ func (s *Service) SyncMail(ctx context.Context, p *authn.Principal, in MailSync)
 			var c MailCommand
 			var state, by string
 			var at *time.Time
-			if err := rows.Scan(&c.MessageID, &c.Round, &state, &by, &at, &c.Note); err != nil {
+			var settled bool
+			if err := rows.Scan(&c.MessageID, &c.Round, &state, &by, &at, &c.Note, &settled); err != nil {
 				return err
 			}
 			c.Action = map[string]string{"released": "release", "refused": "refuse"}[state]
+			if settled {
+				c.Action = "drop"
+			}
 			if u, err := ids.ParseUUID(by); err == nil {
 				c.By = ids.Format("usr", u)
 			}
@@ -322,7 +322,12 @@ func (s *Service) SyncMail(ctx context.Context, p *authn.Principal, in MailSync)
 func (s *Service) DecideMail(ctx context.Context, p *authn.Principal, id ids.UUID, release bool, note string) (*MailHold, error) {
 	var out *MailHold
 	err := s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
-		h, err := scanHold(tx.QueryRow(ctx, "SELECT "+mailCols+" FROM mail_holds m WHERE m.id = $1 FOR UPDATE", id.String()))
+		// Every hold of the same message is locked, in one order, so that two
+		// reviewers cannot decide two copies of it at once.
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM mail_holds WHERE message_id = (SELECT message_id FROM mail_holds WHERE id = $1) ORDER BY id FOR UPDATE", id.String()); err != nil {
+			return err
+		}
+		h, err := scanHold(tx.QueryRow(ctx, "SELECT "+mailCols+" FROM mail_holds m WHERE m.id = $1", id.String()))
 		if err != nil {
 			if db.IsNoRows(err) {
 				return ErrNotFound
@@ -344,11 +349,31 @@ func (s *Service) DecideMail(ctx context.Context, p *authn.Principal, id ids.UUI
 		if release {
 			state, action = "released", "mail.release"
 		}
-		if _, err := tx.Exec(ctx, "UPDATE mail_holds SET state = $1, decided_by = $2, decided_at = now(), note = $3 WHERE id = $4", state, p.ID.String(), note, id.String()); err != nil {
+		// The copy that carries the decision out is the one asked about, unless
+		// it is gone and another that holds the message is there.
+		primary := id.String()
+		if h.CopyGone {
+			var living string
+			err := tx.QueryRow(ctx, "SELECT m.id::text FROM mail_holds m WHERE m.message_id = $1 AND m.state = 'held' AND m.expires_at > now() AND NOT "+copySilent+" ORDER BY m.held_at DESC, m.id LIMIT 1", h.MessageID).Scan(&living)
+			switch {
+			case err == nil:
+				primary = living
+			case !db.IsNoRows(err):
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE mail_holds SET state = $1, decided_by = $2, decided_at = now(), note = $3, settled_by = NULL WHERE id = $4", state, p.ID.String(), note, primary); err != nil {
+			return err
+		}
+		// Every other copy of the same message is settled with it: the message
+		// goes out once at most, and only one copy speaks to the sender.
+		others, err := tx.Exec(ctx, "UPDATE mail_holds SET state = $1, decided_by = $2, decided_at = now(), note = $3, settled_by = $4 WHERE message_id = $5 AND state = 'held' AND id <> $4",
+			state, p.ID.String(), note, primary, h.MessageID)
+		if err != nil {
 			return err
 		}
 		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: action, Outcome: audit.Success, Target: audit.Target{Type: "mail_hold", ID: ids.Format("mhd", id)},
-			Detail: map[string]any{"code": h.Code, "classes": h.Classes, "recipients": len(h.Recipients)}}); err != nil {
+			Detail: map[string]any{"code": h.Code, "classes": h.Classes, "recipients": len(h.Recipients), "other_copies": others.RowsAffected()}}); err != nil {
 			return err
 		}
 		out, err = scanHold(tx.QueryRow(ctx, "SELECT "+mailCols+" FROM mail_holds m WHERE m.id = $1", id.String()))
@@ -440,4 +465,57 @@ func (s *Service) registerMail(a *api.API) {
 			}
 			return &body[MailCommands]{*out}, nil
 		})
+}
+
+// holders lists the people who hold a permission for the whole organisation,
+// without the one whose address is given.
+func holders(ctx context.Context, tx db.Tx, perm authz.Permission, without string) ([]ids.UUID, error) {
+	var roles []string
+	for _, r := range authz.Roles() {
+		if slices.Contains(r.Permissions, perm) {
+			roles = append(roles, r.ID)
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT u.id::text FROM users u WHERE u.status = 'active' AND ($2 = '' OR u.email_norm <> lower($2))
+		AND EXISTS (SELECT 1 FROM role_bindings b WHERE b.role = ANY($1) AND b.scope_type = 'tenant' AND (b.expires_at IS NULL OR b.expires_at > now())
+			AND (b.principal_type = 'user' AND b.principal_id = u.id
+				OR b.principal_type = 'group' AND b.principal_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id)))
+		ORDER BY u.id LIMIT 500`, roles, without)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ids.UUID
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		u, err := ids.ParseUUID(raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// sayNobody tells the people who manage roles that a held message has nobody
+// who may release it, once for each message: it would otherwise end
+// undelivered without a word.
+func (s *Service) sayNobody(ctx context.Context, tx db.Tx, p *authn.Principal, id ids.UUID, h MailHoldReport) error {
+	people, err := holders(ctx, tx, authz.RolesManage, "")
+	if err != nil {
+		return err
+	}
+	ask := MailAsk{Hold: id, Key: "mail-nobody/" + p.ID.String() + "/" + h.MessageID, ExpiresAt: h.ExpiresAt, Link: "/mail/" + ids.Format("mhd", id),
+		Subject: "Held mail has nobody who may release it",
+		Text: fmt.Sprintf("A message on the mail route %s is held and nobody but its sender holds %s. Give that permission to another person before %s UTC, or the message is not delivered.",
+			h.Route, authz.MailRelease, h.ExpiresAt.UTC().Format("2006-01-02 15:04"))}
+	for _, u := range people {
+		if err := s.Messenger.AskAboutMail(ctx, tx, p.Tenant, u, ask); err != nil {
+			return err
+		}
+	}
+	return nil
 }

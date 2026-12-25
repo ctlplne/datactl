@@ -481,3 +481,105 @@ func TestADecisionAfterTheHoldEndedDoesNothing(t *testing.T) {
 		}
 	}
 }
+
+// A copy that is told to drop a held message does so without a word: the copy
+// that carries the decision out speaks for both.
+func TestADroppedHoldSaysNothingToTheSender(t *testing.T) {
+	r := newRelay(t, MailOptions{}, own)
+	code, a := r.dial().send("nora@corp.example", []string{"kim@partner.example"}, msg("held", "Post it to Nora Lindqvist, Lindenstrasse 14, 10969 Berlin, Germany."))
+	if code != 250 {
+		t.Fatalf("%d %s", code, a)
+	}
+	id := queuedID(a)
+	r.waitMails(1) // the notice that it is held
+	r.g.mail.q.apply(gatewayctl.MailCommand{MessageID: id, Round: 1, Action: "drop", By: "usr_1"})
+	for range 20 {
+		r.clock.add(time.Hour)
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := len(r.sink.got()); n != 1 {
+		t.Fatalf("after dropping, %d messages reached the next hop: %+v", n, r.sink.got()[1:])
+	}
+	if st := recordStatuses(r.g, id); st[len(st)-1] != "withheld" {
+		t.Fatalf("records: %v", st)
+	}
+}
+
+// The report says how much mail is still in the queue, so that an operator can
+// see that it is empty before changing the gateway's token.
+func TestTheReportSaysWhenTheQueueIsEmpty(t *testing.T) {
+	r := newRelay(t, MailOptions{}, own)
+	cp := r.withControlPlane()
+	queue := func() int {
+		n := r.g.Report().MailQueue
+		if n == nil {
+			t.Fatal("a gateway with a relay does not say how full its queue is")
+		}
+		return *n
+	}
+	if queue() != 0 {
+		t.Fatalf("a new relay: %d", queue())
+	}
+	code, a := r.dial().send("nora@corp.example", []string{"kim@partner.example"}, msg("held", "Post it to Nora Lindqvist, Lindenstrasse 14, 10969 Berlin, Germany."))
+	if code != 250 {
+		t.Fatalf("%d %s", code, a)
+	}
+	r.waitMails(1)
+	if queue() < 1 {
+		t.Fatalf("held mail is not counted: %d", queue())
+	}
+	r.g.mail.q.apply(gatewayctl.MailCommand{MessageID: queuedID(a), Round: 1, Action: "release", By: "usr_1"})
+	deadline := time.Now().Add(20 * time.Second)
+	for queue() != 0 && time.Now().Before(deadline) {
+		r.clock.add(250 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
+	}
+	if queue() != 0 {
+		t.Fatalf("after delivery and the report: %d", queue())
+	}
+	files, _ := os.ReadDir(filepath.Join(r.g.cfg.StateDir, "mail"))
+	if len(files) != 0 {
+		t.Fatalf("an empty queue leaves %d files", len(files))
+	}
+	_ = cp
+}
+
+// Once the control plane has heard how a held message ended, nothing is left
+// of it: it is not reported again and again.
+func TestAFinishedHoldIsReportedOnceAndForgotten(t *testing.T) {
+	for _, action := range []string{"release", "refuse", "expire"} {
+		t.Run(action, func(t *testing.T) {
+			r := newRelay(t, MailOptions{}, own)
+			cp := r.withControlPlane()
+			code, a := r.dial().send("nora@corp.example", []string{"kim@partner.example"}, msg("held", "Post it to Nora Lindqvist, Lindenstrasse 14, 10969 Berlin, Germany."))
+			if code != 250 {
+				t.Fatalf("%d %s", code, a)
+			}
+			r.waitMails(1)
+			if action == "expire" {
+				r.clock.add(2 * time.Hour)
+			} else {
+				r.g.mail.q.apply(gatewayctl.MailCommand{MessageID: queuedID(a), Round: 1, Action: action, By: "usr_1"})
+			}
+			deadline := time.Now().Add(40 * time.Second)
+			for r.g.mail.q.size() != 0 && time.Now().Before(deadline) {
+				r.clock.add(100 * time.Millisecond)
+				time.Sleep(50 * time.Millisecond)
+			}
+			if n := r.g.mail.q.size(); n != 0 {
+				t.Fatalf("%d messages are still kept", n)
+			}
+			cp.mu.Lock()
+			defer cp.mu.Unlock()
+			seen := map[string]int{}
+			for _, x := range cp.applied {
+				seen[x.Outcome]++
+			}
+			for outcome, n := range seen {
+				if n != 1 {
+					t.Errorf("%s was reported %d times", outcome, n)
+				}
+			}
+		})
+	}
+}

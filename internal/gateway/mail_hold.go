@@ -128,6 +128,14 @@ func (g *Gateway) mailSyncOnce(ctx context.Context) error {
 	return nil
 }
 
+// size counts the messages that the queue still keeps: to be delivered, held,
+// or with an outcome that the control plane has not heard.
+func (q *mailQueue) size() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.msgs)
+}
+
 // apply carries out the decision of a reviewer. A decision for mail that is no
 // longer held does nothing.
 func (q *mailQueue) apply(c gatewayctl.MailCommand) {
@@ -138,7 +146,7 @@ func (q *mailQueue) apply(c gatewayctl.MailCommand) {
 	// A decision holds for the round it was made about, no other.
 	// Nor after the hold has ended: a gateway that was away a long time must
 	// not send old mail on a decision that waited for it.
-	if m == nil || m.Staged || m.Hold == nil || c.Round != m.Hold.Round || !g.now().Before(m.Hold.Expires) {
+	if m == nil || m.Staged || m.Hold == nil || c.Round != m.Hold.Round || c.Action != "drop" && !g.now().Before(m.Hold.Expires) {
 		return
 	}
 	var refused []mailRecipient
@@ -159,6 +167,11 @@ func (q *mailQueue) apply(c gatewayctl.MailCommand) {
 				note = "sent again on a reviewer's decision after an unknown outcome"
 			}
 			g.recordRecipient(r, "released", m.Digest, m.Bytes, note)
+		case "drop":
+			// Another copy holds the same message and carries the decision out:
+			// this one forgets it, and says nothing to anybody.
+			r.State, r.Code, r.Message = rSettled, "settled_elsewhere", ""
+			g.recordRecipient(r, "withheld", m.Digest, m.Bytes, "another copy of the gateway holds the same message and carries out the decision")
 		default:
 			r.State, r.Code, r.Message = rRefused, "refused_by_reviewer", "A reviewer refused this message."
 			g.recordRecipient(r, "withheld", m.Digest, m.Bytes, "refused by a reviewer")
@@ -168,12 +181,13 @@ func (q *mailQueue) apply(c gatewayctl.MailCommand) {
 	if !changed {
 		return
 	}
-	outcome := "refused"
-	if c.Action == "release" {
-		outcome = "released"
+	outcome := map[string]string{"release": "released", "drop": "settled"}[c.Action]
+	if outcome == "" {
+		outcome = "refused"
 	}
 	m.Applied = append(m.Applied, appliedHold{Round: m.Hold.Round, State: outcome})
-	m.Hold.Reported = true // the control plane knows; only the outcome is left to say
+	m.Hold.Reported = true                // the control plane knows; only the outcome is left to say
+	m.Hold.Closed = c.Action != "release" // a released message ends when it is delivered
 	if len(refused) > 0 {
 		q.notifyLocked(m, "refused_by_reviewer", refused)
 	}

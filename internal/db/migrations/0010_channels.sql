@@ -30,8 +30,13 @@ CREATE TABLE datactl.mail_holds (
   note          text NOT NULL DEFAULT '',
   applied_at    timestamptz,                               -- the gateway confirmed that it acted on the decision
   outcome       text NOT NULL DEFAULT '',                  -- what the gateway reported after acting: delivered, refused, expired, failed
+  -- One decision about a message settles every copy of the gateway that holds
+  -- it. The other holds remember which one carries the decision out; their
+  -- copies drop the message and say nothing.
+  settled_by    uuid,
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, gateway_id, copy_id, message_id)
 );
 CREATE INDEX mail_holds_state ON datactl.mail_holds (tenant_id, state, held_at DESC);
+CREATE INDEX mail_holds_message ON datactl.mail_holds (tenant_id, message_id);
 CALL datactl.protect('datactl.mail_holds');

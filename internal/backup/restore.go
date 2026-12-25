@@ -406,7 +406,7 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		count(&e.Exports, "UPDATE datactl.evidence_exports SET state = 'expired', chunk_count = 0 WHERE state IN ('queued','building','ready')"),
 		// The message may have left, or the decision may have been made again
 		// since the backup: a gateway gets no old decision.
-		count(&e.MailDecisions, "UPDATE datactl.mail_holds SET state = 'held', decided_by = NULL, decided_at = NULL, note = '' WHERE state IN ('released','refused') AND applied_at IS NULL"),
+		count(&e.MailDecisions, "UPDATE datactl.mail_holds SET state = 'held', decided_by = NULL, decided_at = NULL, note = '', settled_by = NULL WHERE state IN ('released','refused') AND applied_at IS NULL"),
 		count(nil, "UPDATE datactl.jobs SET state = 'queued', lease_owner = NULL, lease_until = NULL, run_at = $1 WHERE state = 'leased'", now),
 		count(nil, "UPDATE datactl.jobs SET state = 'cancelled', finished_at = $1 WHERE state = 'queued' AND kind IN ('notify.deliver','evidence.build','change.execute')", now),
 		count(nil, "UPDATE datactl.gateway_groups SET sequence = sequence + $1", sequenceJump),

@@ -222,6 +222,15 @@ func (s *Service) SaveRoute(ctx context.Context, p *authn.Principal, id ids.UUID
 	if in.Credential != "" && !strings.HasPrefix(in.Credential, "env:"+secretref.EnvPrefix) && !strings.HasPrefix(in.Credential, "file:/") {
 		return nil, fmt.Errorf("%w: give the credential as env:%sNAME or file:/path; the gateway reads it on its own host, from the places set aside there", ErrInvalid, secretref.EnvPrefix)
 	}
+	if in.Kind == "mail" {
+		cs := in.Settings.Channel
+		if cs == nil {
+			cs = &bundle.ChannelSettings{}
+		}
+		if p := cs.MailProblem(); p != "" {
+			return nil, fmt.Errorf("%w: %s", ErrInvalid, p)
+		}
+	}
 	dst, err := ids.Parse("dst", in.DestinationID)
 	if err != nil {
 		return nil, err

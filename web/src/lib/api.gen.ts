@@ -5140,6 +5140,7 @@ export interface components {
             /** Format: int64 */
             max_recipients?: number;
             networks?: string[];
+            only_own_senders?: boolean;
             /** @description Your own mail domains. Only senders in them get notices. */
             own_domains?: string[];
             /** Format: int64 */
@@ -5147,6 +5148,10 @@ export interface components {
             recipients?: {
                 [key: string]: string;
             };
+            /** @description A header name that starts with X- */
+            sender_header?: string;
+            /** @description env:DATACTL_SECRET_… or file:/… references, read on the gateway host */
+            sender_secrets?: string[];
             /** @description Networks in CIDR form, or single addresses */
             trusted_proxies?: string[];
             user_header?: string;
@@ -6564,13 +6569,16 @@ export interface components {
         MailApplied: {
             message_id: string;
             /** @enum {string} */
-            outcome: "released" | "delivered" | "refused" | "expired" | "failed" | "unknown";
+            outcome: "released" | "delivered" | "refused" | "expired" | "failed" | "unknown" | "settled";
             /** Format: int64 */
             round: number;
         };
         MailCommand: {
-            /** @enum {string} */
-            action: "release" | "refuse";
+            /**
+             * @description drop: another copy of the gateway carries the decision out
+             * @enum {string}
+             */
+            action: "release" | "refuse" | "drop";
             /** Format: date-time */
             at: string;
             /** @description The reviewer, usr_… */
@@ -6621,6 +6629,8 @@ export interface components {
             route: string;
             rule_id: string;
             sender: string;
+            /** @description The hold whose decision also settled this one: that copy of the gateway carries it out, this one drops the message */
+            settled_by?: string;
             /** @enum {string} */
             state: "held" | "released" | "refused" | "expired";
         };

@@ -2443,11 +2443,32 @@ capabilities:
         asserts: "a queue that a gateway cannot open stops the relay with the reason and is left as it was"
         kind: stand_in
         run: ci-51839820196
+      - test: internal/gateway.TestOnlyWhoKnowsTheSecretHandsMailOver
+        asserts: "mail without the secret header is refused with one plain answer, and the header never reaches the next hop, the record or the queue"
+        kind: stand_in
+      - test: internal/gateway.TestTheSecretCanBeChangedWithoutAGap
+        asserts: "two secrets are accepted while one is changed, and the old one is refused afterwards"
+        kind: stand_in
+      - test: internal/gateway.TestOnlyOwnSendersOnRoutesThatOutsidersReach
+        asserts: "on a route that reaches public networks only own senders are taken, and a bounce goes to own domains only"
+        kind: stand_in
+      - test: internal/gateway.TestARouteOpenToOutsidersWithoutProofIsClosed
+        asserts: "a route with a public network and no proof takes no mail and the gateway is not ready"
+        kind: stand_in
+      - test: internal/gateway.TestAMailRouteOpenToOutsidersIsNotSaved
+        asserts: "the control plane refuses to save such a route and says what to set"
+        kind: stand_in
+      - test: internal/gateway.TestOneDecisionSettlesEveryCopyOfAHeldMessage
+        asserts: "one decision settles every copy that holds the same message, and only one copy delivers"
+        kind: stand_in
+      - test: internal/gateway.TestNobodyToAskIsSaidToThoseWhoManageRoles
+        asserts: "when nobody but the sender may release a message, the people who manage roles are told once"
+        kind: stand_in
       - test: lab/channels.TestPostfixHandsMailToTheGateway
         asserts: "a real Postfix hands mail over and gets it back; a held message is delivered once after its release"
         kind: real
         run: ci-51839820196
-    unproven: "Microsoft 365 and Google Workspace were not tried, and their sending addresses are shared by all their customers, which the relay cannot tell apart. The console has no page for held mail. TLS was tested against peers written here. The Postfix test ran on Docker Desktop; its run on a Linux host is new in CI and was not yet seen to pass."
+    unproven: "Microsoft 365 and Google Workspace were not tried: the set-ups, with a secret header that only your own tenant adds, follow the vendors' pages and no real tenant. The console has no page for held mail. TLS was tested against peers written here."
     support:
       group: "channel"
       name: "Outgoing mail (SMTP relay)"

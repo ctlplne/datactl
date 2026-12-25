@@ -4356,6 +4356,9 @@
               "null"
             ]
           },
+          "only_own_senders": {
+            "type": "boolean"
+          },
           "own_domains": {
             "description": "Your own mail domains. Only senders in them get notices.",
             "items": {
@@ -4379,6 +4382,22 @@
             },
             "maxProperties": 5000,
             "type": "object"
+          },
+          "sender_header": {
+            "description": "A header name that starts with X-",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "sender_secrets": {
+            "description": "env:DATACTL_SECRET_… or file:/… references, read on the gateway host",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "trusted_proxies": {
             "description": "Networks in CIDR form, or single addresses",
@@ -9311,7 +9330,8 @@
               "refused",
               "expired",
               "failed",
-              "unknown"
+              "unknown",
+              "settled"
             ],
             "type": "string"
           },
@@ -9332,9 +9352,11 @@
         "additionalProperties": false,
         "properties": {
           "action": {
+            "description": "drop: another copy of the gateway carries the decision out",
             "enum": [
               "release",
-              "refuse"
+              "refuse",
+              "drop"
             ],
             "type": "string"
           },
@@ -9486,6 +9508,10 @@
             "type": "string"
           },
           "sender": {
+            "type": "string"
+          },
+          "settled_by": {
+            "description": "The hold whose decision also settled this one: that copy of the gateway carries it out, this one drops the message",
             "type": "string"
           },
           "state": {

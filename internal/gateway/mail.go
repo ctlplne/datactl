@@ -241,6 +241,12 @@ func (m *mailRelay) session(ctx context.Context, conn net.Conn) {
 		ss.reply(421, "4.3.2", "This mail route is not available; try again later")
 		return
 	}
+	if m.g.mailProblem(rt) != "" {
+		// A route that anybody could use, or whose proof cannot be checked,
+		// takes no mail. The sending system keeps it and tries again.
+		ss.reply(421, "4.3.2", "This mail relay is closed")
+		return
+	}
 	ss.reply(220, "", m.opt.Hostname+" ESMTP datactl gateway")
 	for {
 		line, err := ss.readCommand()
@@ -282,7 +288,7 @@ func (ss *smtpSession) reset() { ss.tx = mailTx{} }
 // authorised says whether this connection may hand mail to the relay. Anyone
 // else gets no relay: the relay never accepts mail from the open network.
 func (ss *smtpSession) authorised(cs *bundle.ChannelSettings) bool {
-	if inNetworks(ss.conn.RemoteAddr(), cs.Networks) {
+	if admittedByNetwork(cs, ss.conn.RemoteAddr()) {
 		return true
 	}
 	if ss.peer != "" {
@@ -526,6 +532,11 @@ func (ss *smtpSession) mailFrom(arg string, cs *bundle.ChannelSettings) {
 			return
 		}
 	}
+	if cs.OwnSendersOnly() && addr != "" && !ownDomain(cs, addr) {
+		ss.g.count("mail_unproven")
+		ss.reply(550, "5.7.1", unwelcome)
+		return
+	}
 	ss.tx.from, ss.tx.hasFrom = addr, true
 	ss.reply(250, "2.1.0", "Ok")
 }
@@ -551,6 +562,12 @@ func (ss *smtpSession) rcptTo(arg string, cs *bundle.ChannelSettings) {
 	}
 	if len(ss.tx.rcpts) >= max {
 		ss.reply(452, "4.5.3", "Too many recipients in one message; send the rest separately")
+		return
+	}
+	// A bounce has no sender: it may go to your own people, nowhere else.
+	if cs.OwnSendersOnly() && ss.tx.from == "" && !ownDomain(cs, addr) {
+		ss.g.count("mail_unproven")
+		ss.reply(550, "5.7.1", unwelcome)
 		return
 	}
 	if !slices.Contains(ss.tx.rcpts, addr) {
@@ -662,6 +679,33 @@ func (ss *smtpSession) data(ctx context.Context, cs *bundle.ChannelSettings) boo
 		return true
 	}
 	cs = rt.channel()
+	if ss.g.mailProblem(rt) != "" {
+		ss.reply(451, "4.3.5", "This mail relay is closed")
+		return true
+	}
+	// The proof comes first, and the header leaves the message with it: what
+	// is inspected, recorded, held and delivered never holds the secret.
+	if cs.SenderHeader != "" {
+		var values []string
+		data, values = stripHeader(data, cs.SenderHeader)
+		secrets, err := ss.g.senderSecrets(cs)
+		if err != nil {
+			ss.reply(451, "4.3.5", "This mail relay is closed")
+			return true
+		}
+		if !provesSender(values, secrets) {
+			ss.g.count("mail_unproven")
+			ss.reply(550, "5.7.1", unwelcome)
+			return true
+		}
+	}
+	// The route may have changed while the message arrived.
+	foreign := tx.from != "" && !ownDomain(cs, tx.from) || tx.from == "" && slices.ContainsFunc(tx.rcpts, func(r string) bool { return !ownDomain(cs, r) })
+	if cs.OwnSendersOnly() && foreign {
+		ss.g.count("mail_unproven")
+		ss.reply(550, "5.7.1", unwelcome)
+		return true
+	}
 	code, enhanced, text := ss.m.accept(ctx, s, rt, cs, tx, data)
 	give() // before the answer: whoever reads it may send the next message at once
 	ss.reply(code, enhanced, text)

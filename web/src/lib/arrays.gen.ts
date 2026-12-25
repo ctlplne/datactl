@@ -127,6 +127,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "scoped_permissions",
   "scopes",
   "secrets",
+  "sender_secrets",
   "settings",
   "signals",
   "similar",

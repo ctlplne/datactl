@@ -138,7 +138,7 @@ var tables = []table{
 	{name: "gateway_copies", about: "A process that runs or ran as a gateway, and what it last reported", key: "gateway_id,id", ids: map[string]string{"id": "cpy"}},
 	{name: "decisions", about: "One decision of a gateway: who, what, where to, which rule, never content", key: "at,id", ids: map[string]string{"id": "dec", "destination_id": "", "on_behalf_of": ""}},
 
-	{name: "mail_holds", about: "Mail that a gateway held for a reviewer: sender, recipients, classes and reason, never the message", key: "id", ids: map[string]string{"id": "mhd", "gateway_id": "svc"}, needs: authz.MailRead,
+	{name: "mail_holds", about: "Mail that a gateway held for a reviewer: sender, recipients, classes and reason, never the message", key: "id", ids: map[string]string{"id": "mhd", "gateway_id": "svc", "settled_by": "mhd"}, needs: authz.MailRead,
 		without: map[string]string{"message_id": internal}},
 
 	// Changes at providers.

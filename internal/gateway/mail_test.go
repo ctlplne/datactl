@@ -188,12 +188,18 @@ type mailSettings func(*bundle.ChannelSettings)
 
 func newRelay(t *testing.T, opt MailOptions, edit ...mailSettings) *relay {
 	t.Helper()
+	return newRelayWith(t, opt, nil, edit...)
+}
+
+func newRelayWith(t *testing.T, opt MailOptions, cfg func(*Config), edit ...mailSettings) *relay {
+	t.Helper()
 	sink := newSMTPSink(t)
 	cs := &bundle.ChannelSettings{Networks: []string{"127.0.0.1"}, Groups: map[string][]string{"@corp.example": {"staff"}}, OwnDomains: []string{"corp.example"}, HoldHours: 1}
 	for _, e := range edit {
 		e(cs)
 	}
 	a := newAPI(t, func(o *rigOptions) {
+		o.cfg = cfg
 		prev := o.bundle
 		o.bundle = func(b *bundle.Bundle) {
 			if prev != nil {

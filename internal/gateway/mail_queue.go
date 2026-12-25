@@ -36,6 +36,7 @@ const (
 	rHeld      = "held"      // waits for a person
 	rUnknown   = "unknown"   // the next hop may or may not have it; a person decides
 	rExpired   = "expired"   // held too long
+	rSettled   = "settled"   // another copy of the gateway carries the decision out
 )
 
 type mailRecipient struct {
@@ -61,6 +62,8 @@ type mailHold struct {
 	At       time.Time `json:"at"`
 	Expires  time.Time `json:"expires"`
 	Reported bool      `json:"reported,omitempty"`
+	// Closed: how the hold ended has been noted for the control plane.
+	Closed bool `json:"closed,omitempty"`
 }
 
 type mailMessage struct {
@@ -349,7 +352,7 @@ func (g *Gateway) askAgain(m *mailMessage) {
 		m.Hold = &mailHold{}
 	}
 	m.Hold.Round++
-	m.Hold.At, m.Hold.Expires, m.Hold.Reported = g.now(), g.now().Add(72*time.Hour), false
+	m.Hold.At, m.Hold.Expires, m.Hold.Reported, m.Hold.Closed = g.now(), g.now().Add(72*time.Hour), false, false
 }
 
 func nonASCII(s string) bool { return hasHighBit([]byte(s)) }
@@ -417,8 +420,7 @@ func (q *mailQueue) ours(m *mailMessage) bool {
 	if s == nil || s.routes[m.Route] == nil {
 		return false
 	}
-	_, domain, ok := strings.Cut(m.Sender, "@")
-	return ok && slices.ContainsFunc(s.routes[m.Route].channel().OwnDomains, func(d string) bool { return strings.EqualFold(d, domain) })
+	return ownDomain(s.routes[m.Route].channel(), m.Sender)
 }
 
 // noticesLocked queues what the sender has to be told.
@@ -622,7 +624,8 @@ func (q *mailQueue) expireHolds() {
 			outcome = rUnknown
 		}
 		m.Applied = append(m.Applied, appliedHold{Round: m.Hold.Round, State: outcome})
-		m.Hold.Reported = false
+		// Nothing is left to report about the hold itself, only how it ended.
+		m.Hold.Reported, m.Hold.Closed = true, true
 		if len(gone) > 0 {
 			q.notifyLocked(m, rExpired, gone)
 		}
@@ -648,9 +651,7 @@ func (q *mailQueue) finishLocked(m *mailMessage) {
 		q.used -= st.Size()
 		_ = os.Remove(q.file(m.ID, "msg"))
 	}
-	if m.Hold != nil && !slices.ContainsFunc(m.Applied, func(a appliedHold) bool {
-		return a.State == "delivered" || a.State == "failed" || a.State == "refused" || a.State == "expired" || a.State == "unknown"
-	}) && m.Hold.Reported {
+	if m.Hold != nil && !m.Hold.Closed && m.Hold.Reported {
 		// the outcome of a held message is reported once
 		final := "delivered"
 		for _, r := range m.Recipients {
@@ -659,6 +660,7 @@ func (q *mailQueue) finishLocked(m *mailMessage) {
 			}
 		}
 		m.Applied = append(m.Applied, appliedHold{Round: m.Hold.Round, State: final})
+		m.Hold.Closed = true
 		_ = q.save(m)
 	}
 	if m.Hold != nil && !m.Hold.Reported {

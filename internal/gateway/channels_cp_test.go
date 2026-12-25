@@ -241,17 +241,22 @@ func TestDecisionsGoToTheCopyThatHoldsTheMessage(t *testing.T) {
 	for _, h := range w.holds("held") {
 		approver.Must("POST", "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "ok"}, nil)
 	}
-	// Copy A is gone and never takes its decisions. Copy B holds a message
-	// with the same identity and another one.
-	w.mailSync(copyB, []gatewayctl.MailHoldReport{heldReport(same, 1, "approval_required")}, nil)
+	// Copy A is gone and never takes its decisions. Copy B holds the same
+	// message, which was decided with A's, and another one.
+	const other = "msg_abcabcabcabcabcabcabcabc"
+	w.mailSync(copyB, []gatewayctl.MailHoldReport{heldReport(same, 1, "approval_required"), heldReport(other, 1, "approval_required")}, nil)
 	held := w.holds("held")
-	if len(held) != 1 {
-		t.Fatalf("the two copies' holds are one: %d", len(held))
+	if len(held) != 1 || held[0].MessageID != other {
+		t.Fatalf("what is still to be decided: %+v", held)
 	}
 	approver.Must("POST", "/api/v1/mail-holds/"+held[0].ID+"/refuse", map[string]any{"note": "no"}, nil)
 	cmds := w.mailSync(copyB, nil, nil)
-	if len(cmds.Commands) != 1 || cmds.Commands[0].MessageID != same || cmds.Commands[0].Action != "refuse" {
-		t.Fatalf("copy B got %d commands: %+v", len(cmds.Commands), cmds.Commands)
+	got := map[string]string{}
+	for _, c := range cmds.Commands {
+		got[c.MessageID] = c.Action
+	}
+	if len(cmds.Commands) != 2 || got[same] != "drop" || got[other] != "refuse" {
+		t.Fatalf("copy B got %+v", cmds.Commands)
 	}
 }
 
@@ -435,5 +440,132 @@ func TestHeldMailOfACopyThatIsGoneSaysSo(t *testing.T) {
 	age("UPDATE gateway_copies SET heartbeat_at = now() - interval '2 hours'")
 	if h := w.holds("held")[0]; !h.CopyGone {
 		t.Fatalf("the copy fell silent: %+v", h)
+	}
+}
+
+// A mail route that anybody outside could use is not saved, and the answer
+// says what to do.
+func TestAMailRouteOpenToOutsidersIsNotSaved(t *testing.T) {
+	w := start(t)
+	var hop struct{ ID string }
+	w.admin.Must("POST", "/api/v1/destinations", map[string]any{"name": "mail hop", "kind": "application", "trust": "approved", "locality": "local", "provider": "", "account": "", "account_type": "business", "region": "", "hosts": []any{map[string]any{"host": "mail.corp.example", "port": 25}}, "notes": ""}, &hop)
+	save := func(name string, channel map[string]any) (int, string) {
+		var out json.RawMessage
+		status, _ := w.admin.Do("POST", "/api/v1/gateway-routes", map[string]any{"name": name, "kind": "mail", "protocol": "smtp", "upstream": "smtp://mail.corp.example:25", "destination_id": hop.ID, "credential": "", "settings": map[string]any{"channel": channel}, "enabled": true}, &out)
+		return status, string(out)
+	}
+	open := map[string]any{"networks": []string{"40.92.0.0/15"}, "own_domains": []string{"corp.example"}}
+	if status, body := save("cloud", open); status != http.StatusBadRequest || !strings.Contains(body, "sender_header") || !strings.Contains(body, "40.92.0.0/15") {
+		t.Fatalf("an open route: %d %s", status, body)
+	}
+	open["sender_header"], open["sender_secrets"] = "X-Datactl-Relay", []string{"file:/etc/datactl/secrets/relay"}
+	if status, body := save("cloud", open); status != http.StatusCreated {
+		t.Fatalf("with the proof: %d %s", status, body)
+	}
+}
+
+// Two copies hold the same message when a sender tried again after a lost
+// answer. One decision settles both: the message goes out at most once and
+// nobody is told the wrong thing by the other copy.
+func TestOneDecisionSettlesEveryCopyOfAHeldMessage(t *testing.T) {
+	w := start(t)
+	approver := w.admin.Join("approver8@halden.example", apitest.Role("approver"))
+	const id, other = "msg_121212121212121212121212", "msg_343434343434343434343434"
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required"), heldReport(other, 1, "approval_required")}, nil)
+	w.mailSync(copyB, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required")}, nil)
+	var target gatewayctl.MailHold
+	for _, h := range w.holds("held") {
+		if h.MessageID == id && h.Copy == copyB {
+			target = h
+		}
+	}
+	var done gatewayctl.MailHold
+	approver.Must("POST", "/api/v1/mail-holds/"+target.ID+"/release", map[string]any{"note": "ok"}, &done)
+	if held := w.holds("held"); len(held) != 1 || held[0].MessageID != other {
+		t.Fatalf("still held: %+v", held)
+	}
+	a, b := w.mailSync(copyA, nil, nil).Commands, w.mailSync(copyB, nil, nil).Commands
+	if len(a) != 1 || len(b) != 1 || b[0].Action != "release" || a[0].Action != "drop" {
+		t.Fatalf("one copy delivers, the other drops: A %+v B %+v", a, b)
+	}
+	// The other hold is closed too, and a reviewer cannot release it again.
+	for _, h := range w.holds("released") {
+		if s, _ := approver.Do("POST", "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "again"}, nil); s != http.StatusConflict {
+			t.Errorf("released twice: %d", s)
+		}
+	}
+	// A copy that reports after the decision is told to drop it.
+	copyC := ids.Format("cpy", ids.New())
+	w.mailSync(copyC, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required")}, nil)
+	cmds := w.mailSync(copyC, nil, nil)
+	if len(cmds.Commands) != 1 || cmds.Commands[0].Action != "drop" {
+		t.Fatalf("a late copy: %+v", cmds)
+	}
+	for _, h := range w.holds("held") {
+		if h.MessageID == id {
+			t.Fatalf("a decided message is held again: %+v", h)
+		}
+	}
+}
+
+// The decision goes to a copy that is there to carry it out.
+func TestADecisionOnAGoneCopyGoesToALivingOne(t *testing.T) {
+	w := start(t)
+	approver := w.admin.Join("approver9@halden.example", apitest.Role("approver"))
+	const id = "msg_565656565656565656565656"
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required")}, nil)
+	first := w.holds("held")[0]
+	w.exec("UPDATE mail_holds SET held_at = now() - interval '2 hours'")
+	w.mailSync(copyB, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required")}, nil)
+	approver.Must("POST", "/api/v1/mail-holds/"+first.ID+"/release", map[string]any{"note": "ok"}, nil)
+	b := w.mailSync(copyB, nil, nil).Commands
+	if len(b) != 1 || b[0].Action != "release" {
+		t.Fatalf("the living copy: %+v", b)
+	}
+	if a := w.mailSync(copyA, nil, nil).Commands; len(a) != 1 || a[0].Action != "drop" {
+		t.Fatalf("the gone copy: %+v", a)
+	}
+}
+
+// exec changes rows of the test's tenant directly.
+func (w *world) exec(sql string, args ...any) {
+	w.t.Helper()
+	var session api.SessionBody
+	w.admin.Must("GET", "/api/v1/session", nil, &session)
+	tenant, err := ids.Parse("ten", session.Tenant.ID)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.DB.InTenant(context.Background(), tenant, func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// When only the sender could release it, the mail would end undelivered in
+// silence: the people who manage roles are told, once.
+func TestNobodyToAskIsSaidToThoseWhoManageRoles(t *testing.T) {
+	w := start(t)
+	sender := w.admin.Join("nora@corp.example", apitest.Role("security_analyst"))
+	// Nobody else holds mail.release.
+	w.exec("DELETE FROM role_bindings WHERE role IN ('approver','security_analyst') AND principal_id IN (SELECT id FROM users WHERE email_norm <> 'nora@corp.example')")
+	const id = "msg_787878787878787878787878"
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 1, true)}, nil)
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 1, true)}, nil)
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 2, true)}, nil)
+	got := inbox(t, w.admin)
+	if len(got) != 1 || !strings.Contains(got[0].Text, "mail.release") || got[0].Link != "/mail/"+w.holds("held")[0].ID {
+		t.Fatalf("the administrator was told %d times: %+v", len(got), got)
+	}
+	if n := len(inbox(t, sender)); n != 0 {
+		t.Errorf("the sender got %d messages", n)
+	}
+	// With somebody to ask, the administrator hears nothing.
+	w.admin.Join("approver10@halden.example", apitest.Role("approver"))
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held("msg_909090909090909090909090", 1, true)}, nil)
+	if n := len(inbox(t, w.admin)); n != 1 {
+		t.Errorf("the administrator got %d messages", n)
 	}
 }

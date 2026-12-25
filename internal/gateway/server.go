@@ -209,19 +209,30 @@ func (g *Gateway) Ready() error {
 	if s.pol == nil {
 		return errors.New("no policy is deployed to this gateway group; every request is refused")
 	}
+	// A gateway that runs a mail relay it keeps closed is not ready.
+	if g.mailUp.Load() {
+		if rt := g.mail.route(s); rt != nil {
+			if p := g.mailProblem(rt); p != "" {
+				return fmt.Errorf("the mail route %s is closed: %s", rt.Name, p)
+			}
+		}
+	}
 	return nil
 }
 
 // Report describes health and coverage for operators.
 type Report struct {
-	StartedAt time.Time                    `json:"started_at"`
-	Sequence  int64                        `json:"sequence"`
-	Mode      string                       `json:"mode"`
-	Confirmed time.Time                    `json:"confirmed_at"`
-	LastError string                       `json:"last_error,omitempty"`
-	Outcomes  map[string]int64             `json:"outcomes"`
-	Latency   map[string]int64             `json:"decision_latency"`
-	Spool     int64                        `json:"spool_depth"`
+	StartedAt time.Time        `json:"started_at"`
+	Sequence  int64            `json:"sequence"`
+	Mode      string           `json:"mode"`
+	Confirmed time.Time        `json:"confirmed_at"`
+	LastError string           `json:"last_error,omitempty"`
+	Outcomes  map[string]int64 `json:"outcomes"`
+	Latency   map[string]int64 `json:"decision_latency"`
+	Spool     int64            `json:"spool_depth"`
+	// MailQueue counts the messages that the mail relay still keeps, nil when
+	// this gateway runs none.
+	MailQueue *int                         `json:"mail_queue,omitempty"`
 	Routes    []RouteReport                `json:"routes"`
 	Tools     map[string]map[string]string `json:"tools"`
 }
@@ -235,7 +246,9 @@ type RouteReport struct {
 	// Direction is the way the data travels through this route: outbound,
 	// inbound or both. Listening says whether the gateway has a listener that
 	// serves the route; a route without one enforces nothing.
-	Direction string   `json:"direction"`
+	Direction string `json:"direction"`
+	// Problem says why the gateway keeps the route closed.
+	Problem   string   `json:"problem,omitempty"`
 	Listening bool     `json:"listening"`
 	Coverage  []string `json:"coverage"`
 	Limits    []string `json:"limits"`
@@ -248,8 +261,16 @@ func (g *Gateway) Report() Report {
 		r.Sequence, r.Mode = s.b.Sequence, string(s.b.Mode)
 		for _, x := range s.b.Routes {
 			rt := s.routes[x.Name]
-			r.Routes = append(r.Routes, RouteReport{Name: x.Name, Kind: x.Kind, Protocol: x.Protocol, Usable: rt.permitted(), Direction: directions[x.Kind], Listening: g.listening(x.Kind), Coverage: coverage[x.Kind], Limits: limits[x.Kind]})
+			problem := ""
+			if x.Kind == "mail" && g.mailUp.Load() {
+				problem = g.mailProblem(rt)
+			}
+			r.Routes = append(r.Routes, RouteReport{Problem: problem, Name: x.Name, Kind: x.Kind, Protocol: x.Protocol, Usable: rt.permitted(), Direction: directions[x.Kind], Listening: g.listening(x.Kind) && problem == "", Coverage: coverage[x.Kind], Limits: limits[x.Kind]})
 		}
+	}
+	if g.mailUp.Load() {
+		n := g.mail.q.size()
+		r.MailQueue = &n
 	}
 	g.stats.mu.Lock()
 	defer g.stats.mu.Unlock()
