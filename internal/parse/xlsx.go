@@ -59,8 +59,8 @@ func (w *sheetWriter) addRow(rowNum int, dense []string) error {
 			seen := map[string]int{}
 			for i, h := range w.first {
 				k := normalizeKey(h)
-				if k == "" {
-					continue
+				if _, isData := fieldKey(h); isData || k == "" {
+					continue // keyFor names the column by its position
 				}
 				seen[k]++
 				if seen[k] > 1 {

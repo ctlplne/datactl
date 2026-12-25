@@ -463,8 +463,12 @@ func normalizeKey(s string) string {
 }
 
 func joinPath(parent, key string) string {
+	key, _ = fieldKey(key)
 	k := normalizeKey(key)
-	if k == "" {
+	switch {
+	case key == anyKey:
+		k = anyKey
+	case k == "":
 		k = "item"
 	}
 	if parent == "" {
@@ -473,13 +477,32 @@ func joinPath(parent, key string) string {
 	return parent + "." + k
 }
 
+// anyKey stands for keys that are values themselves.
+const anyKey = "*"
+
+// fieldKey returns the name a document key may have in a field path. Paths are
+// kept with findings, so a key that is a value, such as an address that
+// indexes a map, becomes "*" and its text is classified as content instead.
+func fieldKey(key string) (name string, isData bool) {
+	digits, runes := 0, 0
+	for _, c := range key {
+		if runes++; c >= '0' && c <= '9' {
+			digits++
+		}
+	}
+	if digits >= 6 || runes > 64 || strings.ContainsRune(key, '@') {
+		return anyKey, true
+	}
+	return key, false
+}
+
 // uniqueKeys normalises headers and makes them distinct.
 func uniqueKeys(headers []string, fallback string) []string {
 	out := make([]string, len(headers))
 	seen := make(map[string]int, len(headers))
 	for i, h := range headers {
 		k := normalizeKey(h)
-		if k == "" {
+		if _, isData := fieldKey(h); isData || k == "" {
 			k = fmt.Sprintf("%s_%d", fallback, i+1)
 		}
 		seen[k]++

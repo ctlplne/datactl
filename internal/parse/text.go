@@ -388,6 +388,11 @@ func (w *jsonWalker) walk(dec *json.Decoder, single bool) error {
 				}
 				s, _ := tok.(string)
 				f.key, f.hasKey = s, true
+				if _, isData := fieldKey(s); isData {
+					if err := w.scalar(s); err != nil {
+						return err
+					}
+				}
 				continue
 			}
 		}
@@ -621,12 +626,19 @@ func (r *run) parseKV(rd io.Reader, flavour string) error {
 		if strings.TrimSpace(val) == "" {
 			return nil
 		}
-		field := section
-		for _, p := range splitDotted(key) {
-			field = joinPath(field, p)
-		}
 		if rec == 0 {
 			rec = r.nextRecord()
+		}
+		field := section
+		parts := splitDotted(key)
+		if _, isData := fieldKey(key); isData {
+			if err := r.emit(Segment{Kind: KindField, Field: joinPath(section, key), Text: key, Record: rec, Loc: Location{Part: "body", Line: ln}}); err != nil {
+				return err
+			}
+			parts = []string{key} // the dots of an address do not nest
+		}
+		for _, p := range parts {
+			field = joinPath(field, p)
 		}
 		return r.emit(Segment{Kind: KindField, Field: field, Text: val, Record: rec, Loc: Location{Part: "body", Line: ln}})
 	}

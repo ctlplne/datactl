@@ -320,6 +320,11 @@ func (w *yamlWalker) node(n *yaml.Node, path string, depth int) error {
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
+			if _, isData := fieldKey(k.Value); isData {
+				if err := w.r.emit(Segment{Kind: KindField, Field: joinPath(path, k.Value), Text: k.Value, Record: w.rec, Loc: Location{Part: "body", Row: w.row, Line: k.Line}}); err != nil {
+					return err
+				}
+			}
 			if err := w.node(v, joinPath(path, k.Value), depth+1); err != nil {
 				return err
 			}

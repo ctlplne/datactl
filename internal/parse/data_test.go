@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hamba/avro/v2/ocf"
 	"github.com/parquet-go/parquet-go"
 )
 
@@ -81,37 +80,6 @@ func TestParquet(t *testing.T) {
 	})
 	if err != nil || res.Status != StatusPartial || n != 10 {
 		t.Errorf("early stop: n=%d status=%s err=%v", n, res.Status, err)
-	}
-}
-
-func TestAvro(t *testing.T) {
-	schema := `{"type":"record","name":"Person","fields":[{"name":"fullName","type":"string"},{"name":"nick","type":["null","string"]},{"name":"address","type":{"type":"record","name":"Addr","fields":[{"name":"city","type":"string"}]}},{"name":"phones","type":{"type":"array","items":"string"}}]}`
-	var buf bytes.Buffer
-	enc, err := ocf.NewEncoder(schema, &buf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := func(name string, nick any) map[string]any {
-		return map[string]any{"fullName": name, "nick": nick, "address": map[string]any{"city": "Oslo"}, "phones": []string{"555-0101", "555-0102"}}
-	}
-	if err := enc.Encode(rec("Ada Lovelace", "ada")); err != nil {
-		t.Fatal(err)
-	}
-	if err := enc.Encode(rec("Bob Marley", nil)); err != nil {
-		t.Fatal(err)
-	}
-	enc.Close()
-	p := parseBytes(t, "x.avro", buf.Bytes())
-	if p.res.Status != StatusComplete {
-		t.Fatalf("status %s %v", p.res.Status, p.res.Reasons)
-	}
-	for _, c := range []struct{ field, text string }{{"full_name", "Bob Marley"}, {"address.city", "Oslo"}, {"phones", "555-0102"}, {"nick", "ada"}} {
-		if !p.has(KindCell, c.field, c.text) {
-			t.Errorf("missing %s=%s in %+v", c.field, c.text, p.segs)
-		}
-	}
-	if n := len(p.find(KindCell, "nick")); n != 1 {
-		t.Errorf("null nick emitted: %d", n)
 	}
 }
 

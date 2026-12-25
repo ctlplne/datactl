@@ -6,15 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/hamba/avro/v2"
-	"github.com/hamba/avro/v2/ocf"
 	"github.com/parquet-go/parquet-go"
 )
 
@@ -154,55 +151,6 @@ func (r *run) parquetRows(rg parquet.RowGroup, keys []string, part string, row *
 	}
 }
 
-// --- Avro ----------------------------------------------------------------------------
-
-func (r *run) parseAvro(br *bufio.Reader) error {
-	cfg := avro.Config{MaxByteSliceSize: 1 << 20, MaxSliceAllocSize: 64 << 20}.Freeze()
-	var dec *ocf.Decoder
-	var derr error
-	if err := catch(func() { dec, derr = ocf.NewDecoder(safeReader{br}, ocf.WithDecoderConfig(cfg)) }); err != nil || derr != nil {
-		r.fail(StatusCorrupt, "corrupt_document", "", "the Avro header could not be read")
-		return nil //nolint:nilerr // content problems are reported in the Result, never as Go errors
-	}
-	var row int64
-	for {
-		if err := r.ctxErr(); err != nil {
-			return err
-		}
-		var v any
-		var more bool
-		var decErr error
-		if err := catch(func() {
-			if more = dec.HasNext(); more {
-				decErr = dec.Decode(&v)
-			}
-		}); err != nil {
-			r.degrade("corrupt_entry", "records", "the container could not be read to the end")
-			return nil //nolint:nilerr // content problems are reported in the Result, never as Go errors
-		}
-		if !more {
-			break
-		}
-		if decErr != nil {
-			r.degrade("corrupt_entry", "records", "a record could not be decoded")
-			return nil //nolint:nilerr // content problems are reported in the Result, never as Go errors
-		}
-		row++
-		w := &flattener{r: r, row: row, rec: r.nextRecord(), part: "records"}
-		if err := w.value("", v, 0); err != nil {
-			return err
-		}
-	}
-	if err := dec.Error(); err != nil && !errors.Is(err, io.EOF) {
-		if errors.Is(err, errLimit) || errors.Is(err, errHalt) || r.ctx.Err() != nil {
-			return nil //nolint:nilerr // content problems are reported in the Result, never as Go errors
-		}
-		r.degrade("corrupt_entry", "records", "the container ended unexpectedly")
-	}
-	r.prop("rows", strconv.FormatInt(row, 10))
-	return nil
-}
-
 // flattener turns nested Go values into dotted-path cell segments.
 type flattener struct {
 	r      *run
@@ -251,10 +199,6 @@ func (w *flattener) value(path string, v any, depth int) error {
 		return nil
 	case time.Time:
 		text = t.UTC().Format(time.RFC3339Nano)
-	case time.Duration:
-		text = t.String()
-	case *big.Rat:
-		text = t.FloatString(6)
 	default:
 		text = fmt.Sprint(t)
 	}
