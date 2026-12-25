@@ -369,7 +369,9 @@ func (s *Service) setRoles(ctx context.Context, tx db.Tx, p *Principal, kind str
 			return err
 		}
 		// An updated end time replaced the row above; delete only true removals.
-		if slices.ContainsFunc(want, func(w RoleGrant) bool { return w.Role == g.Role && w.ScopeType == g.ScopeType && w.ScopeID == g.ScopeID }) {
+		if slices.ContainsFunc(want, func(w RoleGrant) bool {
+			return w.Role == g.Role && w.ScopeType == g.ScopeType && w.ScopeID == g.ScopeID
+		}) {
 			continue
 		}
 		if r, ok := authz.LookupRole(g.Role); ok && r.Platform && !p.Access.Can(authz.PlatformTenants) {

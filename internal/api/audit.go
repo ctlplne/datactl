@@ -48,10 +48,10 @@ func (a *API) registerAudit() {
 			return &struct{ Body Page[audit.Record] }{PageOf(recs, in.Limit.Limit, func(r audit.Record) string { return strconv.FormatInt(r.Seq, 10) })}, nil
 		})
 	type verifyOut struct {
-		Checked  int64           `json:"checked"`
-		Intact   bool            `json:"intact"`
+		Checked  int64         `json:"checked"`
+		Intact   bool          `json:"intact"`
 		Problems []audit.Break `json:"problems"`
-		Limits   string          `json:"limits"`
+		Limits   string        `json:"limits"`
 	}
 	Register(a, Op{ID: "verify-audit-chain", Method: http.MethodGet, Path: "/api/v1/audit/verify", Tag: "Audit", Permission: authz.AuditRead,
 		Summary: "Recompute the hash chain of the stored audit log"},

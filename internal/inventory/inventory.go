@@ -1,0 +1,663 @@
+// Package inventory stores what datactl observed: objects, access facts,
+// inspection results and findings. Writers pass batches from one scan; every
+// row keeps when it was first and last seen, so history can be reconstructed.
+package inventory
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/canon"
+	"github.com/ctlplne/datactl/internal/classify"
+	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/ids"
+	"github.com/ctlplne/datactl/internal/taxonomy"
+)
+
+// ContentKinds are object kinds whose content can be inspected. Containers
+// such as databases and buckets have no content of their own.
+var ContentKinds = []string{"table", "view", "materialized_view", "file", "message", "collection", "index", "keyspace", "document", "record_type"}
+
+// HasContent reports whether an object kind is inspected.
+func HasContent(kind string) bool { return slices.Contains(ContentKinds, kind) }
+
+// Change counts what one batch did.
+type Change struct {
+	New     int64 `json:"new"`
+	Changed int64 `json:"changed"`
+	Same    int64 `json:"same"`
+	Back    int64 `json:"back"` // seen again after being missing
+}
+
+// Add accumulates.
+func (c *Change) Add(o Change) {
+	c.New += o.New
+	c.Changed += o.Changed
+	c.Same += o.Same
+	c.Back += o.Back
+}
+
+// UpsertObjects writes a page of discovered objects. The scan time marks what
+// was seen, so that Finish can find what was not.
+func UpsertObjects(ctx context.Context, tx db.Tx, tenant, source, scan ids.UUID, at time.Time, objs []connector.Object) (Change, error) {
+	var ch Change
+	if len(objs) == 0 {
+		return ch, nil
+	}
+	// A provider can list one object twice on a page. Keep the last mention.
+	seen := map[string]int{}
+	var uniq []connector.Object
+	for _, o := range objs {
+		// PostgreSQL text cannot hold NUL, and providers do return it.
+		for _, f := range []*string{&o.Ref.ID, &o.Ref.Account, &o.Ref.Region, &o.Ref.Namespace, &o.Ref.Revision, &o.Parent, &o.MediaType, &o.Kind} {
+			*f = clean(*f, 2000)
+		}
+		o.Protection, o.Attributes = cleanMap(o.Protection), cleanMap(o.Attributes)
+		for i := range o.Columns {
+			c := &o.Columns[i]
+			c.Name, c.Type, c.Comment = clean(c.Name, 500), clean(c.Type, 200), clean(c.Comment, 1000)
+		}
+		if o.Ref.ID == "" {
+			o.Ref.ID = o.Ref.Namespace + "/" + o.Ref.Path
+		}
+		if i, ok := seen[o.Ref.ID]; ok {
+			uniq[i] = o
+			continue
+		}
+		seen[o.Ref.ID] = len(uniq)
+		uniq = append(uniq, o)
+	}
+	parents := map[string]string{}
+	var wanted []string
+	for _, o := range uniq {
+		if o.Parent != "" {
+			wanted = append(wanted, o.Parent)
+		}
+	}
+	if len(wanted) > 0 {
+		rows, err := tx.Query(ctx, "SELECT provider_id, id::text FROM objects WHERE source_id = $1 AND provider_id = ANY($2)", source.String(), wanted)
+		if err != nil {
+			return ch, err
+		}
+		for rows.Next() {
+			var p, id string
+			if err := rows.Scan(&p, &id); err != nil {
+				rows.Close()
+				return ch, err
+			}
+			parents[p] = id
+		}
+		if err := rows.Err(); err != nil {
+			return ch, err
+		}
+	}
+	type row struct {
+		ID             string             `json:"id"`
+		ProviderID     string             `json:"provider_id"`
+		Account        string             `json:"account"`
+		Region         string             `json:"region"`
+		Namespace      string             `json:"namespace"`
+		ParentID       *string            `json:"parent_id"`
+		Kind           string             `json:"kind"`
+		Name           string             `json:"name"`
+		Path           string             `json:"path"`
+		Size           int64              `json:"size_bytes"`
+		Rows           *int64             `json:"row_estimate"`
+		Columns        []connector.Column `json:"columns"`
+		Revision       string             `json:"revision"`
+		MediaType      string             `json:"media_type"`
+		OwnerRef       string             `json:"owner_ref"`
+		State          string             `json:"state"`
+		StateNote      string             `json:"state_note"`
+		Protection     map[string]string  `json:"protection"`
+		Attributes     map[string]string  `json:"attributes"`
+		SourceCreated  *time.Time         `json:"source_created"`
+		SourceModified *time.Time         `json:"source_modified"`
+		ContentState   string             `json:"content_state"`
+	}
+	batch := make([]row, 0, len(uniq))
+	local := map[string]string{} // provider ID to new ID within this batch
+	for _, o := range uniq {
+		r := row{ID: ids.New().String(), ProviderID: o.Ref.ID, Account: o.Ref.Account, Region: o.Ref.Region, Namespace: o.Ref.Namespace,
+			Kind: o.Kind, Name: clean(o.Name, 1000), Path: clean(o.Ref.Path, 4000), Size: o.Size, Columns: o.Columns, Revision: o.Ref.Revision, MediaType: o.MediaType,
+			OwnerRef: clean(o.Owner, 500), State: string(o.State), StateNote: clean(o.StateNote, 500), Protection: o.Protection, Attributes: o.Attributes, ContentState: "not_inspected"}
+		if r.State == "" {
+			r.State = string(connector.StatePresent)
+		}
+		if o.Rows > 0 {
+			r.Rows = &o.Rows
+		}
+		if !o.Created.IsZero() {
+			r.SourceCreated = &o.Created
+		}
+		if !o.Modified.IsZero() {
+			r.SourceModified = &o.Modified
+		}
+		if r.Protection == nil {
+			r.Protection = map[string]string{}
+		}
+		if r.Attributes == nil {
+			r.Attributes = map[string]string{}
+		}
+		switch {
+		case !HasContent(o.Kind):
+			r.ContentState = "not_applicable"
+		case o.State == connector.StateDenied:
+			r.ContentState = "denied"
+		case o.State == connector.StateEncrypted:
+			r.ContentState = "encrypted"
+		case o.State == connector.StateUnsupported:
+			r.ContentState = "unsupported"
+		}
+		if id, ok := parents[o.Parent]; ok && o.Parent != "" {
+			r.ParentID = &id
+		} else if id, ok := local[o.Parent]; ok && o.Parent != "" {
+			r.ParentID = &id
+		}
+		local[o.Ref.ID] = r.ID
+		batch = append(batch, r)
+	}
+	doc, err := json.Marshal(batch)
+	if err != nil {
+		return ch, err
+	}
+	// The row's own state wins over an old inspection only when it became
+	// unreadable. A changed revision keeps the old result until the new
+	// inspection finishes, marked by content_revision <> revision.
+	rows, err := tx.Query(ctx, `
+		WITH incoming AS (
+			SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, provider_id text, account text, region text, namespace text, parent_id uuid,
+				kind text, name text, path text, size_bytes bigint, row_estimate bigint, columns jsonb, revision text, media_type text, owner_ref text,
+				state text, state_note text, protection jsonb, attributes jsonb, source_created timestamptz, source_modified timestamptz, content_state text)
+		), before AS (
+			SELECT o.provider_id, o.revision, o.missing_since, o.removed_at FROM objects o JOIN incoming i ON i.provider_id = o.provider_id WHERE o.source_id = $2
+		), written AS (
+			INSERT INTO objects AS o (tenant_id, id, source_id, provider_id, account, region, namespace, parent_id, kind, name, path, size_bytes, row_estimate,
+				columns, revision, media_type, owner_ref, state, state_note, protection, attributes, source_created, source_modified, content_state,
+				first_seen_at, last_seen_at, last_scan_id)
+			SELECT $3, i.id, $2, i.provider_id, i.account, i.region, i.namespace, i.parent_id, i.kind, i.name, i.path, i.size_bytes, i.row_estimate,
+				i.columns, i.revision, i.media_type, i.owner_ref, i.state, i.state_note, i.protection, i.attributes, i.source_created, i.source_modified, i.content_state,
+				$4, $4, $5 FROM incoming i
+			ON CONFLICT (tenant_id, source_id, provider_id) DO UPDATE SET
+				account = EXCLUDED.account, region = EXCLUDED.region, namespace = EXCLUDED.namespace, parent_id = COALESCE(EXCLUDED.parent_id, o.parent_id),
+				kind = EXCLUDED.kind, name = EXCLUDED.name, path = EXCLUDED.path, size_bytes = EXCLUDED.size_bytes, row_estimate = EXCLUDED.row_estimate,
+				columns = EXCLUDED.columns, revision = EXCLUDED.revision, media_type = EXCLUDED.media_type, owner_ref = EXCLUDED.owner_ref,
+				state = EXCLUDED.state, state_note = EXCLUDED.state_note, protection = EXCLUDED.protection, attributes = EXCLUDED.attributes,
+				source_created = EXCLUDED.source_created, source_modified = EXCLUDED.source_modified,
+				content_state = CASE WHEN EXCLUDED.content_state IN ('denied','encrypted','unsupported','not_applicable') THEN EXCLUDED.content_state
+					WHEN o.content_state IN ('denied','encrypted') THEN 'not_inspected' ELSE o.content_state END,
+				last_seen_at = EXCLUDED.last_seen_at, last_scan_id = EXCLUDED.last_scan_id, missing_since = NULL, removed_at = NULL, removed_reason = ''
+			RETURNING o.provider_id, o.revision, o.first_seen_at
+		)
+		SELECT count(*) FILTER (WHERE b.provider_id IS NULL),
+		       count(*) FILTER (WHERE b.provider_id IS NOT NULL AND b.revision <> w.revision),
+		       count(*) FILTER (WHERE b.provider_id IS NOT NULL AND b.revision = w.revision),
+		       count(*) FILTER (WHERE b.missing_since IS NOT NULL OR b.removed_at IS NOT NULL)
+		FROM written w LEFT JOIN before b ON b.provider_id = w.provider_id`,
+		doc, source.String(), tenant.String(), at, nilText(scan))
+	if err != nil {
+		return ch, fmt.Errorf("store objects: %w", err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		if err := rows.Scan(&ch.New, &ch.Changed, &ch.Same, &ch.Back); err != nil {
+			return ch, err
+		}
+	}
+	return ch, rows.Err()
+}
+
+// Disappeared is what a complete listing no longer contains.
+type Disappeared struct {
+	Missing int64 `json:"missing"` // first time not seen
+	Removed int64 `json:"removed"` // confirmed gone
+	Held    int64 `json:"held"`    // too many at once; waits for a person
+}
+
+// massLimit guards against treating a lost permission as a clean-up. When more
+// than half of a source of some size vanishes at once, nothing is removed.
+const massMinimum = 20
+
+// FinishListing marks objects that a complete listing did not contain. An
+// object is removed only after two complete listings missed it. A mass
+// disappearance changes nothing and returns Held.
+func FinishListing(ctx context.Context, tx db.Tx, source ids.UUID, started time.Time) (Disappeared, error) {
+	var d Disappeared
+	var live, unseen int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE last_seen_at >= $2 OR missing_since IS NULL), count(*) FILTER (WHERE last_seen_at < $2 AND missing_since IS NULL)
+		FROM objects WHERE source_id = $1 AND removed_at IS NULL`, source.String(), started).Scan(&live, &unseen); err != nil {
+		return d, err
+	}
+	if unseen >= massMinimum && unseen*2 > live {
+		d.Held = unseen
+		return d, nil
+	}
+	tag, err := tx.Exec(ctx, `UPDATE objects SET removed_at = $2, removed_reason = 'missing_from_two_listings'
+		WHERE source_id = $1 AND removed_at IS NULL AND missing_since IS NOT NULL AND last_seen_at < $2 AND missing_since < $2`, source.String(), started)
+	if err != nil {
+		return d, err
+	}
+	d.Removed = tag.RowsAffected()
+	tag, err = tx.Exec(ctx, `UPDATE objects SET missing_since = $2 WHERE source_id = $1 AND removed_at IS NULL AND missing_since IS NULL AND last_seen_at < $2`, source.String(), started)
+	if err != nil {
+		return d, err
+	}
+	d.Missing = tag.RowsAffected()
+	return d, resolveRemoved(ctx, tx, source)
+}
+
+// RemoveObject records a deletion that the provider reported.
+func RemoveObject(ctx context.Context, tx db.Tx, source ids.UUID, providerID string, at time.Time) error {
+	if _, err := tx.Exec(ctx, `UPDATE objects SET removed_at = $3, removed_reason = 'provider_deleted' WHERE source_id = $1 AND provider_id = $2 AND removed_at IS NULL`,
+		source.String(), providerID, at); err != nil {
+		return err
+	}
+	return resolveRemoved(ctx, tx, source)
+}
+
+// ConfirmRemoval applies a held mass disappearance after a person confirmed it.
+func ConfirmRemoval(ctx context.Context, tx db.Tx, source ids.UUID, before time.Time) (int64, error) {
+	tag, err := tx.Exec(ctx, `UPDATE objects SET removed_at = now(), removed_reason = 'confirmed_by_operator' WHERE source_id = $1 AND removed_at IS NULL AND last_seen_at < $2`,
+		source.String(), before)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), resolveRemoved(ctx, tx, source)
+}
+
+func resolveRemoved(ctx context.Context, tx db.Tx, source ids.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE findings f SET status = 'resolved', status_reason = 'object_removed', resolved_at = now()
+		FROM objects o WHERE o.id = f.object_id AND o.source_id = $1 AND o.removed_at IS NOT NULL AND f.status IN ('open','confirmed')`, source.String())
+	return err
+}
+
+// UpsertAccess writes a batch of access facts. Principals must arrive before
+// the memberships and grants that name them; unknown references are counted
+// and returned so that the scan reports them as a coverage gap.
+func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at time.Time, facts []connector.AccessFact) (dangling int64, err error) {
+	type prow struct {
+		ID         string            `json:"id"`
+		ProviderID string            `json:"provider_id"`
+		Kind       string            `json:"kind"`
+		Name       string            `json:"name"`
+		Email      string            `json:"email"`
+		Enabled    *bool             `json:"enabled"`
+		Attributes map[string]string `json:"attributes"`
+	}
+	principals := map[string]prow{}
+	var members []connector.Membership
+	var grants []connector.Grant
+	refs := map[string]bool{}
+	objRefs := map[string]bool{}
+	for _, f := range facts {
+		switch {
+		case f.Principal != nil:
+			p := f.Principal
+			attrs := cleanMap(p.Attributes)
+			principals[p.Ref.ID] = prow{ID: ids.New().String(), ProviderID: p.Ref.ID, Kind: p.Kind, Name: clean(p.Name, 500), Email: clean(strings.ToLower(p.Email), 320), Enabled: p.Enabled, Attributes: attrs}
+		case f.Membership != nil:
+			members = append(members, *f.Membership)
+			refs[f.Membership.Member], refs[f.Membership.Group] = true, true
+		case f.Grant != nil:
+			grants = append(grants, *f.Grant)
+			refs[f.Grant.Principal] = true
+			objRefs[f.Grant.Resource] = true
+			if f.Grant.Inherited != "" {
+				objRefs[f.Grant.Inherited] = true
+			}
+		}
+	}
+	if len(principals) > 0 {
+		list := make([]prow, 0, len(principals))
+		for _, p := range principals {
+			list = append(list, p)
+		}
+		doc, err := json.Marshal(list)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO principals AS p (tenant_id, id, source_id, provider_id, kind, name, email, enabled, attributes, first_seen_at, last_seen_at)
+			SELECT $1, i.id, $2, i.provider_id, i.kind, i.name, i.email, i.enabled, i.attributes, $4, $4
+			FROM jsonb_to_recordset($3::jsonb) AS i(id uuid, provider_id text, kind text, name text, email text, enabled boolean, attributes jsonb)
+			ON CONFLICT (tenant_id, source_id, provider_id) DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, email = EXCLUDED.email,
+				enabled = EXCLUDED.enabled, attributes = EXCLUDED.attributes, last_seen_at = EXCLUDED.last_seen_at, ended_at = NULL`,
+			tenant.String(), source.String(), doc, at); err != nil {
+			return 0, fmt.Errorf("store principals: %w", err)
+		}
+	}
+	pid, err := idMap(ctx, tx, "principals", source, refs)
+	if err != nil {
+		return 0, err
+	}
+	oid, err := idMap(ctx, tx, "objects", source, objRefs)
+	if err != nil {
+		return 0, err
+	}
+	for _, m := range members {
+		mid, gid := pid[m.Member], pid[m.Group]
+		if mid == "" || gid == "" {
+			dangling++
+			continue
+		}
+		var exp *time.Time
+		if !m.ExpiresAt.IsZero() {
+			exp = &m.ExpiresAt
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships AS m (tenant_id, id, source_id, member_id, group_id, inherits, condition, expires_at, first_seen_at, last_seen_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
+			ON CONFLICT (tenant_id, source_id, member_id, group_id) WHERE ended_at IS NULL
+			DO UPDATE SET inherits = EXCLUDED.inherits, condition = EXCLUDED.condition, expires_at = EXCLUDED.expires_at, last_seen_at = EXCLUDED.last_seen_at`,
+			tenant.String(), ids.New().String(), source.String(), mid, gid, m.Inherits, clean(m.Condition, 1000), exp, at); err != nil {
+			return dangling, fmt.Errorf("store membership: %w", err)
+		}
+	}
+	type grow struct {
+		ID          string            `json:"id"`
+		ObjectID    string            `json:"object_id"`
+		PrincipalID string            `json:"principal_id"`
+		Actions     []string          `json:"actions"`
+		Native      string            `json:"native"`
+		Effect      string            `json:"effect"`
+		Columns     []string          `json:"columns"`
+		Condition   string            `json:"condition"`
+		Inherited   *string           `json:"inherited_from"`
+		GrantedBy   string            `json:"granted_by"`
+		ExpiresAt   *time.Time        `json:"expires_at"`
+		ChangeRef   string            `json:"change_ref"`
+		Attributes  map[string]string `json:"attributes"`
+		Fingerprint string            `json:"fingerprint"`
+	}
+	var list []grow
+	dupes := map[string]bool{}
+	for _, g := range grants {
+		o, p := oid[g.Resource], pid[g.Principal]
+		if o == "" || p == "" {
+			dangling++
+			continue
+		}
+		cols := slices.Sorted(slices.Values(g.Columns))
+		if cols == nil {
+			cols = []string{}
+		}
+		acts := slices.Sorted(slices.Values(g.Actions))
+		if g.Effect == "" {
+			g.Effect = "allow"
+		}
+		fp, err := canon.Marshal([]any{g.Resource, g.Principal, acts, g.Native, g.Effect, cols, g.Condition, g.Inherited, g.ChangeRef})
+		if err != nil {
+			return dangling, err
+		}
+		key := crypto.Digest(fp)
+		if dupes[key] {
+			continue
+		}
+		dupes[key] = true
+		r := grow{ID: ids.New().String(), ObjectID: o, PrincipalID: p, Actions: acts, Native: g.Native, Effect: g.Effect, Columns: cols, Condition: clean(g.Condition, 2000),
+			GrantedBy: g.GrantedBy, ChangeRef: g.ChangeRef, Attributes: g.Attributes, Fingerprint: strings.TrimPrefix(key, "sha256:")}
+		r.Attributes = cleanMap(r.Attributes)
+		if !g.ExpiresAt.IsZero() {
+			r.ExpiresAt = &g.ExpiresAt
+		}
+		if in, ok := oid[g.Inherited]; ok && in != "" {
+			r.Inherited = &in
+		}
+		list = append(list, r)
+	}
+	if len(list) > 0 {
+		doc, err := json.Marshal(list)
+		if err != nil {
+			return dangling, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO grants AS g (tenant_id, id, source_id, object_id, principal_id, actions, native, effect, columns, condition, inherited_from, granted_by, expires_at, change_ref, attributes, fingerprint, first_seen_at, last_seen_at)
+			SELECT $1, i.id, $2, i.object_id, i.principal_id, i.actions, i.native, i.effect, i.columns, i.condition, i.inherited_from, i.granted_by, i.expires_at, i.change_ref, i.attributes, decode(i.fingerprint,'hex'), $4, $4
+			FROM jsonb_to_recordset($3::jsonb) AS i(id uuid, object_id uuid, principal_id uuid, actions text[], native text, effect text, columns text[], condition text, inherited_from uuid, granted_by text, expires_at timestamptz, change_ref text, attributes jsonb, fingerprint text)
+			ON CONFLICT (tenant_id, source_id, fingerprint) WHERE ended_at IS NULL DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at, granted_by = EXCLUDED.granted_by, expires_at = EXCLUDED.expires_at, attributes = EXCLUDED.attributes`,
+			tenant.String(), source.String(), doc, at); err != nil {
+			return dangling, fmt.Errorf("store grants: %w", err)
+		}
+	}
+	return dangling, nil
+}
+
+func idMap(ctx context.Context, tx db.Tx, table string, source ids.UUID, refs map[string]bool) (map[string]string, error) {
+	out := map[string]string{}
+	if len(refs) == 0 {
+		return out, nil
+	}
+	list := make([]string, 0, len(refs))
+	for r := range refs {
+		list = append(list, r)
+	}
+	rows, err := tx.Query(ctx, "SELECT provider_id, id::text FROM "+table+" WHERE source_id = $1 AND provider_id = ANY($2)", source.String(), list)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p, id string
+		if err := rows.Scan(&p, &id); err != nil {
+			return nil, err
+		}
+		out[p] = id
+	}
+	return out, rows.Err()
+}
+
+// FinishAccess ends facts that a complete collection did not see. History
+// stays, so a past question can still be answered.
+func FinishAccess(ctx context.Context, tx db.Tx, source ids.UUID, started time.Time) (int64, error) {
+	var n int64
+	for _, q := range []string{
+		"UPDATE grants SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",
+		"UPDATE memberships SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",
+		"UPDATE principals SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",
+	} {
+		tag, err := tx.Exec(ctx, q, source.String(), started)
+		if err != nil {
+			return n, err
+		}
+		n += tag.RowsAffected()
+	}
+	return n, nil
+}
+
+// Inspection is the stored outcome of looking at one object.
+type Inspection struct {
+	Object        ids.UUID
+	Revision      string // revision that was inspected
+	State         string // complete, sampled, partial, unsupported, encrypted, corrupt, denied, throttled, failed or empty
+	Reason        string
+	Detail        map[string]any
+	Report        classify.Report
+	Exact         []byte   // keyed content digest, only for a complete read
+	Similar       [][]byte // similarity bands
+	EngineVersion string
+}
+
+// RecordInspection stores findings for an object. After a complete inspection,
+// findings that were not seen again are resolved. After a sample or a failure
+// they stay open, because absence from a sample proves nothing.
+func RecordInspection(ctx context.Context, tx db.Tx, tenant, source, scan ids.UUID, at time.Time, in Inspection) (added int64, err error) {
+	in.Revision, in.Reason = clean(in.Revision, 2000), clean(in.Reason, 200)
+	if in.Detail == nil {
+		in.Detail = map[string]any{}
+	}
+	if len(in.Report.Possible) > 0 {
+		in.Detail["possible"] = in.Report.Possible
+	}
+	detail, err := json.Marshal(in.Detail)
+	if err != nil {
+		return 0, err
+	}
+	readable := slices.Contains([]string{"complete", "sampled", "partial", "empty"}, in.State)
+	if _, err := tx.Exec(ctx, `UPDATE objects SET content_state = $1, content_reason = $2, content_detail = $3, content_at = $4,
+		content_revision = $5, engine_version = $6 WHERE id = $7`, in.State, in.Reason, detail, at, in.Revision, in.EngineVersion, in.Object.String()); err != nil {
+		return 0, err
+	}
+	if !readable {
+		return 0, nil
+	}
+	for _, f := range in.Report.Findings {
+		signals, contrary, dets, locs := js(f.Signals), js(f.Contrary), js(f.Detectors), js(f.Locations)
+		var inserted bool
+		err := tx.QueryRow(ctx, `
+			INSERT INTO findings AS f (tenant_id, id, source_id, object_id, field, class_id, tier, confidence, occurrences, distinct_count, distinct_exact, examined,
+				data_state, signals, contrary, detectors, locations, first_seen_at, last_seen_at, last_scan_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19)
+			ON CONFLICT (tenant_id, object_id, field, class_id) DO UPDATE SET tier = EXCLUDED.tier, confidence = EXCLUDED.confidence, occurrences = EXCLUDED.occurrences,
+				distinct_count = EXCLUDED.distinct_count, distinct_exact = EXCLUDED.distinct_exact, examined = EXCLUDED.examined, data_state = EXCLUDED.data_state,
+				signals = EXCLUDED.signals, contrary = EXCLUDED.contrary, detectors = EXCLUDED.detectors, locations = EXCLUDED.locations,
+				last_seen_at = EXCLUDED.last_seen_at, last_scan_id = EXCLUDED.last_scan_id,
+				status = CASE WHEN f.status = 'resolved' THEN 'open' ELSE f.status END,
+				status_reason = CASE WHEN f.status = 'resolved' THEN 'seen_again' ELSE f.status_reason END,
+				resolved_at = NULL
+			RETURNING (xmax = 0)`,
+			tenant.String(), ids.New().String(), source.String(), in.Object.String(), f.Field, f.Class, string(f.Tier), f.Confidence, f.Occurrences,
+			f.Distinct, f.DistinctExact, f.Examined, string(f.State), signals, contrary, dets, locs, at, nilText(scan)).Scan(&inserted)
+		if err != nil {
+			return added, fmt.Errorf("store finding: %w", err)
+		}
+		if inserted {
+			added++
+		}
+	}
+	if in.State == "complete" || in.State == "empty" {
+		if _, err := tx.Exec(ctx, `UPDATE findings SET status = 'resolved', status_reason = 'not_found_in_complete_inspection', resolved_at = $2
+			WHERE object_id = $1 AND status IN ('open','confirmed') AND last_seen_at < $2`, in.Object.String(), at); err != nil {
+			return added, err
+		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM object_fingerprints WHERE object_id = $1", in.Object.String()); err != nil {
+		return added, err
+	}
+	if in.Exact != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO object_fingerprints (tenant_id, object_id, kind, value) VALUES ($1,$2,'exact',$3)", tenant.String(), in.Object.String(), in.Exact); err != nil {
+			return added, err
+		}
+	}
+	for _, b := range in.Similar {
+		if _, err := tx.Exec(ctx, "INSERT INTO object_fingerprints (tenant_id, object_id, kind, value) VALUES ($1,$2,'similar',$3) ON CONFLICT DO NOTHING", tenant.String(), in.Object.String(), b); err != nil {
+			return added, err
+		}
+	}
+	return added, RefreshTier(ctx, tx, in.Object)
+}
+
+// RefreshTier recomputes the most sensitive tier of an object from its active
+// findings.
+func RefreshTier(ctx context.Context, tx db.Tx, object ids.UUID) error {
+	rows, err := tx.Query(ctx, "SELECT DISTINCT tier FROM findings WHERE object_id = $1 AND status IN ('open','confirmed')", object.String())
+	if err != nil {
+		return err
+	}
+	best := taxonomy.Tier("")
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			rows.Close()
+			return err
+		}
+		if best == "" {
+			best = taxonomy.Tier(t)
+		}
+		best = taxonomy.MaxTier(best, taxonomy.Tier(t))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE objects SET max_tier = $1 WHERE id = $2 AND max_tier <> $1", string(best), object.String())
+	return err
+}
+
+// Pending is an object that needs inspection.
+type Pending struct {
+	ID       ids.UUID
+	Ref      connector.Ref
+	Kind     string
+	Name     string
+	Size     int64
+	Rows     int64
+	Columns  []connector.Column
+	Revision string
+}
+
+// NextContent returns objects that were never inspected, changed since, or were
+// inspected by an older engine, in that order. The caller records each result
+// before asking again, so the same object is not returned twice.
+func NextContent(ctx context.Context, tx db.Tx, source ids.UUID, engine string, started time.Time, limit int) ([]Pending, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, provider_id, account, region, namespace, path, kind, name, size_bytes, COALESCE(row_estimate, 0), columns, revision
+		FROM objects
+		WHERE source_id = $1 AND removed_at IS NULL AND state = 'present' AND content_state NOT IN ('not_applicable','unsupported')
+		  AND (content_at IS NULL OR content_at < $3)
+		  AND (content_at IS NULL OR content_revision <> revision OR engine_version <> $2 OR content_state IN ('failed','throttled'))
+		ORDER BY (content_at IS NOT NULL), (content_revision = revision), path LIMIT $4`, source.String(), engine, started, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Pending
+	for rows.Next() {
+		var p Pending
+		var id string
+		var cols []byte
+		if err := rows.Scan(&id, &p.Ref.ID, &p.Ref.Account, &p.Ref.Region, &p.Ref.Namespace, &p.Ref.Path, &p.Kind, &p.Name, &p.Size, &p.Rows, &cols, &p.Revision); err != nil {
+			return nil, err
+		}
+		if p.ID, err = ids.ParseUUID(id); err != nil {
+			return nil, err
+		}
+		if len(cols) > 0 {
+			if err := json.Unmarshal(cols, &p.Columns); err != nil {
+				return nil, err
+			}
+		}
+		p.Ref.Revision = p.Revision
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func js(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil || string(b) == "null" {
+		return []byte("[]")
+	}
+	return b
+}
+
+func nilText(u ids.UUID) *string {
+	if u.IsNil() {
+		return nil
+	}
+	s := u.String()
+	return &s
+}
+
+func cleanMap(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[clean(k, 200)] = clean(v, 2000)
+	}
+	return out
+}
+
+// clean makes provider text safe for PostgreSQL text columns and bounded.
+func clean(s string, limit int) string {
+	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "�")
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && s[limit]&0xC0 == 0x80 {
+		limit--
+	}
+	return s[:limit]
+}
