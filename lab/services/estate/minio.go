@@ -88,12 +88,20 @@ func (m *minioEstate) mcRun(ctx context.Context, args ...string) (string, error)
 }
 
 func (m *minioEstate) ready(ctx context.Context, d time.Duration) error {
+	status := func(path string) int {
+		resp, err := http.Get(m.endpoint + path)
+		if err != nil {
+			return 0
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(m.endpoint + "/minio/health/ready")
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
+		// MinIO calls itself ready a moment before it takes requests and answers
+		// 503 in between.
+		if status("/minio/health/ready") == http.StatusOK {
+			if s := status("/"); s != 0 && s != http.StatusServiceUnavailable {
 				return nil
 			}
 		}

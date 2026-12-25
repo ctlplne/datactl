@@ -94,16 +94,28 @@ func ready(address string, exited <-chan struct{}) error {
 			return errors.New("minio ended")
 		default:
 		}
-		resp, err := http.Get(address + "/minio/health/ready") //nolint:gosec // loopback
-		if err != nil {
-			continue
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
+		if status(address+"/minio/health/ready") == http.StatusOK && answers(address) {
 			return nil
 		}
 	}
 	return errors.New("minio was not ready within a minute")
+}
+
+// answers says whether the server takes requests. MinIO calls itself ready a
+// moment before it does and answers 503 in between. A request without a
+// signature is refused with 403 as soon as it takes any.
+func answers(address string) bool {
+	s := status(address + "/")
+	return s != 0 && s != http.StatusServiceUnavailable
+}
+
+func status(address string) int {
+	resp, err := http.Get(address) //nolint:gosec // loopback
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 func freeAddr(t testing.TB) string {
