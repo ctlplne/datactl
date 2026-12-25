@@ -74,7 +74,11 @@ type DetectorInfo struct {
 	// streaming gateway holds back at least this much so that a value split
 	// across frames cannot be released early. Zero means unbounded, which
 	// forces full inspection before release.
-	MaxSpan int      `json:"max_span"`
+	MaxSpan int `json:"max_span"`
+	// Chance is the share of unrelated numbers of the same length that pass
+	// the detector's check: 0.1 for a check digit modulo 10. A column is judged
+	// against it. Zero means that luck plays no role.
+	Chance  float64  `json:"chance,omitempty"`
 	Locales []string `json:"locales,omitempty"`
 }
 

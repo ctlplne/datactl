@@ -36,6 +36,8 @@ type Options struct {
 type Engine struct {
 	opt     Options
 	version string
+	chance  map[string]float64 // detector to the share of unrelated values it accepts
+	whole   []Detector         // detectors that judge a document as a whole
 }
 
 // DefaultFloor keeps weak single hits out of the findings list. Weaker
@@ -53,7 +55,15 @@ func NewEngine(opt Options) *Engine {
 		h.add(i.ID, i.Version)
 	}
 	h.add("rules", opt.Revision)
-	return &Engine{opt: opt, version: "e1-" + h.sum()}
+	e := &Engine{opt: opt, version: "e2-" + h.sum(), chance: map[string]float64{}}
+	for _, d := range opt.Detectors {
+		i := d.Info()
+		e.chance[i.ID] = i.Chance
+		if i.MaxSpan == 0 {
+			e.whole = append(e.whole, d)
+		}
+	}
+	return e
 }
 
 // Version changes whenever results may change, so callers know which objects
@@ -79,8 +89,13 @@ func (e *Engine) MaxSpan() (longest int, unbounded bool) {
 // Scan runs every detector on one input and resolves overlapping matches. The
 // gateway uses it directly for redaction; the matches never leave the process.
 func (e *Engine) Scan(in *Input) []Match {
-	var spans, whole []Match
-	for _, d := range e.opt.Detectors {
+	spans, whole := e.candidates(in, e.opt.Detectors)
+	return append(resolve(spans), dedupeWhole(whole)...)
+}
+
+// candidates returns every match before overlaps are resolved.
+func (e *Engine) candidates(in *Input, detectors []Detector) (spans, whole []Match) {
+	for _, d := range detectors {
 		info := d.Info()
 		d.Find(in, func(m Match) {
 			if m.Start < 0 || m.End > len(in.Text) || m.Start >= m.End || m.Confidence <= 0 {
@@ -103,7 +118,7 @@ func (e *Engine) Scan(in *Input) []Match {
 			}
 		})
 	}
-	return append(resolve(spans), dedupeWhole(whole)...)
+	return spans, whole
 }
 
 // resolve keeps the strongest of overlapping matches. A longer match wins a tie
@@ -209,11 +224,84 @@ type Inspection struct {
 	order   []int64
 	bundles aggregate
 	nrec    int64
+
+	// text collects what a document says in its many small segments, so that a
+	// contract or a device configuration is judged as one text.
+	text  strings.Builder
+	parts int
+	found map[string]Match // best match per class of the detectors for whole documents
 }
 
 type fieldStats struct {
 	examined int64
 	bytes    int64
+	digits   map[int]int64 // values that are only digits and separators, by number of digits
+}
+
+const (
+	textWindow  = 48 << 10
+	textOverlap = 2 << 10
+)
+
+// collect adds a segment to the running text. Table cells are left out; a
+// table is judged by its columns.
+func (in *Inspection) collect(s *parse.Segment) {
+	switch s.Kind {
+	case parse.KindCell, parse.KindHeader:
+		return
+	case parse.KindField, parse.KindMetadata:
+		if s.Field != "" && s.Field != "line" {
+			in.text.WriteString(s.Field)
+			in.text.WriteString(": ")
+		}
+	}
+	in.text.WriteString(s.Text)
+	in.text.WriteByte('\n')
+	in.parts++
+	if in.text.Len() >= textWindow {
+		in.judge()
+	}
+}
+
+// judge runs the detectors for whole documents over the running text and keeps
+// its end for the next window.
+func (in *Inspection) judge() {
+	text := in.text.String()
+	if in.parts > 1 { // a single segment was already judged as a whole
+		_, whole := in.eng.candidates(&Input{Text: text, Container: in.container, Kind: "document"}, in.eng.whole)
+		for _, m := range dedupeWhole(whole) {
+			if b, ok := in.found[m.Class]; !ok || m.Confidence > b.Confidence {
+				in.found[m.Class] = m
+			}
+		}
+	}
+	in.text.Reset()
+	if len(text) > textWindow {
+		tail := text[len(text)-textOverlap:]
+		in.text.WriteString(strings.ToValidUTF8(tail, ""))
+		in.parts = 2
+	} else {
+		in.parts = 0
+	}
+}
+
+// onlyDigits counts the digits of a value that holds nothing else but the
+// separators people put between them.
+func onlyDigits(s string) (int, bool) {
+	if len(s) > 40 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c >= '0' && c <= '9':
+			n++
+		case c == ' ' || c == '-' || c == '.' || c == '/':
+		default:
+			return 0, false
+		}
+	}
+	return n, n > 0
 }
 
 type aggKey struct{ field, class string }
@@ -231,7 +319,12 @@ type aggregate struct {
 	distinct  distinct
 	locations []Location
 	document  bool
+	strong    bool          // the field name says outright what the values are
+	digits    map[int]int64 // matched values that are only digits, by number of digits
 }
+
+// strongName is the weight from which a field name settles the question.
+const strongName = 3.0
 
 type signalStats struct {
 	signal Signal
@@ -252,7 +345,7 @@ func (e *Engine) Inspect(container string, fields []string) *Inspection {
 		n = append(n, NormalizeField(f))
 	}
 	return &Inspection{eng: e, container: strings.ToLower(container), neighbors: n, tabular: len(fields) > 0,
-		fields: map[string]*fieldStats{}, agg: map[aggKey]*aggregate{}, records: map[int64]map[string]float64{}}
+		fields: map[string]*fieldStats{}, agg: map[aggKey]*aggregate{}, records: map[int64]map[string]float64{}, found: map[string]Match{}}
 }
 
 // Segment inspects one piece of extracted text.
@@ -269,21 +362,44 @@ func (in *Inspection) Segment(s parse.Segment) {
 			fs = in.fields[""]
 		}
 		if fs == nil {
-			fs = &fieldStats{}
+			fs = &fieldStats{digits: map[int]int64{}}
 			in.fields[field] = fs
 		}
 	}
 	fs.examined++
 	fs.bytes += int64(len(s.Text))
+	digits, number := onlyDigits(s.Text)
+	number = number && structured
+	if number {
+		fs.digits[digits]++
+	}
+	in.collect(&s)
 	input := &Input{Text: s.Text, Field: field, Neighbors: in.neighbors, Container: in.container, Kind: string(s.Kind)}
 	seen := map[string]bool{}
-	for _, m := range in.eng.Scan(input) {
-		key := aggKey{field, m.Class}
+	aggOf := func(class string) *aggregate {
+		key := aggKey{field, class}
 		a := in.agg[key]
 		if a == nil {
-			a = &aggregate{states: map[State]int64{}, signals: map[string]*signalStats{}, contrary: map[string]*signalStats{}, detectors: map[string]bool{}}
+			a = newAggregate()
 			in.agg[key] = a
 		}
+		return a
+	}
+	spans, whole := in.eng.candidates(input, in.eng.opt.Detectors)
+	if number {
+		// Several kinds of number can claim one value, and only the strongest
+		// keeps it. The column needs to know how many values each kind accepts,
+		// so this is counted before one of them wins.
+		passed := map[string]bool{}
+		for _, m := range spans {
+			if in.eng.chance[m.Detector] > 0 && !passed[m.Class] {
+				passed[m.Class] = true
+				aggOf(m.Class).digits[digits]++
+			}
+		}
+	}
+	for _, m := range append(resolve(spans), dedupeWhole(whole)...) {
+		a := aggOf(m.Class)
 		a.add(m, s.Text[m.Start:m.End], s.Loc)
 		if !seen[m.Class] {
 			seen[m.Class] = true
@@ -296,6 +412,10 @@ func (in *Inspection) Segment(s parse.Segment) {
 			in.noteRecord(s.Record, m.Class, m.Confidence)
 		}
 	}
+}
+
+func newAggregate() *aggregate {
+	return &aggregate{states: map[State]int64{}, signals: map[string]*signalStats{}, contrary: map[string]*signalStats{}, detectors: map[string]bool{}, digits: map[int]int64{}}
 }
 
 func (a *aggregate) add(m Match, value string, loc parse.Location) {
@@ -311,6 +431,7 @@ func (a *aggregate) add(m Match, value string, loc parse.Location) {
 	for _, s := range m.Signals {
 		if s.Kind == "field_name" {
 			a.named = true
+			a.strong = a.strong || s.Weight >= strongName
 		}
 		note(a.signals, s)
 	}
@@ -381,17 +502,39 @@ func (in *Inspection) Report() Report {
 		}
 	}
 	in.order = nil
+	in.judge()
+	for class, m := range in.found {
+		if in.seen(class, m.Confidence) {
+			continue
+		}
+		a := newAggregate()
+		a.document = true
+		a.add(m, class, parse.Location{Part: "document"})
+		in.agg[aggKey{"", class}] = a
+	}
+	for special, general := range moreSpecific {
+		if in.seen(special, in.eng.opt.Floor) {
+			for key := range in.agg {
+				if key.class == general {
+					delete(in.agg, key)
+				}
+			}
+		}
+	}
 	rep := Report{Engine: in.eng.version, Possible: map[string]int64{}, Records: in.nrec, Fields: len(in.fields)}
 	for key, a := range in.agg {
+		if a.count == 0 {
+			continue // every value went to a stronger kind of number
+		}
 		fs := in.fields[key.field]
-		conf, extra, contrary := a.confidence(key.field, fs)
+		conf, extra, contrary := a.confidence(key.field, fs, in.eng.chance)
 		if conf < in.eng.opt.Floor {
 			rep.Possible[key.class] += a.count
 			continue
 		}
 		n, exact := a.distinct.count()
 		rep.Findings = append(rep.Findings, Finding{Class: key.class, Tier: in.eng.TierOf(key.class), Field: key.field, Confidence: round(conf),
-			Occurrences: a.count, Distinct: n, DistinctExact: exact, Examined: fs.examined, State: a.state(),
+			Occurrences: a.count, Distinct: n, DistinctExact: exact, Examined: max(fs.count(), a.count), State: a.state(),
 			Signals: top(a.signals, extra), Contrary: top(a.contrary, contrary), Detectors: keysOf(a.detectors), Locations: nonNilLocs(a.locations)})
 	}
 	if b := &in.bundles; b.count > 0 {
@@ -417,16 +560,86 @@ func (in *Inspection) Report() Report {
 	return rep
 }
 
+// moreSpecific names classes that already say what a general class would: the
+// key inside a service account file is that service account's key.
+var moreSpecific = map[string]string{"credential.gcp_service_account": "credential.private_key"} //nolint:gosec // class names, not credentials
+
+// seen reports whether a segment alone already showed the class at least as
+// clearly.
+func (in *Inspection) seen(class string, conf float64) bool {
+	for key, a := range in.agg {
+		if key.class == class && a.maxConf >= conf {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fieldStats) count() int64 {
+	if f == nil {
+		return 0
+	}
+	return f.examined
+}
+
+// luck compares how many numbers of a column pass a check with how many
+// unrelated numbers of the same length would. All of a hundred numbers passing
+// is proof; one in ten passing is what a check digit modulo 10 lets through.
+func (a *aggregate) luck(fs *fieldStats, chance float64) (w float64, detail string) {
+	length, hits := 0, int64(0)
+	for l, n := range a.digits {
+		if n > hits || n == hits && l > length {
+			length, hits = l, n
+		}
+	}
+	if chance <= 0 || chance >= 1 || fs == nil || hits == 0 {
+		return 0, ""
+	}
+	n := max(fs.digits[length], hits)
+	if n < 8 {
+		return 0, ""
+	}
+	rate := float64(hits) / float64(n)
+	detail = fmt.Sprintf("%d of %d numbers with %d digits pass the check, which unrelated numbers do in %.0f%% of cases", hits, n, length, chance*100)
+	// The log-likelihood ratio between the observed rate and pure luck.
+	gain := rate * math.Log(rate/chance)
+	if rate < 1 {
+		gain += (1 - rate) * math.Log((1-rate)/(1-chance))
+	}
+	gain *= float64(n)
+	switch {
+	case rate > chance && gain >= 2 && (chance < 0.5 || rate > 0.97):
+		return min(gain, 4), detail
+	case rate <= chance || gain < 2 && chance < 0.5 && rate < 0.5, chance >= 0.5 && rate < 0.97 && n >= 30:
+		return -5, detail
+	}
+	return 0, detail
+}
+
 // confidence combines the average evidence of the matches with how consistently
 // the field matches. A column of card numbers matches almost always; a column
 // of random numbers passes a check digit about one time in ten.
-func (a *aggregate) confidence(field string, fs *fieldStats) (float64, []Signal, []Signal) {
+func (a *aggregate) confidence(field string, fs *fieldStats, chances map[string]float64) (float64, []Signal, []Signal) {
 	l := a.sumLogit / float64(a.count)
 	// One strong value in a document is enough. Let the best match pull the
 	// average up for free text.
 	if field == "" || a.document {
 		l = max(l, logit(a.maxConf)-0.5)
 		return sigmoid(l), nil, nil
+	}
+	chance := 0.0
+	for id := range a.detectors {
+		chance = max(chance, chances[id])
+	}
+	if w, detail := a.luck(fs, chance); w > 0 {
+		// The column is settled, so the values that another kind of number took
+		// for itself belong here as well.
+		for _, n := range a.digits {
+			a.count = max(a.count, n)
+		}
+		return sigmoid(l + w), []Signal{{Kind: "consistency", Detail: detail, Weight: math.Round(w*10) / 10}}, nil
+	} else if w < 0 {
+		return sigmoid(l + w), nil, []Signal{{Kind: "consistency", Detail: detail, Weight: w}}
 	}
 	if fs == nil || fs.examined < 20 || fs.bytes/fs.examined > 200 {
 		return sigmoid(l), nil, nil
@@ -439,8 +652,12 @@ func (a *aggregate) confidence(field string, fs *fieldStats) (float64, []Signal,
 		return sigmoid(l + w), []Signal{{Kind: "consistency", Detail: pct, Weight: w}}, nil
 	case ratio >= 0.4:
 		return sigmoid(l + 1), []Signal{{Kind: "consistency", Detail: pct, Weight: 1}}, nil
-	case ratio >= 0.2 || a.named:
+	case ratio >= 0.2 && !a.named || a.strong:
 		return sigmoid(l), nil, nil
+	case ratio >= 0.2:
+		// A name such as "name" or "number" fits many columns. When most values
+		// do not look like the class, it was the wrong reading of the name.
+		return sigmoid(l - 1.5), nil, []Signal{{Kind: "consistency", Detail: "only " + pct, Weight: -1.5}}
 	default:
 		return sigmoid(l - 3), nil, []Signal{{Kind: "consistency", Detail: "only " + pct, Weight: -3}}
 	}

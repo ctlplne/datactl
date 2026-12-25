@@ -253,7 +253,7 @@ var prefixDefs = []prefixDef{
 	{"pfx.ai", "sk-"}, {"pfx.ai", "sk-ant-"}, {"pfx.ai", "sk-proj-"}, {"pfx.ai", "gsk_"}, {"pfx.ai", "hf_"}, {"pfx.ai", "r8_"}, {"pfx.ai", "AIza"}, {"pfx.ai", "pplx-"}, {"pfx.ai", "xai-"}, {"pfx.ai", "nvapi-"},
 	{"pfx.sendgrid", "SG."},
 	{"pfx.azure", "AccountKey="}, {"pfx.azure", "SharedAccessSignature="}, {"pfx.azure", "sig="}, {"pfx.azure", "sv="},
-	{"pfx.gcp", "\"private_key_id\""}, {"pfx.gcp", "\"type\": \"service_account\""}, {"pfx.gcp", "\"type\":\"service_account\""},
+	{"pfx.gcp", "\"private_key_id\""}, {"pfx.gcp", "\"type\": \"service_account\""}, {"pfx.gcp", "\"type\":\"service_account\""}, {"pfx.gcp", "type: service_account"},
 	{"pfx.bcrypt", "$2a$"}, {"pfx.bcrypt", "$2b$"}, {"pfx.bcrypt", "$2y$"}, {"pfx.bcrypt", "$2x$"},
 	{"pfx.hash", "$argon2"}, {"pfx.hash", "$6$"}, {"pfx.hash", "$5$"}, {"pfx.hash", "$1$"}, {"pfx.hash", "$pbkdf2"}, {"pfx.hash", "$scrypt$"}, {"pfx.hash", "$apr1$"}, {"pfx.hash", "{SSHA}"}, {"pfx.hash", "{SHA}"}, {"pfx.hash", "pbkdf2_sha256$"}, {"pfx.hash", "$y$"}, {"pfx.hash", "$7$"},
 	{"pfx.conn", "://"},

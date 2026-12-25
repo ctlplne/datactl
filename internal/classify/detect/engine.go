@@ -456,6 +456,12 @@ func newDetector(id, kind, title, explain string, maxSpan int, classes []string,
 	}
 }
 
+// withChance states how often an unrelated number of the same length passes.
+func (d *detector) withChance(p float64) *detector {
+	d.info.Chance = p
+	return d
+}
+
 // wide returns the byte length of n characters when every digit may be a
 // three-byte full-width form.
 func wide(n int) int { return n * 3 }
@@ -487,8 +493,9 @@ var detectorLists = []func() []*detector{
 // "ID number" label fits every national ID, a "tax number" label every tax ID.
 func genericContext(class string) []string {
 	switch class {
-	case "personal.gov_id.us_itin", "personal.gov_id.us_ein", "personal.gov_id.de_tax_id", "personal.gov_id.in_pan",
-		"personal.gov_id.it_cf", "personal.gov_id.br_cpf", "personal.gov_id.br_cnpj", "personal.gov_id.es_dni":
+	case "personal.gov_id.us_ssn", "personal.gov_id.us_itin", "personal.gov_id.us_ein", "personal.gov_id.de_tax_id", "personal.gov_id.in_pan",
+		"personal.gov_id.it_cf", "personal.gov_id.br_cpf", "personal.gov_id.br_cnpj", "personal.gov_id.es_dni", "personal.gov_id.ca_sin",
+		"personal.gov_id.au_tfn", "personal.gov_id.nl_bsn", "personal.gov_id.pl_pesel", "personal.gov_id.se_personnummer":
 		return []string{"ctx.taxid", "ctx.govid"}
 	}
 	if strings.HasPrefix(class, "personal.gov_id.") {

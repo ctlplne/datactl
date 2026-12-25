@@ -838,9 +838,11 @@ func gcpDetector() *detector {
 			if !strings.Contains(t[h.Start:h.End], "service_account") {
 				continue
 			}
-			lo, hi := max(0, h.Start-2048), min(len(t), h.End+8192)
+			lo, hi := max(0, h.Start-8192), min(len(t), h.End+8192)
 			win := t[lo:hi]
-			if !strings.Contains(win, "\"private_key\"") || !strings.Contains(win, "client_email") {
+			// The members appear quoted in the file itself and as "name: value"
+			// lines when a parser took the file apart.
+			if !strings.Contains(win, "\"private_key\"") && !strings.Contains(win, "private_key: ") || !strings.Contains(win, "client_email") {
 				continue
 			}
 			start := h.Start

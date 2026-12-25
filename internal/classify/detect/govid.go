@@ -147,9 +147,15 @@ func govIDDetectors() []*detector {
 	for _, sp := range digitIDSpecs {
 		d := sp.detector()
 		d.info.Locales = sp.locales
+		if sp.check != nil && sp.mod > 0 {
+			d.withChance(1 / float64(sp.mod))
+		}
 		out = append(out, d)
 	}
-	out = append(out, dniDetector(), ssnDetector(), itinDetector(), einDetector(), personnummerDetector(), alnumIDDetector(), mrzDetector())
+	// The shares follow from the allocation rules: 898 of 1000 areas for an SSN,
+	// 83 of 100 prefixes for an EIN, one first digit and 56 middle pairs for an
+	// ITIN.
+	out = append(out, dniDetector(), ssnDetector().withChance(0.889), itinDetector().withChance(0.056), einDetector().withChance(0.83), personnummerDetector(), alnumIDDetector(), mrzDetector())
 	for _, sp := range labelSpecs {
 		d := labelledDetector(sp)
 		d.info.Locales = sp.locales

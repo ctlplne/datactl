@@ -28,6 +28,9 @@ const (
 	wFieldMedium = 2.4
 	// A column name that only hints at the class ("number", "holder"): odds 4:1.
 	wFieldWeak = 1.4
+	// A column name for a kind of identifier that every country has ("tax_id").
+	// It leaves open which one, so the value and its column have to tell.
+	wFieldShared = 2.6
 	// A context term within contextWindow bytes of the value ("SSN:", "card no."):
 	// slightly weaker than a header because prose is looser than a schema.
 	wContext = 2.4

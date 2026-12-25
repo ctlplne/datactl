@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -287,6 +288,11 @@ func (c *ctx) fieldEvInfo(e *ev, class string, strict bool, f *fieldInfo) {
 		default:
 			e.pos("field_name", "field name suggests "+h.term, wFieldWeak)
 		}
+		e.labelled = true
+		return
+	}
+	if f.shared != "" && slices.Contains(genericContext(class), f.shared) {
+		e.pos("field_name", "field name "+f.term+" names this kind of identifier", wFieldShared)
 		e.labelled = true
 		return
 	}

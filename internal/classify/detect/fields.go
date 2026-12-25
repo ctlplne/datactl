@@ -13,6 +13,25 @@ const genericNegFields = "order|order_id|order_no|order_number|invoice|invoice_i
 
 const testFieldSegs = "test|tests|testing|example|examples|sample|samples|dummy|fake|mock|mocks|demo|fixture|fixtures|synthetic|lorem|placeholder|testdata|test_data"
 
+// sharedFields name a kind of identifier that every country has. They speak for
+// all classes of that kind and for none in particular; the check digits and the
+// other values of the column decide which one it is.
+var sharedFields = map[string]string{
+	"ctx.govid": "national_id|nationalid|national_identifier|national_identity_number|national_insurance_or_id|id_number|id_no|identity_number|identity_no|identification_number|identification_no|government_id|govt_id|gov_id|personal_id|personal_id_number|personal_identification_number|" +
+		"citizen_id|citizen_number|identity_card|identity_card_number|id_card|id_card_number|ausweisnummer|personalausweisnummer|numero_identite|numero_d_identite|numero_identidad|numero_de_identidad|documento_identidad|numero_identita|numero_documento|documento_identidade|identiteitsnummer|numer_dowodu|身分証番号|身份证号|पहचान_संख्या",
+	"ctx.taxid": "tax_id|taxid|tax_id_number|tax_identifier|tax_identification_number|tax_number|tax_no|tax_ref|taxpayer_id|taxpayer_number|taxpayer_identification_number|tin|tin_number|fiscal_number|fiscal_id|numero_fiscal|numero_fiscale|belastingnummer|skattenummer|numer_podatkowy|税番号|税号|कर_संख्या",
+}
+
+var sharedField = func() map[string]string {
+	m := map[string]string{}
+	for set, terms := range sharedFields {
+		for _, t := range strings.Split(terms, "|") {
+			m[t] = set
+		}
+	}
+	return m
+}()
+
 type fieldHit struct {
 	term   string
 	strong bool
@@ -32,6 +51,8 @@ type fieldInfo struct {
 	classNeg []classNegHit
 	generic  string
 	other    string
+	shared   string // set of shared identifier names the field name belongs to
+	term     string // the shared name itself
 	test     bool
 }
 
@@ -61,6 +82,7 @@ type fieldRule struct {
 	medium bool
 	neg    bool // class-specific negative
 	gen    bool // generic negative
+	shared string
 	sub    bool
 }
 
@@ -98,6 +120,9 @@ func buildFieldIndex() *fieldIndex {
 			} else if strings.HasPrefix(t, "^") {
 				strong, medium, t = false, true, t[1:]
 			}
+			if sharedField[t] != "" {
+				continue
+			}
 			add(fieldRule{term: t, class: l.class, strong: strong, medium: medium, sub: isSub(t)})
 		}
 		for _, t := range strings.Split(l.negf, "|") {
@@ -106,6 +131,9 @@ func buildFieldIndex() *fieldIndex {
 	}
 	for _, t := range strings.Split(genericNegFields, "|") {
 		add(fieldRule{term: t, gen: true, sub: isSub(t)})
+	}
+	for t, set := range sharedField {
+		add(fieldRule{term: t, shared: set})
 	}
 	sort.SliceStable(fi.subs, func(a, b int) bool { return len(fi.subs[a].term) > len(fi.subs[b].term) })
 	return fi
@@ -225,6 +253,8 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 			if info.generic == "" {
 				info.generic = r.term
 			}
+		case r.shared != "":
+			info.shared, info.term = r.shared, r.term
 		case r.neg:
 			info.classNeg = append(info.classNeg, classNegHit{r.class, r.term})
 		default:

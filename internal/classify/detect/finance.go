@@ -43,7 +43,7 @@ func issuerOf(d string) (string, bool) {
 var panShapes = [][]int{{4, 4, 4, 4}, {4, 6, 5}, {4, 6, 4}, {4, 4, 4, 4, 3}, {4, 4, 4, 2}}
 
 func financeDetectors() []*detector {
-	return []*detector{panDetector(), panMaskedDetector(), trackDetector(), ibanDetector(), cryptoDetector(), transactionDetector()}
+	return []*detector{panDetector().withChance(0.1), panMaskedDetector(), trackDetector(), ibanDetector(), cryptoDetector(), transactionDetector()}
 }
 
 func panDetector() *detector {
