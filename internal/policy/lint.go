@@ -272,7 +272,11 @@ func (l *linter) checkRule(cr *crule, rs *ruleShape) {
 			"Rule %s allows without obligations and nothing in it keeps restricted data out: no condition on the tier or classes limits it to less sensitive data. Add a limit or an obligation such as minimising or redacting.", name(r))
 	}
 	// Inputs the channel cannot supply.
-	if chans := rs.channelsOf(); len(chans) > 0 {
+	chans := rs.channelsOf()
+	if len(chans) == 0 {
+		l.checkOnGateways(cr)
+	}
+	if len(chans) > 0 {
 		for _, ch := range chans {
 			var missing []string
 			walk(r.Match, func(c *Cond) {
@@ -295,6 +299,71 @@ func (l *linter) checkRule(cr *crule, rs *ruleShape) {
 				"Rule %s needs %s, which the %s channel cannot supply, so %s.", name(r), strings.Join(missing, ", "), ch, effect)
 		}
 	}
+}
+
+// checkOnGateways looks at a rule that names no channel the way a gateway will
+// see it. A condition that rests on facts that no gateway knows never says no
+// there. A restricting rule then applies to everything that its other
+// conditions describe, which is how one rule can stop all work.
+func (l *linter) checkOnGateways(cr *crule) {
+	r := cr.r
+	parts := []*Cond{r.Match}
+	if r.Match != nil && len(r.Match.All) > 0 {
+		parts = r.Match.All
+	}
+	blind := func(c *Cond) bool {
+		return Op(c.Op) != OpIsUnknown && Op(c.Op) != OpIsKnown && !slices.ContainsFunc(gatewayChannels, func(ch string) bool { return !ChannelCannotSupply(ch, c.Fact) })
+	}
+	for _, part := range parts {
+		if part == nil {
+			continue
+		}
+		var facts []string
+		walk(part, func(c *Cond) {
+			if blind(c) && !slices.Contains(facts, c.Fact) {
+				facts = append(facts, c.Fact)
+			}
+		})
+		slices.Sort(facts)
+		switch {
+		case len(facts) == 0:
+		case r.Effect.Restricting() && cr.applyUnk && !reaches(part, false, blind):
+			l.add(SeverityWarning, LintInputUnavailable, r, nil,
+				"On a gateway, rule %s applies to everything that its other conditions describe: no gateway knows %s, and unknown restricts. Test content.classes where the content was inspected.", name(r), strings.Join(facts, ", "))
+		case !r.Effect.Restricting() && !reaches(part, true, blind):
+			l.add(SeverityWarning, LintInputUnavailable, r, nil,
+				"Rule %s never applies on a gateway, because no gateway knows %s.", name(r), strings.Join(facts, ", "))
+		}
+	}
+}
+
+// reaches reports whether a condition can come out as want when every blind
+// fact stays unknown and every other one can be anything.
+func reaches(c *Cond, want bool, blind func(*Cond) bool) bool {
+	each := func(cs []*Cond) (all, some bool) {
+		all = true
+		for _, x := range cs {
+			if reaches(x, want, blind) {
+				some = true
+			} else {
+				all = false
+			}
+		}
+		return all, some
+	}
+	switch {
+	case c == nil:
+		return true
+	case len(c.All) > 0:
+		all, some := each(c.All)
+		return want && all || !want && some
+	case len(c.Any) > 0:
+		all, some := each(c.Any)
+		return want && some || !want && all
+	case c.Not != nil:
+		return reaches(c.Not, !want, blind)
+	}
+	return !blind(c)
 }
 
 // covers reports whether rule a's validity window contains rule b's.

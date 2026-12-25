@@ -813,12 +813,23 @@ func (fs *FactSet) Unknown() map[string]string {
 // deliberately conservative: a rule that needs one of these on that channel
 // can only ever see unknown.
 var channelUnsupported = map[string][]string{
-	string(decision.ChannelBrowser):  {"resource.", "delegation."},
-	string(decision.ChannelEndpoint): {"delegation.", "resource.tenant_match"},
-	string(decision.ChannelEmail):    {"delegation.", "resource."},
-	string(decision.ChannelSaaS):     {"delegation.", "context.streaming"},
-	string(decision.ChannelMCPHost):  {"resource.tenant_match"},
+	string(decision.ChannelGatewayModel): gatewayUnsupported,
+	string(decision.ChannelGatewayMCP):   gatewayUnsupported,
+	string(decision.ChannelGatewayFile):  gatewayUnsupported,
+	string(decision.ChannelBrowser):      {"resource.", "delegation."},
+	string(decision.ChannelEndpoint):     {"delegation.", "resource.tenant_match"},
+	string(decision.ChannelEmail):        {"delegation.", "resource."},
+	string(decision.ChannelSaaS):         {"delegation.", "context.streaming"},
+	string(decision.ChannelMCPHost):      {"resource.tenant_match"},
 }
+
+// gatewayUnsupported: a gateway names the resource that a request is about and
+// inspects the content itself. It does not hold the inventory.
+var gatewayUnsupported = []string{"resource.source", "resource.classes", "resource.tier", "resource.labels", "resource.tenant_match", "resource.environment"}
+
+// gatewayChannels are the ways through a gateway. A policy is deployed to
+// groups of gateways, so a rule that names no channel has to work on these.
+var gatewayChannels = []string{string(decision.ChannelGatewayModel), string(decision.ChannelGatewayMCP), string(decision.ChannelGatewayFile)}
 
 // ChannelCannotSupply reports whether the channel never supplies the fact.
 func ChannelCannotSupply(channel, fact string) bool {

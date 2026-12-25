@@ -5,6 +5,9 @@
 # the gateway could not fully inspect is treated the same way: unknown is never
 # clean. Models inside the organisation may receive restricted data, but only
 # for local processing.
+#
+# This covers model routes only. A group of gateways follows one policy: for one that
+# also serves tools or files, start from first-gateway.
 schema: datactl.policy/v1
 id: no-restricted-to-external-models
 title: No restricted data to external models
@@ -63,3 +66,13 @@ rules:
         - {fact: destination.trust, op: eq, value: approved}
     obligations:
       - {type: local_only}
+
+  - id: answers-without-secrets
+    title: Answers come back without secrets, card numbers and identity numbers
+    effect: allow
+    owner: security
+    match: {fact: action, op: eq, value: model.response}
+    obligations:
+      - type: redact
+        classes: [credential, payment, personal.gov_id]
+        strategy: label

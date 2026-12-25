@@ -32,3 +32,9 @@ cases:
       destination: {trust: unapproved}
     outcome: deny
     codes: [no_matching_rule]
+  - name: the answer of the model on its way back
+    request:
+      action: model.response
+      destination: {kind: application, locality: local, trust: approved}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]

@@ -1,0 +1,100 @@
+# A first policy for a gateway.
+#
+# Ordinary work with approved tools, models and destinations goes on. Four things
+# stop: secrets on their way out, restricted data on its way out, content that
+# nobody could look into, and anything for a place that nobody approved.
+#
+# A group of gateways follows one policy, so this one covers every kind of
+# route. Deploy it in observe mode first, look at what it would have stopped,
+# then enforce it. Add rules for single tasks later; a more specific rule wins.
+schema: datactl.policy/v1
+id: first-gateway
+title: A first policy for a gateway
+revision: 1
+rules:
+  - id: credentials-stay-inside
+    title: Credentials never go outside
+    tier: guardrail
+    effect: deny
+    code: restricted_class
+    owner: security
+    reason: The content contains a credential, which may not leave the organisation.
+    alternative: Remove the secret and send a reference to where it is stored.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: destination.locality, op: ne, value: local}
+        - {fact: content.classes, op: has_any, value: ["credential.*"]}
+
+  - id: only-approved-places
+    title: Only places that somebody approved
+    tier: guardrail
+    effect: deny
+    code: destination_unapproved
+    owner: security
+    reason: Nobody has approved this destination.
+    alternative: Use an approved one, or ask an administrator to review it.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: destination.trust, op: not_in, value: [approved, approved_external]}
+
+  - id: restricted-stays-inside
+    title: Restricted data does not go outside
+    tier: guardrail
+    effect: deny
+    code: restricted_class
+    owner: security
+    reason: The content holds restricted data, which may not leave the organisation.
+    alternative: Remove the restricted fields, or use a tool or model inside the organisation.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: destination.locality, op: ne, value: local}
+        - {fact: content.max_tier, op: gte, value: restricted}
+
+  - id: uninspected-stays-inside
+    title: Content that nobody could look into does not go outside
+    tier: guardrail
+    effect: deny
+    code: content_uninspectable
+    owner: security
+    reason: Part of the content could not be inspected, so it may hold restricted data.
+    alternative: Send the text itself, or a file in a supported format without a password.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: destination.locality, op: ne, value: local}
+        - {fact: content.inspection, op: ne, value: complete}
+
+  - id: ordinary-work
+    title: Ordinary work with approved places
+    effect: allow
+    owner: security
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: destination.trust, op: in, value: [approved, approved_external]}
+        - {fact: content.max_tier, op: lte, value: confidential}
+
+  - id: restricted-work-inside
+    title: Restricted data may be used by approved tools and models inside the organisation
+    effect: allow
+    owner: security
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: destination.locality, op: eq, value: local}
+        - {fact: destination.trust, op: eq, value: approved}
+    obligations:
+      - {type: local_only}
+
+  - id: answers-without-secrets
+    title: Answers come back without secrets, card numbers and identity numbers
+    effect: allow
+    owner: security
+    match: {fact: action, op: in, value: [model.response, tool.result]}
+    obligations:
+      - type: redact
+        classes: [credential, payment, personal.gov_id]
+        strategy: label

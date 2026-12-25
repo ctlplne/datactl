@@ -141,8 +141,43 @@ rules:
     match:
       all:
         - {fact: channel, op: eq, value: gateway.model}
-        - {fact: resource.classes, op: has_any, value: ["personal.*"]}
+        - {fact: content.classes, op: has_any, value: ["personal.*"]}
 `, "", nil, "input_unavailable_on_channel"},
+		{"input that a gateway does not have", head + `
+rules:
+  - id: a
+    effect: deny
+    match:
+      all:
+        - {fact: channel, op: eq, value: gateway.model}
+        - {fact: resource.classes, op: has_any, value: ["personal.*"]}
+`, "input_unavailable_on_channel", []string{"a"}, ""},
+		{"a rule that stops all work on a gateway", head + `
+rules:
+  - id: a
+    effect: deny
+    match:
+      all:
+        - {fact: destination.locality, op: ne, value: local}
+        - any:
+            - {fact: content.classes, op: has_any, value: ["credential.*"]}
+            - {fact: resource.classes, op: has_any, value: ["credential.*"]}
+`, "input_unavailable_on_channel", []string{"a"}, ""},
+		{"a rule that asks the inventory only for unseen content", head + `
+rules:
+  - id: a
+    effect: deny
+    match:
+      all:
+        - {fact: destination.locality, op: ne, value: local}
+        - any:
+            - {fact: content.classes, op: has_any, value: ["credential.*"]}
+            - all:
+                - {fact: content.inspection, op: ne, value: complete}
+                - {fact: resource.classes, op: has_any, value: ["credential.*"]}
+`, "", nil, "input_unavailable_on_channel"},
+		{"a permission that no gateway ever gives", head + `rules: [{id: a, effect: allow, match: {fact: resource.tier, op: lte, value: internal}}]`, "input_unavailable_on_channel", []string{"a"}, ""},
+		{"a rule that skips what is unknown", head + `rules: [{id: a, effect: deny, on_unknown: skip, match: {fact: resource.tier, op: gte, value: restricted}}]`, "", nil, "input_unavailable_on_channel"},
 		{"too many branches", head + `rules: [{id: a, effect: deny, match: {all: [` + strings.Repeat(`{any: [{fact: action, op: eq, value: file.upload}, {fact: channel, op: eq, value: sdk}]},`, 8) + `{fact: purpose, op: eq, value: x}]}}]`, "could_not_analyse", []string{"a"}, ""},
 	}
 	for _, c := range cases {

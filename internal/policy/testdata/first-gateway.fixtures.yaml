@@ -1,0 +1,45 @@
+cases:
+  - name: an ordinary message to an approved model outside
+    outcome: allow
+    codes: [allowed_by_rule]
+  - name: a token in the content going outside
+    request:
+      content:
+        classes: [{class: credential.jwt, tier: restricted, count: 1, max_confidence: 0.99, state: production}]
+        max_tier: restricted
+    outcome: deny
+    codes: [restricted_class]
+  - name: a card number going outside
+    request:
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 1, max_confidence: 0.99, state: production}]
+        max_tier: restricted
+    outcome: deny
+    codes: [restricted_class]
+  - name: a card number for an approved model inside
+    request:
+      destination: {locality: local, trust: approved}
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 1, max_confidence: 0.99, state: production}]
+        max_tier: restricted
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: content that was only partly inspected going outside
+    request:
+      content: {inspection: partial}
+    outcome: deny
+    codes: [content_uninspectable]
+  - name: a place that nobody approved
+    request:
+      destination: {trust: unapproved}
+    outcome: deny
+    codes: [destination_unapproved]
+  - name: the answer of a model on its way back
+    request:
+      action: model.response
+      destination: {kind: application, locality: local, trust: approved}
+      content:
+        classes: [{class: payment.pan, tier: restricted, count: 1, max_confidence: 0.99, state: production}]
+        max_tier: restricted
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
