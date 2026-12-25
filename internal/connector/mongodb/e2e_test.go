@@ -71,7 +71,7 @@ func TestTheScanExecutorReadsMongoDBEndToEnd(t *testing.T) {
 	user, pw := e.scanUser(app)
 	reader, _ := e.user("admin", e.prefix+"_reader", bson.A{bson.D{{Key: "role", Value: "read"}, {Key: "db", Value: app}}})
 	_ = reader
-	t.Setenv("DATACTL_E2E_PASSWORD", pw)
+	t.Setenv("DATACTL_SECRET_E2E", pw)
 
 	env := dbtest.New(t)
 	root, _ := crypto.GenerateKey()
@@ -102,7 +102,7 @@ func TestTheScanExecutorReadsMongoDBEndToEnd(t *testing.T) {
 		if _, err := tx.Exec(ctx, "INSERT INTO sources (tenant_id, id, kind, name, status, read_mode, settings) VALUES ($1,$2,$3,'documents','active','full',$4)", tenant.String(), source.String(), Kind, settings); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "INSERT INTO source_secrets (tenant_id, source_id, key, sealed, reference) VALUES ($1,$2,'password',NULL,'env:DATACTL_E2E_PASSWORD')", tenant.String(), source.String())
+		_, err := tx.Exec(ctx, "INSERT INTO source_secrets (tenant_id, source_id, key, sealed, reference) VALUES ($1,$2,'password',NULL,'env:DATACTL_SECRET_E2E')", tenant.String(), source.String())
 		return err
 	})
 	run := func(kind string) (string, scan.Counts) {

@@ -69,7 +69,7 @@ func TestTheScanExecutorReadsEachProductEndToEnd(t *testing.T) {
 		e.grantAccessReads(scanUser)
 		other, _ := e.user("reader", "GRANT SELECT ON "+d+".customers TO %u")
 		_ = other
-		t.Setenv("DATACTL_E2E_PASSWORD", pw)
+		t.Setenv("DATACTL_SECRET_E2E", pw)
 
 		env := dbtest.New(t)
 		root, _ := crypto.GenerateKey()
@@ -100,7 +100,7 @@ func TestTheScanExecutorReadsEachProductEndToEnd(t *testing.T) {
 			if _, err := tx.Exec(ctx, "INSERT INTO sources (tenant_id, id, kind, name, status, read_mode, settings) VALUES ($1,$2,$3,'warehouse','active','full',$4)", tenant.String(), source.String(), e.kind(), settings); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, "INSERT INTO source_secrets (tenant_id, source_id, key, sealed, reference) VALUES ($1,$2,'password',NULL,'env:DATACTL_E2E_PASSWORD')", tenant.String(), source.String())
+			_, err := tx.Exec(ctx, "INSERT INTO source_secrets (tenant_id, source_id, key, sealed, reference) VALUES ($1,$2,'password',NULL,'env:DATACTL_SECRET_E2E')", tenant.String(), source.String())
 			return err
 		})
 		run := func(kind string) (string, scan.Counts) {

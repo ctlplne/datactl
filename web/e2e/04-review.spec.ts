@@ -48,17 +48,17 @@ test.describe.serial("review findings", () => {
   });
 
   test("a dismissal can reach every field with the same name, as a draft rule that shows its impact first", async () => {
-    await openFinding(/personal: name/, "public/products");
+    await openFinding(/personal: dob/, "public/customers");
     await page.getByRole("radio", { name: /^Dismiss:/ }).check();
-    await page.getByRole("radio", { name: /Every field named name/ }).check();
-    await expect(page.getByText(/a draft classification rule is created that suppresses personal: name/)).toBeVisible();
-    await page.getByLabel("Reason").fill("Product names are not people.");
+    await page.getByRole("radio", { name: /Every field named date_of_birth/ }).check();
+    await expect(page.getByText(/a draft classification rule is created that suppresses personal: dob/)).toBeVisible();
+    await page.getByLabel("Reason").fill("The shop keeps the year only; day and month are made up.");
     await page.getByRole("button", { name: "Record the decision" }).click();
     await expect(page.getByText("Recorded: dismissed.")).toBeVisible();
     await expect(page.getByText("A draft rule was created")).toBeVisible();
     await page.getByRole("link", { name: "Open the rule" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Classification" })).toBeVisible();
-    const row = page.getByRole("row", { name: /From review: Product names are not people/ });
+    const row = page.getByRole("row", { name: /From review: The shop keeps the year only/ });
     await expect(row).toContainText("Draft");
     await expect(row).toContainText(/\d+ findings change now/);
     await row.getByRole("button", { name: /^Activate/ }).click();
