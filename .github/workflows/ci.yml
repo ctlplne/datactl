@@ -90,6 +90,45 @@ jobs:
           helm version --short
           make dist-test
 
+  walkthrough:
+    name: One installation from its first start to its removal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - name: Restore the object store of the lab
+        id: minio
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/minio-bin
+          key: minio-9e49d5e7a648-mc-7394ce0dd2a8-${{ runner.os }}-${{ runner.arch }}
+      - name: Build the object store of the lab
+        if: steps.minio.outputs.cache-hit != 'true'
+        run: |
+          export GOBIN="$HOME/minio-bin" GOFLAGS=
+          go install github.com/minio/minio@v0.0.0-20251015172955-9e49d5e7a648
+          go install github.com/minio/mc@v0.0.0-20250813083541-7394ce0dd2a8
+      - name: Install, scan, enforce, repair, restore on another host, prove and leave
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          export PATH="$HOME/minio-bin:$PATH"
+          make trial PGBIN="$pgbin" TRIAL_DIR="$RUNNER_TEMP/trial"
+      - name: Keep the record and the logs of a failed run
+        # Everything in them is invented, and the installation is gone.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: walkthrough
+          path: |
+            ${{ runner.temp }}/trial/out
+            ${{ runner.temp }}/trial/run/*.log
+          retention-days: 7
+
   connectors:
     name: Connectors against real databases and object store emulators
     runs-on: ubuntu-24.04

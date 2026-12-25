@@ -9,7 +9,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories dist dist-test dist-clean help
+.PHONY: all build test race trial lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories dist dist-test dist-clean help
 
 all: build
 
@@ -41,6 +41,15 @@ test-directories: ## Run the directory tests against real OpenLDAP and Samba con
 
 race: ## Run Go tests with the race detector; "make dist-test" covers the release builder, which compresses whole releases
 	$(GO) test -race -count=1 -timeout 20m $$($(GO) list ./... | grep -v '^github.com/ctlplne/datactl/packaging')
+
+PGBIN ?= $(patsubst %/,%,$(dir $(shell command -v initdb 2>/dev/null)))
+ifndef TRIAL_DIR
+TRIAL_DIR := $(CURDIR)/bin/trial-$(shell date +%Y%m%d-%H%M%S)
+endif
+
+trial: ## Take an installation from its first start to its removal in the lab's company (needs PostgreSQL's initdb, minio and mc on PATH; about five minutes)
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o "$(TRIAL_DIR)/bin/" ./cmd/datactl ./cmd/datactl-verify ./cmd/datactl-lab
+	"$(TRIAL_DIR)/bin/datactl-lab" trial run --scenario walkthrough --product "$(TRIAL_DIR)/bin/datactl" --postgres-bin "$(PGBIN)" --work "$(TRIAL_DIR)/run" --out "$(TRIAL_DIR)/out"
 
 fmt: ## Fail when any Go file needs formatting
 	@out="$$(gofmt -l $$(git ls-files '*.go'))"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
