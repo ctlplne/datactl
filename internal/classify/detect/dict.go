@@ -49,11 +49,15 @@ var names = sync.OnceValue(func() nameDicts {
 	for _, w := range loadLines("surnames_cjk") {
 		n.cjk[w] = true
 	}
-	for _, w := range loadLines("first_names") {
-		n.first[foldKey(w)] = true
+	for _, name := range []string{"first_names", "first_names_more"} {
+		for _, w := range loadLines(name) {
+			n.first[foldKey(w)] = true
+		}
 	}
-	for _, w := range loadLines("surnames") {
-		n.last[foldKey(w)] = true
+	for _, name := range []string{"surnames", "surnames_more"} {
+		for _, w := range loadLines(name) {
+			n.last[foldKey(w)] = true
+		}
 	}
 	return n
 })

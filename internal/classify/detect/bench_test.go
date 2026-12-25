@@ -56,6 +56,7 @@ func benchCSV(n int) string {
 
 func benchAll(b *testing.B, text string) {
 	dets := Builtin()
+	idx() // the shared index is built once per process; keep it out of the timing
 	b.SetBytes(int64(len(text)))
 	b.ResetTimer()
 	start := cpuTime()
@@ -124,6 +125,7 @@ func BenchmarkAllDetectorsCells(b *testing.B) {
 		}
 	}
 	dets := Builtin()
+	idx()
 	b.SetBytes(int64(len(csv)))
 	b.ResetTimer()
 	start := cpuTime()

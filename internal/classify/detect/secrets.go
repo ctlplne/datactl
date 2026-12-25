@@ -14,7 +14,7 @@ import (
 )
 
 func secretDetectors() []*detector {
-	return []*detector{privateKeyDetector(), providerTokenDetector(), jwtDetector(), connectionStringDetector(), passwordHashDetector(), assignedSecretDetector(), gcpDetector(), azureDetector()}
+	return []*detector{tokenRefDetector(), privateKeyDetector(), providerTokenDetector(), jwtDetector(), connectionStringDetector(), passwordHashDetector(), assignedSecretDetector(), gcpDetector(), azureDetector()}
 }
 
 func shannon(s string) float64 {

@@ -7,138 +7,18 @@ import (
 	"github.com/ctlplne/datactl/internal/classify"
 )
 
-// Document-level classes are recognised by weighted term evidence over a whole
-// segment. Each group of terms has a weight; the first distinct term in a group
-// counts in full, further distinct terms count geometrically less (so that ten
-// weak words do not equal one strong marking), and repeats of the same term add
-// a little. The sum is added to a low prior, so a document needs several
-// independent kinds of evidence to cross the default threshold.
-
-type termGroup struct {
-	set    string
-	weight float64
-	label  string
-	maxN   int // distinct terms counted
-}
-
-type docSpec struct {
-	class, id, title, explain string
-	prior                     float64
-	groups                    []termGroup
-	minBytes                  int
-	minGroups                 int // groups that must contribute
-}
+// Source code is recognised by keyword and punctuation density and by the
+// shape of its lines. The other document classes are judged in genre.go and
+// netconfig.go from several independent kinds of evidence.
 
 var docTermDefs = []termDef{
-	{"doc.priv.strong", "privileged and confidential|attorney-client|attorney client|attorney work product|work product doctrine|prepared at the direction of counsel|prepared in anticipation of litigation|legal advice|privileged & confidential|subject to attorney-client|solicitor-client|legal professional privilege|anwaltliche schweigepflicht|anwaltsgeheimnis|secret professionnel|privilegio abogado-cliente|segreto professionale|sigilo profissional|advocaat-cliënt|advokatsekretess|tajemnica adwokacka|弁護士秘匿特権|律师"},
-	{"doc.priv.weak", "counsel|attorney|lawyer|law firm|litigation|legal opinion|lawsuit|settlement|deposition|subpoena|counsel's advice|outside counsel|general counsel|anwalt|avocat|abogado|avvocato|advogado|advocaat|advokat|adwokat"},
-	{"doc.contract.strong", "whereas|hereinafter|witnesseth|governing law|entire agreement|force majeure|in witness whereof|severability|indemnif|non-disclosure|statement of work|master services agreement|notwithstanding the foregoing|hereby agrees|shall be governed by|party of the first part|disclosing party|receiving party|vertragspartei|gerichtsstand|salvatorische klausel|les parties|clause de|partes contratantes|cláusula|parti contraenti|clausola|overeenkomst tussen|avtalsparter|strony umowy|甲方|乙方|契約書"},
-	{"doc.contract.weak", "agreement|parties|party|effective date|term and termination|liability|warranty|obligations|licensor|licensee|confidentiality|termination|assignment|jurisdiction|arbitration|counterparts|amendment|breach|vertrag|contrat|contrato|contratto|contrato|overeenkomst|avtal|umowa|契約"},
-	{"doc.fin.strong", "unaudited|preliminary results|not yet public|not yet announced|embargo|material non-public|mnpi|earnings release|prior to release|pre-announcement|quarterly results|guidance|full-year forecast|revenue forecast|internal forecast|unreleased|before the announcement|nicht öffentlich|prévisions|pronóstico|previsioni|previsão|prognose|prognoza|業績予想"},
-	{"doc.fin.weak", "forecast|projected|revenue|ebitda|earnings|eps|operating income|net income|yoy|outlook|budget|run rate|arr|burn rate|margin|q1|q2|q3|q4|fiscal year|quarter|umsatz|gewinn|chiffre d'affaires|bénéfice|ingresos|beneficio|fatturato|utile|receita|lucro|omzet|winst|intäkter|vinst|przychody|zysk"},
-	{"doc.ma.strong", "merger|acquisition|takeover|tender offer|letter of intent|term sheet|due diligence|purchase price|data room|divestiture|spin-off|definitive agreement|share purchase agreement|exclusivity period|project codename|go-shop|übernahme|fusion|rachat|adquisición|fusión|acquisizione|fusione|aquisição|overname|förvärv|przejęcie|買収|合併"},
-	{"doc.ma.weak", "target company|synergies|acquirer|bidder|valuation|ebitda multiple|earn-out|escrow|closing date|regulatory approval|antitrust|board approval|shareholders|stake|offer price|premium|financing|advisor|investment bank"},
-	{"doc.exp.strong", "itar|ear99|eccn|export controlled|export-controlled|export administration regulations|international traffic in arms|usml|u.s. munitions list|ear controlled|9e515|3a001|5a002|defense article|defence article|ausfuhrgenehmigung|exportkontrolle|contrôle des exportations|control de exportaciones|controllo delle esportazioni|controle de exportação|exportcontrole|exportkontroll|kontrola eksportu|輸出管理|出口管制"},
-	{"doc.exp.weak", "dual-use|dual use|technical data|ccl|export license|export licence|foreign person|deemed export|munitions|encryption item|güterliste|biens à double usage"},
-	{"doc.res.strong", "unpublished|patent pending|patent application|prior art|trade secret|lab notebook|invention disclosure|manuscript|preprint|proprietary formula|proprietary method|embargoed until|do not publish|forschungsergebnisse|résultats de recherche|resultados de investigación|risultati della ricerca|resultados da pesquisa|onderzoeksresultaten|forskningsresultat|wyniki badań|研究成果"},
-	{"doc.res.weak", "abstract|hypothesis|methodology|experiment|findings|claims|invention|prototype|formula|formulation|synthesis|compound|assay|specimen|trial results|proprietary|white paper|design document|r&d|research and development|results|dataset|protocol|samples|statistical|analysis|forschung|recherche|investigación|ricerca|pesquisa|onderzoek|forskning|badania|研究"},
-	{"doc.perf.strong", "performance review|performance rating|performance improvement plan|disciplinary action|written warning|terminated for|termination for cause|dismissed for|annual appraisal|final warning|performance appraisal|leistungsbeurteilung|abmahnung|mitarbeiterbeurteilung|évaluation annuelle|entretien d'évaluation|licenciement pour|evaluación de desempeño|valutazione della performance|avaliação de desempenho|beoordelingsgesprek|medarbetarsamtal|ocena okresowa|人事評価|考課|绩效考核|绩效评估"},
-	{"doc.perf.weak", "exceeds expectations|meets expectations|below expectations|needs improvement|rating|manager feedback|promotion|underperform|review cycle|pip|probation|warning|misconduct|absenteeism|goals|objectives|strengths|weaknesses"},
-	{"doc.net.strong", "interface gigabitethernet|interface ethernet|interface vlan|enable secret|enable password|access-list|ip route|router ospf|router bgp|line vty|snmp-server community|crypto isakmp|crypto ipsec|set security|config firewall policy|/ip address add|switchport mode|spanning-tree|ip access-group|set interfaces|set protocols|set system|username admin privilege|service password-encryption|no ip domain-lookup|ntp server|logging host"},
-	{"doc.net.weak", "vlan|hostname|ospf|bgp|acl|vty|trunk|snmp|tacacs|radius|netmask|gateway|route-map|prefix-list|nat|firewall|policy-map|class-map|ip address|shutdown|description|switchport"},
 	{"doc.code.kw", "if (|for (|while (|} else|else {|return;|function (|function(|def |elif |import {|import (|from . import|import java.|import os|import sys|package main|func (|func main|fn main|#include <|#define |public static|private static|public class|public void|private void|console.log(|system.out.|println!(|printf(|=> {|async function|const {|let mut|self.|this.|std::|:= |__init__|@override|try {|catch (|except |lambda |using system|$this->|require_once|cout <<|fmt.println|<?php|#!/usr|#!/bin|select * from|insert into|create table|end if|end function|elseif|endif|strcmp(|malloc(|nullptr|undefined|typeof|=== |!== "},
 }
 
-func docSpecs() []docSpec {
-	return []docSpec{
-		{class: "legal.privileged", id: "legal.privileged/terms", title: "Privileged communication", explain: "Attorney-client privilege and work-product wording, with weaker legal vocabulary as support.", prior: -4.5, minBytes: 80,
-			groups: []termGroup{{"doc.priv.strong", 3.2, "privilege wording", 3}, {"doc.priv.weak", 0.9, "legal vocabulary", 4}}, minGroups: 1},
-		{class: "legal.contract", id: "legal.contract/terms", title: "Contract", explain: "Clause language and defined-term vocabulary typical of contracts, statements of work and NDAs.", prior: -5.0, minBytes: 200,
-			groups: []termGroup{{"doc.contract.strong", 2.0, "contract clause terms", 6}, {"doc.contract.weak", 0.45, "contract vocabulary", 6}}, minGroups: 2},
-		{class: "business.financial_forecast", id: "business.financial_forecast/terms", title: "Unreleased financial results", explain: "Forecast, guidance and pre-release wording together with financial measures and amounts.", prior: -5.0, minBytes: 120,
-			groups: []termGroup{{"doc.fin.strong", 2.0, "pre-release or forecast wording", 4}, {"doc.fin.weak", 0.5, "financial measures", 6}, {"money.cur", 0.3, "currency amounts", 3}}, minGroups: 2},
-		{class: "business.merger_acquisition", id: "business.merger_acquisition/terms", title: "Deal material", explain: "Merger, acquisition and divestiture wording with deal-process vocabulary.", prior: -5.0, minBytes: 120,
-			groups: []termGroup{{"doc.ma.strong", 2.4, "deal terms", 5}, {"doc.ma.weak", 0.5, "deal vocabulary", 5}}, minGroups: 2},
-		{class: "ip.export_controlled", id: "ip.export_controlled/terms", title: "Export controlled data", explain: "ITAR, EAR and export-classification markings in running text.", prior: -4.0, minBytes: 40,
-			groups: []termGroup{{"doc.exp.strong", 3.4, "export control markings", 3}, {"doc.exp.weak", 0.8, "export vocabulary", 3}}, minGroups: 1},
-		{class: "ip.research", id: "ip.research/terms", title: "Research material", explain: "Unpublished-research, patent and laboratory wording together with research vocabulary.", prior: -5.0, minBytes: 160,
-			groups: []termGroup{{"doc.res.strong", 2.6, "unpublished or patent wording", 4}, {"doc.res.weak", 0.7, "research vocabulary", 8}}, minGroups: 2},
-		{class: "employment.performance", id: "employment.performance/terms", title: "Performance review", explain: "Appraisal, rating and disciplinary wording.", prior: -4.5, minBytes: 60,
-			groups: []termGroup{{"doc.perf.strong", 2.4, "appraisal or disciplinary wording", 3}, {"doc.perf.weak", 0.6, "review vocabulary", 5}}, minGroups: 1},
-		{class: "network.device_config", id: "network.device_config/terms", title: "Network device configuration", explain: "Router, switch and firewall configuration statements.", prior: -4.5, minBytes: 60,
-			groups: []termGroup{{"doc.net.strong", 1.9, "device configuration statements", 6}, {"doc.net.weak", 0.35, "networking vocabulary", 6}}, minGroups: 1},
-	}
-}
-
 func documentDetectors() []*detector {
-	var out []*detector
-	for _, sp := range docSpecs() {
-		out = append(out, sp.detector())
-	}
-	out = append(out, confidentialMarkingDetector(), sourceCodeDetector())
+	out := documentGenreDetectors()
+	out = append(out, networkConfigDetector(), confidentialMarkingDetector(), sourceCodeDetector())
 	return out
-}
-
-func (sp docSpec) detector() *detector {
-	return newDetector(sp.id, "context", sp.title, sp.explain, 0, []string{sp.class}, func(c *ctx, emit func(classify.Match)) {
-		for _, v := range c.valueSpans(sp.class) {
-			e := newEv(-2.0)
-			c.fieldEvInfo(e, sp.class, false, v.f)
-			c.testFieldEv(e)
-			c.report(emit, sp.class, v.a, v.b, e, 0.9)
-		}
-		if len(c.text) < sp.minBytes || !c.hasHits() {
-			return
-		}
-		e := newEv(sp.prior)
-		contributing := 0
-		for _, g := range sp.groups {
-			hs := c.hitsOf(g.set)
-			if len(hs) == 0 {
-				continue
-			}
-			distinct := map[int]int{}
-			for _, h := range hs {
-				distinct[h.Pat]++
-			}
-			// Deterministic order: by pattern index.
-			pats := make([]int, 0, len(distinct))
-			for p := range distinct {
-				pats = append(pats, p)
-			}
-			for i := 1; i < len(pats); i++ {
-				for j := i; j > 0 && pats[j] < pats[j-1]; j-- {
-					pats[j], pats[j-1] = pats[j-1], pats[j]
-				}
-			}
-			w, f := 0.0, 1.0
-			n := 0
-			for _, p := range pats {
-				if n >= g.maxN {
-					break
-				}
-				w += g.weight * f
-				if r := distinct[p]; r > 1 {
-					w += 0.2 * g.weight * float64(min(r-1, 3)) * f
-				}
-				f *= 0.8
-				n++
-			}
-			if w > 0 {
-				e.pos("context_term", itoa(len(distinct))+" distinct "+g.label+" terms", w)
-				contributing++
-			}
-		}
-		if contributing < sp.minGroups {
-			return
-		}
-		if c.field != nil && c.field.test {
-			e.test("test_context", "field or container name marks sample data")
-		}
-		e.labelled = true
-		a, b := trimSpan(c.text, 0, len(c.text))
-		c.report(emit, sp.class, a, b, e, 0.95)
-	})
 }
 
 func itoa(n int) string {
@@ -159,6 +39,7 @@ func confidentialMarkingDetector() *detector {
 	class := "business.confidential_marking"
 	return newDetector(class+"/marking", "pattern", "Confidentiality marking", "A confidentiality label such as CONFIDENTIAL - INTERNAL USE ONLY, in capitals, on its own line, in a header or footer, or as the value of a marking field.", 128, []string{class}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
+		c.classificationLines(emit)
 		hits := c.hitsOf("conf.marking")
 		for i := 0; i < len(hits); {
 			// A cluster is marking terms joined by dashes or spaces.
@@ -175,7 +56,7 @@ func confidentialMarkingDetector() *detector {
 			if cs > 0 && (t[cs-1] == '_' || t[cs-1] == '-' && cs > 1 && isAlnum(t[cs-2])) || ce < len(t) && t[ce] == '_' {
 				continue // part of an identifier such as AWS_SECRET_ACCESS_KEY
 			}
-			if n == 1 && len(c.hitsOf("doc.priv.strong")) >= 2 {
+			if n == 1 && len(c.hitsOf("g.priv.marking")) >= 2 {
 				continue // the CONFIDENTIAL of a privileged communication
 			}
 			ls, le := c.lineOf(cs)
@@ -187,6 +68,8 @@ func confidentialMarkingDetector() *detector {
 			switch {
 			case short && cs-la <= 12 && lb-ce <= 4:
 				e.pos("structure", "the marking stands on its own short line", 3.4)
+			case short && lb-ce <= 4 && endsWithSeparator(t[la:cs]):
+				e.pos("structure", "the marking closes a short header or footer line", 2.8)
 			case n >= 2:
 				e.pos("structure", "two or more marking terms are joined", 3.0)
 			case n == 1 && !upper:
@@ -228,8 +111,11 @@ func sourceCodeDetector() *detector {
 		if len(t) < 40 {
 			return
 		}
-		e := newEv(-5.0)
 		code := c.in.Kind == "code"
+		if !code && strings.Count(t, ";")+strings.Count(t, "{")+strings.Count(t, "}")+strings.Count(t, "(")+strings.Count(t, "=")+strings.Count(t, "<") < 3 && !strings.HasPrefix(t, "#!") && !strings.Contains(t, "\nend") {
+			return // plain text: too little code punctuation to be worth the line analysis
+		}
+		e := newEv(-5.0)
 		if code {
 			e.pos("structure", "the parser reports this segment as code", 2.0)
 		}
@@ -285,7 +171,21 @@ func sourceCodeDetector() *detector {
 	})
 }
 
-var codeLineRe = regexp.MustCompile(`^\s*(?:(?:def|func|fn|function|class|struct|interface|impl|public|private|static|const|let|var|int|void|char|double|float|long|bool|size_t|unsigned|package|import|from|using|namespace|template)\b.*[({:;,]\s*$|(?:if|for|while|else|elif|switch|case|try|catch|return|break|continue)\b[^\n]*(?:[{:;)]|\bin\b)\s*$|return\b[^\n.]{1,40}$|[A-Za-z_][A-Za-z0-9_.\[\]]*\s*(?:\+=|-=|\*=|:=|==)\s*[^\n]+$|[A-Za-z_][A-Za-z0-9_]*\s*=\s*[A-Za-z_][A-Za-z0-9_.]*\([^\n]*\)\s*;?$|\}\s*$)`)
+var codeLineRe = regexp.MustCompile(`^\s*(?:` +
+	// A declaration at the start and an opening bracket, colon, comma or semicolon at the end.
+	`(?:def|func|fn|function|class|struct|interface|impl|public|private|static|const|let|var|val|int|void|char|double|float|long|bool|size_t|unsigned|package|import|from|using|namespace|template|module|export|extends|enum|type)\b.*[({:;,)]\s*$|` +
+	// A control keyword that opens a block.
+	`(?:if|for|while|else|elif|elsif|switch|case|try|catch|except|finally|return|break|continue|foreach|unless|guard|do)\b[^\n]*(?:[{:;)]|\bin\b|\bthen\b|\bdo\b)\s*$|` +
+	`return\b[^\n.]{1,40}$|` +
+	// Assignment and compound assignment.
+	`[A-Za-z_][A-Za-z0-9_.\[\]]*\s*(?:\+=|-=|\*=|:=|==)\s*[^\n]+$|` +
+	`[A-Za-z_][A-Za-z0-9_]*\s*=\s*[A-Za-z_][A-Za-z0-9_.]*\([^\n]*\)\s*;?$|` +
+	`@[A-Za-z_]\w*\s*=\s*[^\n]+$|` +
+	// A call on its own line, a lone block end, a block keyword alone.
+	`[A-Za-z_][A-Za-z0-9_.]*\([^\n]*\)\s*;?\s*$|` +
+	`(?:end|fi|done|esac|begin|then|else)\s*;?\s*$|\}\s*[;,)]?\s*$|` +
+	// Statements of SQL written in capitals.
+	`(?:SELECT|INSERT INTO|UPDATE|DELETE FROM|CREATE TABLE|CREATE INDEX|ALTER TABLE|DROP TABLE|FROM|WHERE|ORDER BY|GROUP BY|LEFT JOIN|INNER JOIN|VALUES|PRIMARY KEY)\b.*$)`)
 
 // codeLikeLines counts lines shaped like statements: a declaration or control
 // keyword at the start with a brace, colon or semicolon at the end, a
@@ -309,3 +209,68 @@ func codeLikeLines(c *ctx) int {
 	}
 	return n
 }
+
+// endsWithSeparator reports text that ends in a dash, bar, dot or colon, the
+// way "Page 3 of 3 - " leads into a footer marking.
+func endsWithSeparator(s string) bool {
+	s = strings.TrimRight(s, " \t")
+	if s == "" {
+		return false
+	}
+	for _, sep := range []string{"-", "|", "–", "—", "·", "•", ":", "/", "~"} {
+		if strings.HasSuffix(s, sep) {
+			return true
+		}
+	}
+	return false
+}
+
+// classificationLines finds "Classification: Internal" style lines in the
+// first and last lines of the text: a label that names a sensitivity scheme and
+// a value that is a level of one.
+func (c *ctx) classificationLines(emit func(classify.Match)) {
+	if !c.hasHits() || len(c.hitsOf("conf.level")) == 0 {
+		return
+	}
+	t := c.text
+	ls := c.s.Lines
+	n := len(ls)
+	for i := 0; i < n; i++ {
+		if i >= 6 && i < n-6 {
+			i = n - 7
+			continue
+		}
+		end := len(t)
+		if i+1 < n {
+			end = ls[i+1] - 1
+		}
+		a, b := trimSpan(t, ls[i], end)
+		if b-a < 8 || b-a > 120 {
+			continue
+		}
+		lab, rest := labelPrefix(t[a:b])
+		if lab == "" || rest >= b-a || !confLabels[lab] {
+			continue
+		}
+		v := t[a+rest : b]
+		ok := false
+		for _, h := range c.hitsOf("conf.level") {
+			if h.Start >= a+rest && h.End <= b && (h.End-h.Start)*2 >= len(strings.TrimSpace(v)) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		e := newEv(-3.0)
+		e.pos("field_name", "a classification label on a line of its own", 2.6)
+		e.pos("context_term", "the value is a confidentiality level", 1.8)
+		e.labelled = true
+		c.testFieldEv(e)
+		c.report(emit, "business.confidential_marking", a, min(b, a+128), e, 0.95)
+	}
+}
+
+var confLabels = toSet("classification", "sensitivity", "security classification", "data classification", "document classification", "confidentiality", "marking", "security level", "handling", "distribution",
+	"klassifizierung", "vertraulichkeit", "einstufung", "classification de sécurité", "clasificación", "classificação", "classificazione", "classificatie", "klassificering", "sekretess", "klasyfikacja", "poufność", "分類", "機密区分", "密級", "密级", "保密级别", "वर्गीकरण", "التصنيف", "درجة السرية")

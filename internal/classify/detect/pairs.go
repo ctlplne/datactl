@@ -252,7 +252,7 @@ func (c *ctx) valueSpans(class string) []span {
 	if c.in.Field != "" {
 		if _, ok := c.field.get(class); ok && c.isRecordValue() {
 			a, b := c.trimmed()
-			if a < b {
+			if a < b && !emptyField(c.text[a:b]) && !excludedByShape(class, c.text[a:b]) {
 				return []span{{a, b, c.field}}
 			}
 		}
@@ -261,7 +261,7 @@ func (c *ctx) valueSpans(class string) []span {
 	var out []span
 	for _, p := range c.pairs() {
 		if _, ok := p.info.get(class); ok {
-			if _, neg := p.info.negFor(class); !neg {
+			if _, neg := p.info.negFor(class); !neg && !emptyField(c.text[p.vs:p.ve]) && !bracketed(c.text, p.vs, p.ve) && !excludedByShape(class, c.text[p.vs:p.ve]) {
 				out = append(out, span{p.vs, p.ve, p.info})
 			}
 		}
@@ -332,4 +332,40 @@ func (c *ctx) fieldKey(start int) string {
 		return ps[i].key
 	}
 	return ""
+}
+
+// emptyField reports a value that is a field left empty in a template:
+// "[NAME]", "<name>", "{{date}}", a run of underscores or dots, or "xxx".
+func emptyField(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) < 2 {
+		return false
+	}
+	switch s[0] {
+	case '[':
+		return s[len(s)-1] == ']' && len(s) <= 40 && !strings.ContainsAny(s, "0123456789")
+	case '<':
+		return s[len(s)-1] == '>' && len(s) <= 40 && !strings.ContainsAny(s, "@/:") && !strings.Contains(s, " ") || strings.HasPrefix(s, "<<") && strings.HasSuffix(s, ">>")
+	case '{':
+		return strings.HasPrefix(s, "{{") && strings.HasSuffix(s, "}}")
+	}
+	if strings.Trim(s, "_.-– ") == "" {
+		return true
+	}
+	return len(s) >= 3 && strings.Trim(strings.ToLower(s), "x") == ""
+}
+
+// bracketed reports a value that sits inside [ ], < > or { } on its line and is
+// a single capitalised or upper-case label, the shape of a template field whose
+// brackets the pair reader has trimmed.
+func bracketed(t string, vs, ve int) bool {
+	if vs == 0 || ve >= len(t) {
+		return false
+	}
+	pair := t[vs-1 : ve+1]
+	if (pair[0] == '[' && pair[len(pair)-1] == ']') || (pair[0] == '<' && pair[len(pair)-1] == '>') || (pair[0] == '{' && pair[len(pair)-1] == '}') {
+		v := t[vs:ve]
+		return len(v) <= 40 && !strings.ContainsAny(v, "0123456789@/:")
+	}
+	return false
 }

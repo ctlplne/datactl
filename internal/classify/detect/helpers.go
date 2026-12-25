@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"net/netip"
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/classify"
@@ -232,4 +233,115 @@ func sliceHas(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// valueShape names what a whole value is when its shape alone says so: an
+// e-mail address, a URL, an IP address, a plain number, or a host or code
+// token. Detectors of postal addresses and names use it to leave such values
+// alone whatever the column is called: an IP address under "address" is an IP
+// address.
+type valueShape uint8
+
+const (
+	shapeOther valueShape = iota
+	shapeEmail
+	shapeURL
+	shapeIP
+	shapeNumber
+	shapeHost // a dotted name such as db01.corp or example.org
+	shapeCode // one ASCII token with digits and no spaces, such as AB-1234 or app12
+)
+
+func shapeOf(s string) valueShape {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 300 {
+		return shapeOther
+	}
+	sp := strings.ContainsAny(s, " \t\n")
+	if !sp {
+		if k := strings.IndexByte(s, '@'); k > 0 && k < len(s)-3 && strings.IndexByte(s[k:], '.') > 0 {
+			return shapeEmail
+		}
+		if strings.Contains(s, "://") || strings.HasPrefix(s, "www.") || strings.HasPrefix(s, "mailto:") {
+			return shapeURL
+		}
+		if _, err := netip.ParseAddr(strings.Trim(s, "[]")); err == nil {
+			return shapeIP
+		}
+		if k := strings.IndexByte(s, '/'); k > 0 {
+			if _, err := netip.ParsePrefix(s); err == nil {
+				return shapeIP
+			}
+		}
+	}
+	digits, letters, other := 0, 0, 0
+	for i := 0; i < len(s); i++ {
+		switch ch := s[i]; {
+		case ch >= '0' && ch <= '9':
+			digits++
+		case ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z':
+			letters++
+		case ch >= 0x80:
+			return shapeOther
+		case strings.IndexByte(" .,-+()/\t", ch) >= 0:
+		default:
+			other++
+		}
+	}
+	switch {
+	case digits > 0 && letters == 0 && other == 0:
+		return shapeNumber
+	case sp:
+		return shapeOther
+	case other == 0 && letters > 0 && strings.Contains(s, ".") && !strings.HasPrefix(s, ".") && !strings.HasSuffix(s, ".") && !strings.Contains(s, "..") && !strings.ContainsAny(s, ",()") && hostCase(s):
+		return shapeHost
+	case digits > 0 && letters > 0 && !strings.ContainsAny(s, ",()"):
+		return shapeCode
+	case other > 0 && letters > 0 && digits > 0:
+		return shapeCode
+	}
+	return shapeOther
+}
+
+// excludedByShape reports whether the whole value is of a shape that the
+// class cannot be: a postal address or a person's name is never an e-mail
+// address, URL, IP address or plain number, whatever the column is called.
+func excludedByShape(class string, s string) bool {
+	sh := shapeOf(s)
+	switch class {
+	case "personal.address", "personal.name":
+		return sh == shapeEmail || sh == shapeURL || sh == shapeIP || sh == shapeNumber || sh == shapeHost || sh == shapeCode
+	case "personal.phone":
+		return sh == shapeEmail || sh == shapeURL || sh == shapeIP || sh == shapeHost || sh == shapeCode
+	case "personal.dob", "personal.age":
+		return sh == shapeEmail || sh == shapeURL || sh == shapeIP || sh == shapeHost
+	}
+	return false
+}
+
+// wholeValue reports whether [start,end) is everything the structured value
+// holds: a cell or field of its own, without other text around the match.
+func (c *ctx) wholeValue(start, end int) bool {
+	if c.in.Kind != "cell" && c.in.Kind != "field" && c.in.Field == "" {
+		return false
+	}
+	a, b := c.trimmed()
+	return start == a && end == b
+}
+
+// hostCase reports a name written the way host names are: all lower case, all
+// upper case, or with digits or hyphens. "Anna.B" is not one.
+func hostCase(s string) bool {
+	lower, upper := false, false
+	for i := 0; i < len(s); i++ {
+		switch ch := s[i]; {
+		case ch >= 'a' && ch <= 'z':
+			lower = true
+		case ch >= 'A' && ch <= 'Z':
+			upper = true
+		case ch >= '0' && ch <= '9' || ch == '-':
+			return true
+		}
+	}
+	return !lower || !upper
 }

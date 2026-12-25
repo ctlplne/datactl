@@ -65,10 +65,17 @@ func buildIndex() *index {
 				suffix = true
 				t = t[1:]
 			}
+			// A trailing '*' lets the term be the stem of a longer word, for
+			// the inflected forms of languages that decline their nouns.
+			stem := strings.HasSuffix(t, "*")
+			t = strings.TrimSuffix(t, "*")
+			if t == "" {
+				continue
+			}
 			if !suffix && isWordASCII(t[0]) {
 				flags |= classify.WordStart
 			}
-			if isWordASCII(t[len(t)-1]) {
+			if !stem && isWordASCII(t[len(t)-1]) {
 				flags |= classify.WordEnd
 			}
 			add(setName, t, flags)
@@ -77,7 +84,7 @@ func buildIndex() *index {
 	for _, l := range lexicon {
 		addTerms("ctx:"+l.class, l.ctx)
 	}
-	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm}) {
+	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, genreTermDefs(), attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm}) {
 		addTerms(td.set, td.terms)
 	}
 	for _, d := range phraseDicts {
@@ -99,14 +106,6 @@ func isWordASCII(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
 }
 
-func (ix *index) set(name string) setID {
-	id, ok := ix.sets[name]
-	if !ok {
-		return -1
-	}
-	return id
-}
-
 // ctx is the per-input analysis shared by all detectors.
 type ctx struct {
 	in    *classify.Input
@@ -122,11 +121,18 @@ type ctx struct {
 	recs     *[]nameDateRec
 	hitsDone bool
 	hits     []classify.Hit
-	bySet    map[setID][]classify.Hit
+	sets     []setHits
+	gen      *genreInfo
+	net      *netInfo
+	byID     map[setID]int
+	setIdx   map[string]int // built when an input hits more than manySets sets
 }
 
 func contextOf(in *classify.Input) *ctx {
 	s := in.Scan()
+	if c, ok := s.Ext.(*ctx); ok && c.in == in && c.text == in.Text {
+		return c // every detector of one input shares the analysis
+	}
 	if c, ok := s.Ext.(*ctx); ok && c.in.Field == in.Field && c.in.Container == in.Container && c.in.Kind == in.Kind {
 		return c
 	}
@@ -136,23 +142,59 @@ func contextOf(in *classify.Input) *ctx {
 	return c
 }
 
+// setHits is the hits of one named set within the input.
+type setHits struct {
+	id   setID
+	name string
+	hits []classify.Hit
+}
+
+// manySets is the number of distinct sets in one input above which lookups go
+// through a map: a short cell hits a handful of sets and a linear scan over
+// their names beats hashing the name, a long text may hit dozens.
+const manySets = 12
+
 func (c *ctx) bucket(id setID) []classify.Hit {
 	if !c.hitsDone {
 		c.hitsDone = true
 		c.hits = c.s.Hits(c.ix.matcher)
-		if len(c.hits) > 0 {
-			c.bySet = map[setID][]classify.Hit{}
-			for _, h := range c.hits {
-				for _, sid := range c.ix.patSets[h.Pat] {
-					c.bySet[sid] = append(c.bySet[sid], h)
+		for _, h := range c.hits {
+			for _, sid := range c.ix.patSets[h.Pat] {
+				i := -1
+				if len(c.sets) > manySets {
+					if idx, ok := c.byID[sid]; ok {
+						i = idx
+					}
+				} else {
+					for k := range c.sets {
+						if c.sets[k].id == sid {
+							i = k
+							break
+						}
+					}
 				}
+				if i < 0 {
+					i = len(c.sets)
+					c.sets = append(c.sets, setHits{id: sid, name: c.ix.names[sid]})
+					if i == manySets {
+						c.byID = make(map[setID]int, 2*manySets)
+						for k := range c.sets {
+							c.byID[c.sets[k].id] = k
+						}
+					} else if i > manySets {
+						c.byID[sid] = i
+					}
+				}
+				c.sets[i].hits = append(c.sets[i].hits, h)
 			}
 		}
 	}
-	if id < 0 {
-		return nil
+	for i := range c.sets {
+		if c.sets[i].id == id {
+			return c.sets[i].hits
+		}
 	}
-	return c.bySet[id]
+	return nil
 }
 
 // hitsOf returns the hits of a named set ordered by end offset.
@@ -160,7 +202,24 @@ func (c *ctx) hitsOf(name string) []classify.Hit {
 	if !c.hasHits() {
 		return nil
 	}
-	return c.bucket(c.ix.set(name))
+	if len(c.sets) <= manySets {
+		for i := range c.sets {
+			if c.sets[i].name == name {
+				return c.sets[i].hits
+			}
+		}
+		return nil
+	}
+	if c.setIdx == nil {
+		c.setIdx = make(map[string]int, len(c.sets))
+		for i := range c.sets {
+			c.setIdx[c.sets[i].name] = i
+		}
+	}
+	if i, ok := c.setIdx[name]; ok {
+		return c.sets[i].hits
+	}
+	return nil
 }
 
 // ctxSet names the context-term set of a class without allocating.
@@ -450,7 +509,7 @@ func (d *detector) Find(in *classify.Input, emit func(classify.Match)) {
 func newDetector(id, kind, title, explain string, maxSpan int, classes []string, run func(*ctx, func(classify.Match))) *detector {
 	return &detector{
 		info: classify.DetectorInfo{
-			ID: id, Classes: classes, Version: "2", Kind: kind, Title: title, Explain: explain, MaxSpan: maxSpan,
+			ID: id, Classes: classes, Version: "3", Kind: kind, Title: title, Explain: explain, MaxSpan: maxSpan,
 		},
 		run: run,
 	}

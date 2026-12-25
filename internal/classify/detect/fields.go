@@ -54,6 +54,11 @@ type fieldInfo struct {
 	shared   string // set of shared identifier names the field name belongs to
 	term     string // the shared name itself
 	test     bool
+
+	// What a token-like name refers to, see tokens.go; computed with the rest.
+	tokClass   string
+	tokGeneric bool
+	tokOK      bool
 }
 
 // get returns the column-name evidence for class.
@@ -135,6 +140,21 @@ func buildFieldIndex() *fieldIndex {
 	for t, set := range sharedField {
 		add(fieldRule{term: t, shared: set})
 	}
+	// card_token, customer_token and vault_ref name tokenised data, not secrets.
+	for q := range tokenQualifiers {
+		for _, w := range []string{"token", "tok", "ref", "reference", "surrogate", "alias"} {
+			for _, t := range []string{q + "_" + w, w + "_" + q} {
+				for _, class := range []string{"credential.generic_secret", "credential.password"} {
+					add(fieldRule{term: t, class: class, neg: true, sub: isSub(t)})
+				}
+			}
+		}
+	}
+	for _, t := range []string{"vault_ref", "vault_token", "vault_id", "token_ref", "tokenized_value", "tokenised_value", "surrogate", "vault_reference"} {
+		for _, class := range []string{"credential.generic_secret", "credential.password"} {
+			add(fieldRule{term: t, class: class, neg: true, sub: isSub(t)})
+		}
+	}
 	sort.SliceStable(fi.subs, func(a, b int) bool { return len(fi.subs[a].term) > len(fi.subs[b].term) })
 	return fi
 }
@@ -202,6 +222,7 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 		info.empty = true
 		return info
 	}
+	info.tokClass, info.tokGeneric, info.tokOK = tokenFieldClass(norm)
 	// Collect candidate matches with their spans.
 	var cands []claim
 	segs := strings.Split(norm, "_")

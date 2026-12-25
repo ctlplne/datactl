@@ -111,16 +111,21 @@ type nameCand struct {
 	record     bool
 	solo       bool // the only content of a free-text field such as a log message
 	why        string
+	form       string  // the written form that makes this a name, see names_forms.go
+	formW      float64 // its weight
 }
 
 func (c *ctx) nameCands() []nameCand {
 	class := "personal.name"
 	t := c.text
 	low := c.s.Lower
-	byStart := map[int]nameCand{}
+	var byStart map[int]nameCand // allocated on the first candidate; most cells have none
 	put := func(cd nameCand) {
 		if cd.end <= cd.start {
 			return
+		}
+		if byStart == nil {
+			byStart = make(map[int]nameCand, 4)
 		}
 		if old, ok := byStart[cd.start]; !ok || cd.end > old.end || cd.record && !old.record {
 			byStart[cd.start] = cd
@@ -262,6 +267,7 @@ func (c *ctx) nameCands() []nameCand {
 			put(nameCand{start: p, end: end, title: true})
 		}
 	}
+	c.formCands(put)
 	// Dictionary pairs.
 	nd := names()
 	toks := c.s.Tokens
@@ -276,6 +282,9 @@ func (c *ctx) nameCands() []nameCand {
 		}
 		end, _ := nameRunAt(t, tk.Start, 3)
 		put(nameCand{start: tk.Start, end: end})
+	}
+	if len(byStart) == 0 {
+		return nil
 	}
 	out := make([]nameCand, 0, len(byStart))
 	for _, cd := range byStart {
@@ -342,6 +351,10 @@ func nameRun(c *ctx, emit func(classify.Match)) {
 			e.pos("context_term", "the name follows a label, greeting or sits before an email address", 3.0)
 			e.labelled = true
 		}
+		if cd.form != "" {
+			e.pos("structure", cd.form, cd.formW)
+			e.labelled = true
+		}
 		if nd.first[strings.ToLower(words[0])] {
 			e.pos("dictionary", "first word is a common given name", 1.5)
 		}
@@ -362,7 +375,7 @@ func nameRun(c *ctx, emit func(classify.Match)) {
 		if testNames[lw] {
 			e.test("test_value", "well-known placeholder name")
 		}
-		if len(words) == 1 && !cd.record && !cd.adj {
+		if len(words) == 1 && !cd.record && !cd.adj && cd.form == "" {
 			e.neg("format", "a single word is weak evidence of a name", 0.8)
 		}
 		c.testFieldEv(e)

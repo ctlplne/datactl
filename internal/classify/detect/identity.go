@@ -119,6 +119,9 @@ func (c *ctx) datesIn(lo, hi int, strong bool) []dateHit {
 		return out
 	}
 	region := t[lo:hi]
+	if !c.namedDatePossible(lo, hi) {
+		return out // numeric cells and plain numbers never reach the expressions
+	}
 	for _, m := range dmyNameRe.FindAllStringSubmatchIndex(region, 12) {
 		d, y := atoi(region[m[2]:m[3]]), atoi(region[m[6]:m[7]])
 		if mo, ok := monthNames[strings.ToLower(region[m[4]:m[5]])]; ok && validDate(y, mo, d) {
@@ -309,16 +312,79 @@ func cjkBefore(t string, pos, n int) int {
 
 // Addresses.
 
-var postalRe = regexp.MustCompile(`^[ ,\n]*(?:` +
-	`(?:[A-Z][A-Za-z.]+,?\s+)?[A-Z]{2}\s+[0-9]{5}(?:-[0-9]{4})?` + // US state and ZIP
-	`|[A-Z]{1,2}[0-9][A-Z0-9]?\s?[0-9][A-Z]{2}` + // UK
-	`|[A-Z][0-9][A-Z]\s?[0-9][A-Z][0-9]` + // Canada
-	`|[0-9]{4}\s?[A-Z]{2}\b` + // NL
-	`|[0-9]{2}-[0-9]{3}\s+\p{Lu}\p{L}+` + // PL
-	`|[0-9]{4}-[0-9]{3}\s+\p{Lu}\p{L}+` + // PT
-	`|[0-9]{3}\s[0-9]{2}\s+\p{Lu}\p{L}+` + // SE
-	`|(?:[A-Z]{1,2}[- ])?[0-9]{4,5}\s+\p{Lu}[\p{L}.'-]+` + // DE, FR, ES, IT, AT, CH, DK, NO
-	`)`)
+// postalRe matches the leading postal code of a text, as used on whole
+// address cells; tailPostalRe finds one inside the tail that follows a street.
+var postalRe = regexp.MustCompile(`^[ ,\n]*(?:` + postalForms + `)`)
+
+var tailPostalRe = regexp.MustCompile(`(?:` + postalForms + `)`)
+
+// postalForms lists the postal code layouts of the supported countries, each
+// with the place name where the country writes it next to the code.
+const postalForms = `(?:[A-Z][A-Za-z.]+,?\s+)?\b[A-Z]{2}\s+[0-9]{5}(?:-[0-9]{4})?\b` + // US state and ZIP
+	`|\b(?:NSW|VIC|QLD|SA|WA|TAS|ACT|NT)\s+[0-9]{4}\b` + // AU
+	`|\b[A-Z]{1,2}[0-9][A-Z0-9]?\s?[0-9][A-Z]{2}\b` + // UK
+	`|\b[A-Z][0-9][A-Z]\s?[0-9][A-Z][0-9]\b` + // Canada
+	`|\b[0-9]{4}\s?[A-Z]{2}\b` + // NL
+	`|\b[0-9]{2}-[0-9]{3}\s+\p{Lu}\p{L}+` + // PL
+	`|\b[0-9]{4}-[0-9]{3}\s+\p{Lu}\p{L}+` + // PT
+	`|\b[0-9]{5}-[0-9]{3}\s+\p{Lu}[\p{L}. ]+` + // BR
+	`|\b[0-9]{3}\s[0-9]{2}\s+\p{Lu}\p{L}+` + // SE
+	`|(?:\b[A-Z]{1,2}[- ])?\b[0-9]{4,5}\s+\p{Lu}[\p{L}.'-]+` // DE, FR, ES, IT, AT, CH, DK, NO, BE
+
+var (
+	unitRe  = regexp.MustCompile(`(?i)\b(?:apt|apartment|suite|ste|unit|flat|fl|floor|room|rm|bldg|building|lgh|apto|piso|scala|int|bus|bte|etage|etagen|og|eg|stock|app|dept|m)\.?\s?#?[0-9A-Za-z-]{1,6}\b|#\s?[0-9]{1,5}[A-Za-z]?\b|\b[0-9]{1,2}[º°ª]\s?[A-Za-z]?\b`)
+	poBoxRe = regexp.MustCompile(`\b(?:P\.?\s?O\.?\s?Box|Postfach|Case postale|Apartado|Casella postale|Caixa Postal|Postbus|Skr[ia]nr)\s+[0-9]{1,6}\b`)
+)
+
+// addressTail reads what follows a street and house number: units, the place
+// and the postal code. It returns the end of the address, whether a postal code
+// and a unit were seen. The tail stops at the end of the sentence.
+func addressTail(t string, end int) (full int, postal, unit bool) {
+	full = end
+	if end >= len(t) {
+		return
+	}
+	win := t[end:min(len(t), end+110)]
+	if k := strings.Index(win, "\n\n"); k >= 0 {
+		win = win[:k]
+	}
+	for i := 0; i+2 < len(win); i++ {
+		if (win[i] == '.' || win[i] == '!' || win[i] == '?') && win[i+1] == ' ' && i >= 5 && isLowerOrDigit(win[i-1]) && isUpper(win[i+2]) && !isUpper(win[i-1]) {
+			win = win[:i+1]
+			break
+		}
+	}
+	loc := tailPostalRe.FindStringIndex(win)
+	if loc == nil {
+		if m := unitRe.FindStringIndex(win); m != nil && m[0] <= 3 {
+			return end + m[1], false, true
+		}
+		return
+	}
+	gap := win[:loc[0]]
+	if len(gap) > 64 || strings.Count(gap, ",")+strings.Count(gap, "\n") > 4 {
+		return
+	}
+	unit = unitRe.MatchString(gap)
+	return end + loc[1], true, unit
+}
+
+func isLowerOrDigit(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b >= 0x80 }
+
+// strongStreetTypes are street words that are rarely anything else after a
+// house number and a capitalised name. The other type words need a postal
+// code or a label beside them.
+var strongStreetTypes = toSet("street", "st", "avenue", "ave", "road", "rd", "boulevard", "blvd", "lane", "ln", "drive", "dr", "terrace", "parkway", "pkwy",
+	"rue", "chemin", "allée", "impasse", "calle", "avenida", "paseo", "passeig", "avinguda", "carrer", "via", "viale", "corso", "piazza", "piazzale", "vicolo",
+	"rua", "travessa", "alameda", "estrada", "ul.", "ulica", "aleja", "straße", "strasse", "gasse", "platz", "allee", "weg", "gade", "vej", "gata", "gatan", "veien", "vägen", "katu")
+
+// notStreetName lists words that follow a number in running text without
+// naming a street: articles, quantities and units.
+var notStreetName = toSet("the", "a", "an", "of", "our", "your", "my", "his", "her", "their", "this", "that", "these", "those", "each", "every", "all", "units", "items", "pieces", "cups", "minutes", "hours", "days", "weeks", "months", "years", "times", "people", "users", "tickets", "pcs", "kg", "lb", "lbs",
+	"der", "die", "das", "den", "dem", "le", "la", "les", "el", "los", "las", "il", "lo", "gli", "o", "os", "as", "het", "een", "ein", "eine")
+
+// referenceWords precede a number that numbers something else than a house.
+var referenceWords = toSet("chapter", "page", "pages", "section", "figure", "fig", "table", "version", "v", "order", "invoice", "no", "nr", "number", "item", "ticket", "step", "channel", "exit", "route", "highway", "hwy", "interstate", "level", "grade", "class", "row", "seat", "gate", "flight", "line", "bus", "platform", "article", "clause", "volume", "vol", "part", "week", "day", "rev", "build", "release", "kapitel", "seite", "abschnitt", "chapitre", "capítulo", "capitolo", "hoofdstuk", "rozdział", "kapitel")
 
 func isWordByteLetter(b byte) bool {
 	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= 0x80
@@ -368,9 +434,9 @@ func houseNumberAt(t string, p int) (int, bool) {
 	if e < len(t) && (t[e] >= 'A' && t[e] <= 'Z' || t[e] >= 'a' && t[e] <= 'e') && (e+1 >= len(t) || !isAlnum(t[e+1])) {
 		e++
 	}
-	if e+1 < len(t) && (t[e] == '-' || t[e] == '/') && isDigit(t[e+1]) {
+	for parts := 0; parts < 3 && e+1 < len(t) && (t[e] == '-' || t[e] == '/') && isDigit(t[e+1]); parts++ {
 		e++
-		for e < len(t) && isDigit(t[e]) && e-p < 10 {
+		for e < len(t) && isDigit(t[e]) && e-p < 14 {
 			e++
 		}
 	}
@@ -416,8 +482,8 @@ func (c *ctx) addressAround(h classify.Hit, suffix bool) (int, int, bool) {
 		}
 		break
 	}
-	if words > 0 {
-		if ns, _ := wordBack(t, s); ns >= 0 && isDigit(t[ns]) {
+	if words > 0 && !notStreetName[low[s:s+wordLen(t, s)]] {
+		if ns, _ := wordBack(t, s); ns >= 0 && isDigit(t[ns]) && !referenceBefore(low, ns) {
 			if e, ok := houseNumberAt(t, ns); ok && e <= s+1 {
 				end := h.End
 				if t[end-1] != '.' && end < len(t) && t[end] == '.' {
@@ -428,7 +494,7 @@ func (c *ctx) addressAround(h classify.Hit, suffix bool) (int, int, bool) {
 		}
 	}
 	// Style B: NUM TYPE Words (12 rue de la Paix)
-	if ns, _ := wordBack(t, h.Start); ns >= 0 && isDigit(t[ns]) {
+	if ns, _ := wordBack(t, h.Start); ns >= 0 && isDigit(t[ns]) && !referenceBefore(low, ns) {
 		if e, ok := houseNumberAt(t, ns); ok && e <= h.Start {
 			end := h.End
 			w := 0
@@ -448,6 +514,16 @@ func (c *ctx) addressAround(h classify.Hit, suffix bool) (int, int, bool) {
 			}
 			if w > 0 {
 				return ns, end, true
+			}
+		}
+	}
+	// Style E: Word TYPE NUM (Wiener Straße 45, Berliner Allee 7)
+	if isCapWord(t, h.Start, h.End) && (typeWord == "straße" || typeWord == "strasse" || typeWord == "gasse" || typeWord == "platz" || typeWord == "allee" || typeWord == "weg" || typeWord == "ring" || typeWord == "gade" || typeWord == "vej" || typeWord == "gata" || typeWord == "gatan") {
+		if ws, we := wordBack(t, h.Start); ws >= 0 && we <= h.Start && isCapWord(t, ws, we) && !notStreetName[low[ws:we]] {
+			if ns, _ := wordFwd(t, h.End); ns >= 0 && isDigit(t[ns]) {
+				if e, ok := houseNumberAt(t, ns); ok {
+					return ws, e, true
+				}
 			}
 		}
 	}
@@ -500,16 +576,19 @@ func addressDetector() *detector {
 			}
 			seen[start] = true
 			e := newEv(base)
-			e.pos("structure", structure, 2.2)
+			w := 2.2
+			if strong {
+				w = 2.6
+			}
+			e.pos("structure", structure, w)
 			e.checked = strong
-			full := end
-			if end < len(t) {
-				win := t[end:min(len(t), end+60)]
-				if loc := postalRe.FindStringIndex(win); loc != nil {
-					e.pos("structure", "a postal code and place follow", 1.2)
-					e.checked = true
-					full = end + loc[1]
-				}
+			full, postal, unit := addressTail(t, end)
+			if postal {
+				e.pos("structure", "a postal code and place follow", 1.2)
+				e.checked = true
+			}
+			if unit {
+				e.pos("structure", "a unit, floor or apartment is given", 0.4)
 			}
 			c.fieldEv(e, class, false)
 			c.ctxEv(e, class, start, full)
@@ -537,12 +616,17 @@ func addressDetector() *detector {
 		}
 		for _, h := range c.hitsOf("addr.type") {
 			if s, e, ok := c.addressAround(h, false); ok {
-				report(s, e, -2.0, "house number, street name and street type", false)
+				report(s, e, -2.0, "house number, street name and street type", strongStreetTypes[c.s.Lower[h.Start:h.End]])
 			}
 		}
 		for _, h := range c.hitsOf("addr.suffix") {
 			if s, e, ok := c.addressAround(h, true); ok {
-				report(s, e, -2.0, "street name with a street suffix and a house number", false)
+				report(s, e, -2.0, "street name with a street suffix and a house number", !weakSuffix[strings.TrimLeft(c.s.Lower[h.Start:h.End], "~")])
+			}
+		}
+		if len(c.hitsOf("addr.pobox")) > 0 {
+			for _, m := range poBoxRe.FindAllStringIndex(t, 4) {
+				report(m[0], m[1], -2.0, "a post office box", true)
 			}
 		}
 		if strings.Contains(t, "〒") || strings.Contains(t, "都") || strings.Contains(t, "県") {
@@ -666,3 +750,51 @@ func (c *ctx) birthDateCue(start, end int) bool {
 	}
 	return c.aloneOnLine(start, end)
 }
+
+// namedDatePossible reports whether [lo,hi) has a four-digit group that a one
+// or two digit group precedes with a letter between them ("5 March 2024") or
+// before them ("March 5, 2024"). It only rules out text the two named-date
+// expressions cannot match; they still decide.
+func (c *ctx) namedDatePossible(lo, hi int) bool {
+	gs := c.s.Groups
+	t := c.text
+	i, _ := searchGroup(gs, lo)
+	for ; i < len(gs) && gs[i].End <= hi; i++ {
+		g := gs[i]
+		if g.N != 4 || i == 0 || gs[i-1].N > 2 || gs[i-1].Start < lo {
+			continue
+		}
+		p := gs[i-1]
+		if hasLetter(t[p.End:g.Start]) || hasLetter(t[max(lo, p.Start-16):p.Start]) {
+			return true
+		}
+	}
+	return false
+}
+
+// wordLen returns the length of the word that starts at s.
+func wordLen(t string, s int) int {
+	e := s
+	for e < len(t) && (isWordByteLetter(t[e]) || t[e] == '\'') {
+		e++
+	}
+	return e - s
+}
+
+// referenceBefore reports a word such as "chapter" or "order" just before the
+// number at ns: the number then numbers something else than a house.
+func referenceBefore(low string, ns int) bool {
+	e := ns
+	for e > 0 && (low[e-1] == ' ' || low[e-1] == '.' || low[e-1] == '#') {
+		e--
+	}
+	s := e
+	for s > 0 && (isWordByteLetter(low[s-1])) {
+		s--
+	}
+	return s < e && referenceWords[low[s:e]]
+}
+
+// weakSuffix lists compound endings that name places other than streets
+// about as often ("Bahnhof 12", "Marktplatz" is a street but "Zeile" is not).
+var weakSuffix = toSet("hof", "berg", "markt", "tor", "brücke", "zeile", "kai", "promenade", "steig", "stieg", "pfad", "ufer")

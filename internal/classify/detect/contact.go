@@ -352,7 +352,7 @@ func ipDetector() *detector {
 }
 
 func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
-	if len(c.hitsOf("doc.net.strong")) >= 2 {
+	if c.netStatements().strong >= 2 {
 		return // addresses in a device configuration belong to that configuration
 	}
 	private := a == 10 || a == 172 && b >= 16 && b <= 31 || a == 192 && b == 168 || a == 169 && b == 254
@@ -365,7 +365,15 @@ func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
 		e := newEv(-1.2)
 		e.pos("format", "dotted quad in an RFC 1918 or link-local range", 1.2)
 		e.selfEvident = true
-		c.fieldEv(e, class, true)
+		if c.wholeValue(start, end) {
+			// A dotted quad alone in a cell is an address whatever the column
+			// is called; a column named "address" or "name" does not argue.
+			e.pos("structure", "the whole value is a dotted quad in a private range", 3.4)
+			e.labelled = true
+			c.fieldEvInfo(e, class, false, c.field)
+		} else {
+			c.fieldEv(e, class, true)
+		}
 		c.ctxEv(e, class, start, end)
 		c.testFieldEv(e)
 		c.report(emit, class, start, end, e, 0)
@@ -378,7 +386,13 @@ func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
 			e.test("test_value", "address is in a documentation range (RFC 5737)")
 			e.setState(classify.StateTest)
 		}
-		c.fieldEv(e, class, true)
+		if c.wholeValue(start, end) {
+			e.pos("structure", "the whole value is a valid public dotted quad", 2.4)
+			e.labelled = true
+			c.fieldEvInfo(e, class, false, c.field)
+		} else {
+			c.fieldEv(e, class, true)
+		}
 		c.ctxEv(e, class, start, end)
 		c.testFieldEv(e)
 		c.report(emit, class, start, end, e, 0)
@@ -592,12 +606,125 @@ func hostDetector() *detector {
 			e := newEv(-1.2)
 			e.pos("format", "ends in a private DNS zone", 1.4)
 			e.selfEvident = true
+			if c.wholeValue(s, end) {
+				e.pos("structure", "the whole value is a host name in a private DNS zone", 3.0)
+				e.labelled = true
+			}
 			c.fieldEv(e, class, false)
 			c.ctxEv(e, class, s, end)
 			c.testFieldEv(e)
 			c.report(emit, class, s, end, e, 0)
 		}
+		c.innerZoneHosts(emit)
+		c.roleHost(emit)
 	})
+}
+
+// innerZoneHosts finds names with a private zone label inside a longer
+// domain ("db01.corp.example.com"): the label that marks a company network
+// stands between the machine and the public registration.
+func (c *ctx) innerZoneHosts(emit func(classify.Match)) {
+	class := "network.internal_host"
+	t := c.text
+	last := -1
+	for _, h := range c.hitsOf("host.inner") {
+		s := h.Start
+		for s > 0 && h.Start-s < 120 && (isAlnum(t[s-1]) || t[s-1] == '-' || t[s-1] == '.' || t[s-1] == '_') {
+			s--
+		}
+		for s < h.Start && (t[s] == '.' || t[s] == '-') {
+			s++
+		}
+		e := h.End
+		for e < len(t) && e-h.End < 120 && (isAlnum(t[e]) || t[e] == '-' || t[e] == '.') {
+			e++
+		}
+		for e > h.End && (t[e-1] == '.' || t[e-1] == '-') {
+			e--
+		}
+		if s >= h.Start || e <= h.End || s <= last || s > 0 && (t[s-1] == '@' || t[s-1] == '/' && !strings.HasSuffix(t[:s], "://")) {
+			continue // no machine name before the zone label, nothing after it, or part of an address
+		}
+		if tail := strings.ToLower(t[h.End:e]); !strings.Contains(tail, ".") && fileExtensions[tail] {
+			continue // settings.local.json, docker-compose.local.yml
+		}
+		label := t[h.Start+1 : h.End-1]
+		first := strings.ToLower(t[s:h.Start])
+		if label == "ad" || label == "ad." {
+			if !hostRole(first) {
+				continue // ad.example.com is as likely an advertising host
+			}
+		}
+		last = e
+		ev := newEv(-1.2)
+		ev.pos("format", "a private zone label ("+strings.ToLower(label)+") inside the domain", 1.6)
+		if hostRole(first) {
+			ev.pos("structure", "the first label is a machine name (role and number)", 0.8)
+		}
+		ev.selfEvident = true
+		if c.wholeValue(s, e) {
+			ev.pos("structure", "the whole value is a host name with a private zone label", 2.6)
+			ev.labelled = true
+		}
+		c.fieldEv(ev, class, false)
+		c.ctxEv(ev, class, s, e)
+		c.testFieldEv(ev)
+		c.report(emit, class, s, e, ev, 0)
+	}
+}
+
+// hostRoles are the words that name what a machine does, as in web-01,
+// db03, dc1 or app-server-03.
+var hostRoles = toSet("web", "app", "api", "db", "sql", "mysql", "pg", "postgres", "mongo", "redis", "cache", "mail", "smtp", "imap", "mx", "dns", "ns", "dhcp", "dc", "ldap", "ntp", "fw", "vpn", "lb", "proxy", "gw", "gateway", "rtr", "router", "sw", "switch", "nas", "san", "esx", "vm", "srv", "svr", "server", "host", "node", "git", "ci", "jenkins", "build", "file", "fs", "print", "backup", "bkp", "nfs", "kafka", "mq", "wsus", "sccm", "jump", "bastion", "monitor", "nagios", "grafana", "prom", "elk", "vault", "docker", "k8s", "kube", "worker", "master", "edge", "core", "dist", "ap", "wlc", "ws", "pc", "lap", "exch", "sharepoint", "citrix", "rdp", "ts", "sftp", "ftp", "oracle", "hyperv", "vcenter", "idm", "ipa", "radius", "syslog", "splunk", "zabbix")
+
+// hostRole reports a single-label machine name made of a role word, optional
+// words, and a number: web-01, db03, dc1, app-server-03, sql_prod_02.
+func hostRole(s string) bool {
+	if len(s) < 3 || len(s) > 40 {
+		return false
+	}
+	i := len(s)
+	for i > 0 && s[i-1] >= '0' && s[i-1] <= '9' {
+		i--
+	}
+	if i == len(s) || len(s)-i > 3 {
+		return false
+	}
+	words := strings.FieldsFunc(s[:i], func(r rune) bool { return r == '-' || r == '_' })
+	if len(words) == 0 || len(words) > 3 {
+		return false
+	}
+	role := false
+	for _, w := range words {
+		if len(w) < 2 || len(w) > 10 || strings.Trim(w, "abcdefghijklmnopqrstuvwxyz") != "" {
+			return false
+		}
+		if hostRoles[w] {
+			role = true
+		}
+	}
+	return role
+}
+
+// roleHost finds a machine name alone in a cell, or beside a word such as
+// "host" or "server" in text.
+func (c *ctx) roleHost(emit func(classify.Match)) {
+	t := c.text
+	a, b := c.trimmed()
+	if a >= b || b-a > 40 || b-a < 3 || t[b-1] < '0' || t[b-1] > '9' || !c.wholeValue(a, b) {
+		return
+	}
+	if !hostRole(strings.ToLower(t[a:b])) {
+		return
+	}
+	class := "network.internal_host"
+	e := newEv(-1.2)
+	e.pos("format", "a machine name: a role word and a number", 1.4)
+	e.pos("structure", "the whole value is a machine name", 3.0)
+	e.labelled = true
+	c.fieldEvInfo(e, class, false, c.field)
+	c.testFieldEv(e)
+	c.report(emit, class, a, b, e, 0.97)
 }
 
 // reservedTailAt recognises the reserved example and test top-level domains
@@ -623,3 +750,5 @@ func hemisphereAfter(t string, p int) int {
 	}
 	return 0
 }
+
+var fileExtensions = toSet("json", "yaml", "yml", "js", "mjs", "ts", "tsx", "jsx", "py", "env", "conf", "cfg", "ini", "toml", "xml", "txt", "md", "sh", "log", "php", "rb", "go", "rs", "html", "css", "properties", "lock", "bak", "sample", "example", "dist", "tmpl", "tpl", "sql", "csv", "pem", "key", "crt", "cer", "gradle", "plist", "bat", "ps1", "java", "cs", "scss", "vue", "svelte")
