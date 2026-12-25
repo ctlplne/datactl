@@ -540,7 +540,12 @@
           "estimate": {
             "$ref": "#/components/schemas/Estimate"
           },
+          "limited": {
+            "description": "Something in the source cannot be read; the report names it under missing",
+            "type": "boolean"
+          },
           "ok": {
+            "description": "The connection works and a test read succeeded",
             "type": "boolean"
           },
           "permissions": {
@@ -559,6 +564,7 @@
         },
         "required": [
           "ok",
+          "limited",
           "permissions",
           "data_flow"
         ],
