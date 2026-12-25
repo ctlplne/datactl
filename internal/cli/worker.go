@@ -14,6 +14,7 @@ import (
 	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
+	"github.com/ctlplne/datactl/internal/reader"
 	"github.com/ctlplne/datactl/internal/secretref"
 	"github.com/ctlplne/datactl/internal/server"
 	"github.com/ctlplne/datactl/internal/worker"
@@ -74,7 +75,11 @@ func runWorker(ctx context.Context, args []string) error {
 	cfg.Log.Level = *level
 	log := cfg.Logger()
 	w, err := worker.New(worker.Config{ServerURL: strings.TrimRight(*srv, "/"), Token: token, ServerCA: caPEM, Slots: *slots, Changes: *changes, Place: place, Allow: rules,
-		Detectors: detect.Builtin(), Bundle: detect.BundleEvidence, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Log: log})
+		Detectors: detect.Builtin(), Bundle: detect.BundleEvidence, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Log: log,
+		NewParser: func() (reader.Parser, func()) {
+			p := sandbox.NewPool(sandbox.Config{})
+			return p.Parse, p.Close
+		}})
 	if err != nil {
 		return err
 	}

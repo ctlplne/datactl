@@ -37,3 +37,6 @@ func (e *Evaluator) Refs(f Fix) []string {
 	}
 	return out
 }
+
+// ImpactsOf is what an explanation computes for its ways to end an access.
+var ImpactsOf = impactsOf

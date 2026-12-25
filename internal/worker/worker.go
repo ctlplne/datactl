@@ -53,6 +53,10 @@ type Config struct {
 	Detectors []classify.Detector
 	Bundle    classify.BundleFunc
 	Parse     reader.Parser
+	// NewParser, when set, makes a parser for one call to inspect objects and
+	// says how to end it. It takes the place of Parse, which may then share
+	// parser processes among the small texts of that call.
+	NewParser func() (reader.Parser, func())
 	Limits    parse.Limits
 	Log       *slog.Logger
 

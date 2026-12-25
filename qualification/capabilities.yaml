@@ -2002,7 +2002,7 @@ capabilities:
         asserts: "files attached inside a PDF are read"
         kind: real
         run: ci-51813436319
-    unproven: "Sample files of each office format come from the tests' own writers except Avro. Images and audio give no text: the recogniser in the code has no setting that turns it on."
+    unproven: "Sample files of each office format come from the tests' own writers except Avro. Images and audio give no text: the recogniser in the code has no setting that turns it on. Small texts of one scan share a parser process, and JSON held in a database value is read without one; decision record 0005 says what that still guarantees."
   - id: classify.correct
     title: "Accept, correct or dismiss a finding and see the effect on the next scan"
     section: "7"

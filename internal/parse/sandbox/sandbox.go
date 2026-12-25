@@ -38,6 +38,21 @@ const (
 	defaultMemory  = 1 << 30
 )
 
+// childCommand prepares a parser child with its limits in a clean environment.
+func childCommand(exe string, mem int64, timeout time.Duration, env ...string) *exec.Cmd {
+	path, args, wrapper := wrapCommand(exe)
+	cmd := exec.Command(path, args...) //nolint:gosec // running our own executable is the purpose
+	cmd.Env = append([]string{
+		"DATACTL_PARSE_MEM=" + strconv.FormatInt(mem, 10),
+		"DATACTL_PARSE_CPU=" + strconv.Itoa(int(timeout/time.Second)+5),
+		"DATACTL_PARSE_WRAPPER=" + wrapper,
+		"GOGC=50", "LC_ALL=C",
+	}, env...)
+	cmd.Dir = "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return cmd
+}
+
 // lastChildPID lets tests prove that a killed child is gone.
 var lastChildPID atomic.Int64
 
@@ -70,16 +85,7 @@ func (c Config) Parse(ctx context.Context, name string, r io.Reader, lim parse.L
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	path, args, wrapper := wrapCommand(exe)
-	cmd := exec.Command(path, args...) //nolint:gosec // running our own executable is the purpose
-	cmd.Env = []string{
-		"DATACTL_PARSE_MEM=" + strconv.FormatInt(mem, 10),
-		"DATACTL_PARSE_CPU=" + strconv.Itoa(int(timeout/time.Second)+5),
-		"DATACTL_PARSE_WRAPPER=" + wrapper,
-		"GOGC=50", "LC_ALL=C",
-	}
-	cmd.Dir = "/"
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd := childCommand(exe, mem, timeout)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return parse.Result{}, fmt.Errorf("sandbox: %w", err)

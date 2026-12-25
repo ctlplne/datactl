@@ -2,8 +2,6 @@
 -- access graph. Every row keeps when it was first and last observed, so past
 -- states can be reconstructed.
 
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA datactl;
-
 -- new_id returns a time-ordered UUIDv7 for rows created inside SQL, so that
 -- they sort with the identifiers the server creates.
 CREATE FUNCTION datactl.new_id() RETURNS uuid LANGUAGE sql VOLATILE PARALLEL SAFE AS $$
@@ -154,8 +152,63 @@ CREATE INDEX objects_tier ON datactl.objects (tenant_id, max_tier, id) WHERE rem
 -- Ranking walks the objects of one source in the order of their IDs.
 CREATE INDEX objects_walk ON datactl.objects (tenant_id, source_id, id) WHERE removed_at IS NULL;
 CREATE INDEX objects_coverage ON datactl.objects (tenant_id, content_state) WHERE removed_at IS NULL;
-CREATE INDEX objects_search ON datactl.objects USING gin (lower(path) datactl.gin_trgm_ops);
 CALL datactl.protect('datactl.objects');
+
+-- Finding objects by a part of their path. Under row security the database may
+-- apply only operators that are marked leakproof before the tenant condition,
+-- and neither LIKE nor the trigram operators are. An index on the path would
+-- never be used by the runtime role, and every search would read all objects of
+-- the organisation. The search goes through one function that looks in an index
+-- of its own and returns only the identifiers of the current organisation.
+--
+-- search_keys are the pieces of three characters of a text, each hashed with
+-- the organisation as the seed. Two organisations share no key, so what a
+-- search visits in the index does not depend on the names that others have
+-- stored. It is written in PL/pgSQL without settings of its own, because it
+-- runs for every row that is written: an SQL function that is not inlined costs
+-- several times as much. A path is at most 4,000 characters.
+CREATE FUNCTION datactl.search_keys(tenant uuid, t text) RETURNS bigint[]
+  LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
+  AS $$
+DECLARE
+  folded text := pg_catalog.lower(t);
+  seed bigint := pg_catalog.hashtextextended(tenant::pg_catalog.text, 0);
+  keys bigint[] := '{}';
+BEGIN
+  FOR i IN 1 .. pg_catalog.length(folded) - 2 LOOP
+    keys := keys || pg_catalog.hashtextextended(pg_catalog.substr(folded, i, 3), seed);
+  END LOOP;
+  RETURN keys;
+END $$;
+
+-- New entries wait in a list that every search reads through, whoever they
+-- belong to. It is kept small, so that what a search reads varies little with
+-- what others have just written; which names they wrote makes no difference,
+-- because no key of theirs is a key of this organisation.
+CREATE INDEX objects_search ON datactl.objects USING gin (datactl.search_keys(tenant_id, path)) WITH (gin_pending_list_limit = 256);
+
+CREATE POLICY lookup_search ON datactl.objects FOR SELECT TO datactl_lookup USING (true);
+GRANT SELECT (tenant_id, id, path) ON datactl.objects TO datactl_lookup;
+
+-- search_objects returns at most p_most objects of the current organisation
+-- whose path holds p_text, whatever its case. A text of less than three
+-- characters has no key and finds nothing here. The keys are tried first, then
+-- the organisation and the text itself; OFFSET 0 and the setting keep the
+-- planner from reading the table in any other way, which would read the rows of
+-- every organisation.
+CREATE FUNCTION datactl.search_objects(p_text text, p_most integer) RETURNS SETOF uuid
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, datactl SET enable_seqscan = off
+  AS $$
+    SELECT c.id FROM (
+      SELECT o.tenant_id, o.id, o.path FROM datactl.objects o
+      WHERE length(p_text) >= 3 AND datactl.current_tenant() IS NOT NULL
+        AND datactl.search_keys(o.tenant_id, o.path) @> datactl.search_keys(datactl.current_tenant(), p_text)
+      OFFSET 0
+    ) AS c
+    WHERE c.tenant_id = datactl.current_tenant() AND strpos(lower(c.path), lower(p_text)) > 0
+    LIMIT least(greatest(p_most, 0), 10001)
+  $$;
+CALL datactl.lookup_function('datactl.search_objects(text, integer)');
 
 CREATE TABLE datactl.object_fingerprints (
   tenant_id  uuid NOT NULL,

@@ -66,6 +66,7 @@ import (
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
 	"github.com/ctlplne/datactl/internal/policies"
+	"github.com/ctlplne/datactl/internal/reader"
 	"github.com/ctlplne/datactl/internal/remote"
 	"github.com/ctlplne/datactl/internal/reviews"
 	"github.com/ctlplne/datactl/internal/scan"
@@ -159,7 +160,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		return a.notify.PersonGone(ctx, tx, tenant, user, departed)
 	})
 	host, _ := os.Hostname()
-	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Worker: host, Secrets: cfg.Place(),
+	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, NewParser: parsers, Limits: parse.DefaultLimits(), Worker: host, Secrets: cfg.Place(),
 		Observe: func(at netx.Attempt) {
 			if !at.Allowed {
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
@@ -731,4 +732,11 @@ func (a *App) builtInGateway(ctx context.Context, tenant ids.UUID) (id ids.UUID,
 func Connectors() []connector.Descriptor {
 	RegisterConnectors()
 	return connector.Descriptors()
+}
+
+// parsers makes the parser of one scan: processes that small texts of that scan
+// share.
+func parsers() (reader.Parser, func()) {
+	p := sandbox.NewPool(sandbox.Config{})
+	return p.Parse, p.Close
 }

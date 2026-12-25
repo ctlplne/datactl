@@ -81,6 +81,41 @@ var meanings = map[string]string{
 	"masked":        "Columns are masked at the source, so they were not looked at. They could contain sensitive data.",
 }
 
+// classesShown is how many classes the first screen names.
+const classesShown = 12
+
+// findingCounts reads the findings of objects that are there once, and counts
+// both the objects of each class and the findings that nobody has looked at.
+func findingCounts(ctx context.Context, tx db.Tx, p *authn.Principal) ([]ClassCount, int64, error) {
+	// The empty grouping is the row of all classes; it exists also when there
+	// is nothing to count, and then carries zero.
+	rows, err := tx.Query(ctx, `SELECT GROUPING(f.class_id) = 1, COALESCE(f.class_id, ''), COALESCE(max(f.tier), ''),
+			count(DISTINCT f.object_id), count(*) FILTER (WHERE f.status = 'open')
+		FROM findings f JOIN objects o ON o.id = f.object_id
+		WHERE `+fmt.Sprintf(visible, "f")+` AND f.status IN ('open','confirmed') AND o.removed_at IS NULL
+		GROUP BY GROUPING SETS ((f.class_id), ()) ORDER BY 1 DESC, 4 DESC, 2 LIMIT $4`, append(scopeArgs(p), classesShown+1)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	classes := []ClassCount{}
+	var open int64
+	for rows.Next() {
+		var total bool
+		var c ClassCount
+		var n int64
+		if err := rows.Scan(&total, &c.Class, &c.Tier, &c.Objects, &n); err != nil {
+			return nil, 0, err
+		}
+		if total {
+			open = n
+			continue
+		}
+		classes = append(classes, c)
+	}
+	return classes, open, rows.Err()
+}
+
 // Overview computes the summary for the caller's scope.
 func (s *Service) Overview(ctx context.Context, p *authn.Principal) (*Overview, error) {
 	o := &Overview{Attention: []Attention{}, Coverage: CoverageSummary{ByState: map[string]int64{}}, Sensitive: SensitiveCounts{ByTier: map[string]int64{}, Classes: []ClassCount{}}, Unknown: []UnknownItem{}}
@@ -132,25 +167,11 @@ func (s *Service) Overview(ctx context.Context, p *authn.Principal) (*Overview, 
 				o.Unknown = append(o.Unknown, UnknownItem{Reason: k, Objects: n, Meaning: meanings[k], Link: "/explore?inspection=" + k})
 			}
 		}
-		rows, err = tx.Query(ctx, `SELECT f.class_id, max(f.tier), count(DISTINCT f.object_id) FROM findings f JOIN objects o ON o.id = f.object_id
-			WHERE `+fmt.Sprintf(visible, "f")+` AND f.status IN ('open','confirmed') AND o.removed_at IS NULL GROUP BY 1 ORDER BY 3 DESC, 1 LIMIT 12`, args...)
+		classes, findings, err := findingCounts(ctx, tx, p)
 		if err != nil {
 			return err
 		}
-		for rows.Next() {
-			var c ClassCount
-			if err := rows.Scan(&c.Class, &c.Tier, &c.Objects); err != nil {
-				rows.Close()
-				return err
-			}
-			o.Sensitive.Classes = append(o.Sensitive.Classes, c)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings f JOIN objects o ON o.id = f.object_id WHERE "+fmt.Sprintf(visible, "f")+" AND f.status = 'open' AND o.removed_at IS NULL", args...).Scan(&o.Sensitive.Findings); err != nil {
-			return err
-		}
+		o.Sensitive.Classes, o.Sensitive.Findings = classes, findings
 		rows, err = tx.Query(ctx, "SELECT s.id::text, s.name, s.alert, s.alert_detail FROM sources s WHERE "+sourceVisible+" AND s.alert <> '' AND s.status <> 'retired' ORDER BY s.updated_at DESC LIMIT 20", args...)
 		if err != nil {
 			return err

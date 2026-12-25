@@ -28,3 +28,17 @@ func Parse(context.Context, string, io.Reader, parse.Limits, parse.Sink) (parse.
 
 // ChildMain does nothing on this operating system.
 func ChildMain() {}
+
+// Pool has no children on this operating system.
+type Pool struct{}
+
+// NewPool returns a pool that fails as Parse does.
+func NewPool(Config) *Pool { return &Pool{} }
+
+// Parse always fails here.
+func (*Pool) Parse(ctx context.Context, name string, r io.Reader, lim parse.Limits, sink parse.Sink) (parse.Result, error) {
+	return Parse(ctx, name, r, lim, sink)
+}
+
+// Close does nothing.
+func (*Pool) Close() {}

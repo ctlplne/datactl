@@ -26,6 +26,10 @@ const (
 	frameSegment   byte = 'S' // child to parent: one segment
 	frameResult    byte = 'R' // child to parent: final result
 	frameIsolation byte = 'I' // child to parent: isolation achieved, sent before reading input
+	// The frames of a shared child, which gets one document after another.
+	frameData     byte = 'D' // parent to child: a piece of the document
+	frameEnd      byte = 'E' // parent to child: the document is complete
+	frameDeclined byte = 'N' // child to parent: this format gets a process of its own
 )
 
 var errFrameTooLarge = errors.New("sandbox: frame exceeds the limit")

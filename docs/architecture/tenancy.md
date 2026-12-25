@@ -10,7 +10,9 @@
 
 `datactl_backup` can read every row of every table and change nothing. It exists so that a backup needs neither the owner nor a superuser. It cannot sign in until an operator gives it a password or a certificate, and the server never uses it: a host that writes backups runs `datactl backup` with it. Treat its credentials like the backups themselves.
 
-## Functions that run before a tenant is known
+## Functions that run with other rights
+
+All but the last run before a tenant is known. `search_objects` runs inside a tenant transaction, because row security would keep the runtime role from using the index of the search; [the migration](../../internal/db/migrations/0002_inventory.sql) tells why, and tests hold that it returns only the tenant's own objects and that what it reads does not grow with what other tenants store.
 
 Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, datactl`. Its callers and tests are named here so that a reviewer can check each one.
 
@@ -40,6 +42,7 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `backup_list` | Shows platform administrators what became of backups | Times, sizes and problems |
 | `partition_ensure` | Makes the monthly partition of `activity` or `decisions` and moves that month's rows out of the default partition. Table names and months come from fixed lists | Whether it made one |
 | `partition_drop_empty` | Removes monthly partitions that hold no row and lie before a date | How many |
+| `search_objects` | Finds objects by a part of their path. It runs inside a tenant transaction, takes no tenant of its own and reads the one of the transaction | At most 10,001 object IDs of that tenant |
 
 Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. The two partition functions are the exception: only the owner of a table can add a partition to it, so they run as the schema owner. They read no row for the caller, and every partition gets the same forced row security as its table. A test compares this list with the functions in the database.
 

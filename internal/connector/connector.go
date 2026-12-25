@@ -163,6 +163,15 @@ type Session interface {
 	Close() error
 }
 
+// ParallelReader is implemented by sessions whose OpenObject and ReadTable may
+// be called by several goroutines at once. Everything else of a session stays
+// for one goroutine.
+type ParallelReader interface {
+	// ParallelReads is how many of them may be open at once without going over
+	// the budget of the source. One means one after another.
+	ParallelReads() int
+}
+
 // TableReader is implemented by sessions that return structured records.
 type TableReader interface {
 	// ReadTable emits rows according to the plan. Column order matches the

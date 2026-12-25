@@ -56,7 +56,7 @@ Downloads (evidence bundles, the complete export) go to the signed-in caller and
 | | |
 |---|---|
 | Reads | From each source: metadata, access rules and, within its scope and sample budget, content. |
-| Works on it | In memory on the server host. Untrusted files are parsed in a child process without network access (`internal/parse/sandbox`). |
+| Works on it | In memory on the server host. Untrusted files are parsed in a child process without network access (`internal/parse/sandbox`); JSON held in a database value is read in the server process itself. |
 | Stores | Facts: object names and paths, column and field names, sizes and times, classes, counts, confidence, fingerprints, principals and grants. Not source values. |
 | Sends | Requests to the source. A reviewed change sends its approved statements to the source with a separate account (PostgreSQL only). |
 | Retention | Inventory and findings stay. Retiring a source deletes its stored credentials. |
@@ -68,7 +68,7 @@ Downloads (evidence bundles, the complete export) go to the signed-in caller and
 | | |
 |---|---|
 | Reads | The sources of its site: metadata, access rules and content within scope and budget. Files that hold its token and the credentials that sources name, from the places that its operator set aside. |
-| Works on it | In memory on the worker's host, with the same parser child as the server. |
+| Works on it | In memory on the worker's host, with the same parser child as the server; JSON held in a database value is read in the worker process. |
 | Stores | Nothing on disk. |
 | Sends | To the server, over HTTPS with its token: that it is there (host name, version, kinds of sources that it knows), and the results of the steps that it was given: facts, never source values. To the sources: the requests of their connectors. A reviewed change only with `--allow-changes`. |
 | Receives | Steps with the settings of the source and the credentials that the step needs, and the rules that the organisation classifies with (lists of exact values as keyed digests). |

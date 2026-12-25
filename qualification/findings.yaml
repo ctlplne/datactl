@@ -730,3 +730,55 @@ findings:
     regression: [internal/gateway.TestDrainingABacklogDoesNotRewriteItForEveryBatch, internal/gateway.TestAFullStoreHasRoomAfterAnUpload]
     last_replay: ci-51858006516
     capabilities: [ai.gateway.model]
+  - id: F-0054
+    title: "Searching the inventory read every object of the organisation"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, looking for what is slow with the load harness"
+    reproduction: "Explain the list query with q as the runtime role on a large source."
+    expected: "A search uses an index"
+    observed: "LIKE is not leakproof, so under row security the trigram index was never used"
+    impact: "Searches grew with the inventory"
+    fix: "1ac1227"
+    regression: [internal/explorer.TestSearchUsesItsIndexAndKeepsOrganisationsApart, internal/explorer.TestTheListFindsByAnyPartOfThePath]
+    capabilities: [interfaces.api]
+  - id: F-0055
+    title: "An access explanation read the same objects once for every way to end the access"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, looking for what is slow with the load harness"
+    reproduction: "Run the regression test named below."
+    expected: "What the ways compare is read once, within a named bound"
+    observed: "Each of up to six ways listed and loaded up to 5,000 objects again, with no bound on the comparisons of one answer"
+    impact: "Why somebody can read an object was slow to answer on large sources"
+    fix: "79a49fc"
+    regression: [internal/access.TestTheWaysOfOneAnswerShareWhatTheyLoad]
+    capabilities: [access.effective]
+  - id: F-0056
+    title: "A scan inspected one object at a time and started a process for each and for every JSON value of a column"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, looking for what is slow with the load harness"
+    reproduction: "Scan a source with many small files or a table with a JSON column."
+    expected: "The inspection uses what the budget and the processors allow"
+    observed: "One goroutine, a parser process for every object, and one for every JSON value in the sampled rows"
+    impact: "Full scans took far longer than reading the content needs"
+    fix: "8fa21a6"
+    regression: [internal/scan.TestObjectsAreInspectedAtOnceAndStoredTogether, internal/parse/sandbox.TestSmallTextsShareOneProcess, internal/reader.TestJSONInATableIsReadWithoutAParser]
+    capabilities: [classify.parse]
+  - id: F-0057
+    title: "The first screen read the findings twice"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, looking for what is slow with the load harness"
+    reproduction: "Run the regression test named below."
+    expected: "One reading gives the classes and the count"
+    observed: "Two statements joined all findings with their objects"
+    impact: "The first screen was slower than needed"
+    fix: "6c3e9c8"
+    regression: [internal/explorer.TestTheFirstScreenReadsTheFindingsOnce]
+    capabilities: [interfaces.api]

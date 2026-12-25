@@ -63,6 +63,15 @@ const (
 	inspectDeadline = 10 * time.Minute
 )
 
+// InspectAll inspects the items, as many at once as the session and its budget
+// allow, and hands each result to emit on the caller's goroutine, in the order
+// in which they are ready. See InParallel for what happens after an error.
+func (r Inspector) InspectAll(ctx context.Context, s connector.Session, mode string, items []Item, emit func(Result) error) error {
+	return InParallel(ctx, Width(s), items, func(ctx context.Context, it Item) (Result, error) {
+		return r.Inspect(ctx, s, mode, it)
+	}, emit)
+}
+
 // Inspect reads and classifies one object. A failure of one object becomes its
 // state; only cancellation and loss of the whole source stop the scan.
 func (r Inspector) Inspect(ctx context.Context, s connector.Session, mode string, it Item) (Result, error) {
@@ -135,7 +144,7 @@ func (r Inspector) table(ctx context.Context, s connector.Session, it Item, plan
 			}
 			sim.add(text)
 			if looksNested(text) {
-				if n, err := r.nested(ctx, insp, names[i], row.Number, text); err != nil {
+				if n, err := nestedValue(ctx, insp, names[i], row.Number, text); err != nil {
 					return err
 				} else if n > 0 {
 					nested++
@@ -184,11 +193,12 @@ func looksNested(s string) bool {
 	return len(s) > 2 && (s[0] == '{' && s[len(s)-1] == '}' || s[0] == '[' && s[len(s)-1] == ']')
 }
 
-// nested parses a JSON value inside a column, so that a personal field in a
-// document column is found under its own path.
-func (r Inspector) nested(ctx context.Context, insp *classify.Inspection, column string, record int64, text string) (int64, error) {
-	var n int64
-	res, err := r.Parse(ctx, "value.json", strings.NewReader(text), r.Limits, func(seg parse.Segment) error {
+// nestedValue reads a JSON value inside a column, so that a personal field in a
+// document column is found under its own path. It reports how many fields it
+// read; none means that the value is to be classified as one piece of text.
+func nestedValue(ctx context.Context, insp *classify.Inspection, column string, record int64, text string) (int64, error) {
+	var segments []parse.Segment
+	res, ok, err := parse.JSONValue(ctx, text, func(seg parse.Segment) error {
 		if seg.Kind == parse.KindHeader {
 			return nil
 		}
@@ -198,14 +208,18 @@ func (r Inspector) nested(ctx context.Context, insp *classify.Inspection, column
 		} else {
 			seg.Field = column + "." + seg.Field
 		}
-		insp.Segment(seg)
-		n++
+		segments = append(segments, seg)
 		return nil
 	})
-	if err != nil || res.Status != parse.StatusComplete || !strings.Contains(res.MediaType, "json") {
+	// What was not read to the end is classified as text, and as nothing else,
+	// so that no value counts twice.
+	if err != nil || !ok || res.Status != parse.StatusComplete {
 		return 0, err
 	}
-	return n, nil
+	for _, seg := range segments {
+		insp.Segment(seg)
+	}
+	return int64(len(segments)), nil
 }
 
 func (r Inspector) object(ctx context.Context, s connector.Session, it Item, plan connector.ReadPlan, sim *similarity, out *Result) error {

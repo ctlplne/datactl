@@ -172,16 +172,15 @@ func (w *Worker) read(ctx context.Context, c *remote.Call, s connector.Session, 
 			return nil, err
 		}
 		look := reader.Inspector{Engine: eng, Parse: w.cfg.Parse, Limits: w.cfg.Limits}
-		for _, it := range c.Args.Items {
-			found, err := look.Inspect(ctx, s, c.Source.ReadMode, it)
-			if err != nil {
-				return nil, err
-			}
-			if err := out.add(ctx, func(f *remote.Frame) int { f.Found = append(f.Found, found); return len(f.Found) }); err != nil {
-				return nil, err
-			}
+		if w.cfg.NewParser != nil {
+			// The parsers of one call end with it: one source, one organisation.
+			parser, done := w.cfg.NewParser()
+			defer done()
+			look.Parse = parser
 		}
-		return nil, nil
+		return nil, look.InspectAll(ctx, s, c.Source.ReadMode, c.Args.Items, func(found reader.Result) error {
+			return out.add(ctx, func(f *remote.Frame) int { f.Found = append(f.Found, found); return len(f.Found) })
+		})
 	}
 	return nil, remote.ErrMethod
 }

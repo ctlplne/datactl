@@ -96,6 +96,9 @@ func runChild() int {
 	defer close(stop)
 
 	in := bufio.NewReaderSize(os.Stdin, 64<<10)
+	if os.Getenv(sharedEnv) != "" {
+		return serve(in, write, flush, isolation)
+	}
 	typ, payload, err := readFrame(in, 1<<20)
 	if err != nil || typ != frameConfig {
 		return 4
@@ -104,20 +107,11 @@ func runChild() int {
 	if json.Unmarshal(payload, &cfg) != nil || cfg.Limits.Validate() != nil {
 		return 4
 	}
-	emit := func(s parse.Segment) {
-		b, _ := json.Marshal(toWire(s))
-		_ = write(frameSegment, b)
-	}
-	if strings.HasPrefix(cfg.Name, "hook:") {
-		name, arg, _ := strings.Cut(strings.TrimPrefix(cfg.Name, "hook:"), ":")
-		if h, ok := childHooks[name]; ok {
-			h(&hookEnv{emit: emit, flush: flush, limits: cfg.Limits}, arg)
-			res := parse.Result{Status: parse.StatusComplete, Properties: map[string]string{}}
-			b, _ := json.Marshal(res)
-			_ = write(frameResult, b)
-			flush()
-			return 0
-		}
+	if res, handled := runHook(cfg, write, flush); handled {
+		b, _ := json.Marshal(res)
+		_ = write(frameResult, b)
+		flush()
+		return 0
 	}
 	res, err := parse.ParseWith(context.Background(), cfg.Name, in, cfg.Limits, parse.Options{}, func(s parse.Segment) error {
 		b, _ := json.Marshal(toWire(s))
@@ -136,6 +130,26 @@ func runChild() int {
 	}
 	flush()
 	return 0
+}
+
+// runHook lets a test stand in for the parsers. No real binary registers a
+// hook.
+func runHook(cfg childConfig, write func(byte, []byte) error, flush func()) (parse.Result, bool) {
+	rest, ok := strings.CutPrefix(cfg.Name, "hook:")
+	if !ok {
+		return parse.Result{}, false
+	}
+	name, arg, _ := strings.Cut(rest, ":")
+	h, ok := childHooks[name]
+	if !ok {
+		return parse.Result{}, false
+	}
+	emit := func(s parse.Segment) {
+		b, _ := json.Marshal(toWire(s))
+		_ = write(frameSegment, b)
+	}
+	h(&hookEnv{emit: emit, flush: flush, limits: cfg.Limits}, arg)
+	return parse.Result{Status: parse.StatusComplete, Properties: map[string]string{}}, true
 }
 
 // applyLimits sets resource limits before any input is read and returns the

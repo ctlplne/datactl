@@ -495,10 +495,23 @@ func (s *Service) Explain(ctx context.Context, p *authn.Principal, object, princ
 		if out.Fixes, more = e.fixes(who); more {
 			out.Limits = append(out.Limits, "There are more ways to end this access than are shown.")
 		}
+		removals := make([]Removal, len(out.Fixes))
 		for i := range out.Fixes {
-			if out.Fixes[i].Impact, err = ImpactOf(ctx, tx, e.g, action, out.Fixes[i].removal); err != nil {
-				return err
+			removals[i] = out.Fixes[i].removal
+		}
+		impacts, err := impactsOf(ctx, tx, e.g, action, removals, explanationPairs)
+		if err != nil {
+			return err
+		}
+		partly := 0
+		for i, im := range impacts {
+			out.Fixes[i].Impact = im
+			if !im.Complete {
+				partly = max(partly, im.Examined)
 			}
+		}
+		if partly > 0 {
+			out.Limits = append(out.Limits, fmt.Sprintf("What the removals would change was compared on no more than %d objects for each, the most sensitive first. Where an impact says it is not complete, its numbers are at least this high.", partly))
 		}
 		slices.SortStableFunc(out.Fixes, func(a, b Fix) int {
 			if c := a.order(b); c != 0 {

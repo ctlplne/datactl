@@ -3,6 +3,7 @@
 package scan
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,14 +67,18 @@ type inspecting interface {
 
 // Executor runs scans.
 type Executor struct {
-	DB      *db.DB
-	Keys    *keys.Manager
-	Log     *slog.Logger
-	Engine  EngineFor
-	Parse   reader.Parser
-	Limits  parse.Limits
-	Observe netx.Observer // receives every outbound connection attempt
-	Worker  string
+	DB     *db.DB
+	Keys   *keys.Manager
+	Log    *slog.Logger
+	Engine EngineFor
+	Parse  reader.Parser
+	// NewParser, when set, makes a parser for the content of one scan of one
+	// source and says how to end it. It takes the place of Parse, which may
+	// then share parser processes among the small texts of that scan.
+	NewParser func() (reader.Parser, func())
+	Limits    parse.Limits
+	Observe   netx.Observer // receives every outbound connection attempt
+	Worker    string
 	// Secrets is where references to secrets outside datactl may lead on the
 	// host of this worker.
 	Secrets secretref.Place
@@ -594,19 +599,16 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 		}
 		version = eng.Version()
 		here := reader.Inspector{Engine: eng, Parse: r.x.Parse, Limits: r.x.Limits}
+		if r.x.NewParser != nil {
+			parser, done := r.x.NewParser()
+			defer done()
+			here.Parse = parser
+		}
 		look = func(ctx context.Context, items []reader.Item, emit func(reader.Result) error) error {
-			for _, it := range items {
-				found, err := here.Inspect(ctx, s, r.src.ReadMode, it)
-				if err != nil {
-					return err
-				}
-				if err := emit(found); err != nil {
-					return err
-				}
-			}
-			return nil
+			return here.InspectAll(ctx, s, r.src.ReadMode, items, emit)
 		}
 	}
+	found := &results{r: r, flushed: time.Now()}
 	var after inventory.ContentCursor
 	for {
 		var items []inventory.Pending
@@ -623,25 +625,13 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 		for i, it := range items {
 			ask[i] = item(it)
 		}
-		if err := look(ctx, ask, func(found reader.Result) error {
-			object, err := ids.ParseUUID(found.ID)
-			if err != nil {
-				return err
-			}
-			ins := r.inspection(object, found)
-			if err := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
-				n, err := inventory.RecordInspection(ctx, tx, r.tenant, r.src.ID, r.scan, r.start, ins)
-				if err != nil {
-					return err
-				}
-				r.counts.FindingsAdded += n
-				return r.heartbeat(ctx, tx, "")
-			}); err != nil {
-				return err
-			}
-			r.counts.Inspected[ins.State]++
-			return nil
-		}); err != nil {
+		err := look(ctx, ask, func(one reader.Result) error { return found.add(ctx, one) })
+		// What is finished is stored, also when the rest failed or the server is
+		// shutting down: the next attempt then goes on after it.
+		save, done := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		serr := found.store(save)
+		done()
+		if err = cmp.Or(err, serr); err != nil {
 			return err
 		}
 	}
@@ -649,6 +639,65 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 		_, err := tx.Exec(ctx, "UPDATE sources SET content_at = $1 WHERE id = $2", r.start, r.src.ID.String())
 		return err
 	})
+}
+
+// Results are stored together: at most this many, and no longer apart than
+// this, so that progress and a cancellation are seen soon.
+const (
+	resultsAtOnce  = 100
+	resultsAtLeast = 2 * time.Second
+)
+
+// results collects what was found until it is stored.
+type results struct {
+	r       *run
+	waiting []inventory.Inspection
+	flushed time.Time
+}
+
+func (c *results) add(ctx context.Context, found reader.Result) error {
+	object, err := ids.ParseUUID(found.ID)
+	if err != nil {
+		return err
+	}
+	c.waiting = append(c.waiting, c.r.inspection(object, found))
+	if len(c.waiting) < resultsAtOnce && time.Since(c.flushed) < resultsAtLeast {
+		return nil
+	}
+	return c.store(ctx)
+}
+
+// store records what waits in one transaction, so that an object is either
+// read and stored or read again. After an error nothing is kept: a scan that
+// was cancelled stores no more.
+func (c *results) store(ctx context.Context) error {
+	if len(c.waiting) == 0 {
+		return nil
+	}
+	r, waiting := c.r, c.waiting
+	c.waiting, c.flushed = nil, time.Now()
+	for _, ins := range waiting {
+		r.counts.Inspected[ins.State]++
+	}
+	before := r.counts.FindingsAdded
+	err := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+		r.counts.FindingsAdded = before // the transaction may run again
+		for _, ins := range waiting {
+			n, err := inventory.RecordInspection(ctx, tx, r.tenant, r.src.ID, r.scan, r.start, ins)
+			if err != nil {
+				return err
+			}
+			r.counts.FindingsAdded += n
+		}
+		return r.heartbeat(ctx, tx, "")
+	})
+	if err != nil {
+		r.counts.FindingsAdded = before
+		for _, ins := range waiting {
+			r.counts.Inspected[ins.State]--
+		}
+	}
+	return err
 }
 
 func item(p inventory.Pending) reader.Item {

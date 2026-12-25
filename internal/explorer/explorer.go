@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/audit"
@@ -236,21 +238,64 @@ func format(prefix, uuid string) (string, error) {
 	return ids.Format(prefix, u), nil
 }
 
+// searchMost bounds the matches of a search that are listed by their
+// identifiers. A text that more objects hold is common enough for the list to
+// meet its next page soon.
+const searchMost = 5000
+
+// found returns the objects whose path holds the text, or nil when the index
+// cannot narrow the list: no text, a short one, or one in very many paths.
+func found(ctx context.Context, tx db.Tx, text string) ([]string, error) {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) < 3 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, "SELECT x::text FROM datactl.search_objects($1, $2) x", text, searchMost+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	if len(out) > searchMost {
+		out = nil
+	}
+	return out, rows.Err()
+}
+
 // Objects lists inventory entries, newest first.
 func (s *Service) Objects(ctx context.Context, p *authn.Principal, f ObjectFilter) ([]Object, error) {
 	var out []Object
 	args := append(scopeArgs(p), nilText(f.Source), nilText(f.Parent), f.Kind, f.Tier, f.Class, f.Class+".", f.Inspection, f.Unowned, f.Stale, f.Removed, likePattern(f.Query), nilText(f.After), f.Limit)
 	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
-		rows, err := tx.Query(ctx, "SELECT "+objectColumns+" FROM objects o JOIN sources s ON s.id = o.source_id WHERE "+fmt.Sprintf(visible, "o")+`
+		matches, err := found(ctx, tx, f.Query)
+		if err != nil {
+			return err
+		}
+		sql := "SELECT " + objectColumns + " FROM objects o JOIN sources s ON s.id = o.source_id WHERE " + fmt.Sprintf(visible, "o") + `
 			AND ($4::uuid IS NULL OR o.source_id = $4) AND ($5::uuid IS NULL OR o.parent_id = $5) AND ($6 = '' OR o.kind = $6)
 			AND ($7 = '' OR o.max_tier = $7 OR $7 = 'sensitive' AND o.max_tier IN ('confidential','restricted'))
 			AND ($8 = '' OR EXISTS (SELECT 1 FROM findings x WHERE x.object_id = o.id AND x.status IN ('open','confirmed') AND (x.class_id = $8 OR starts_with(x.class_id, $9))))
 			AND ($10 = '' OR o.content_state = $10)
-			AND (NOT $11 OR o.max_tier IN ('confidential','restricted') AND `+inventory.Unowned("o")+`)
+			AND (NOT $11 OR o.max_tier IN ('confidential','restricted') AND ` + inventory.Unowned("o") + `)
 			AND (NOT $12 OR o.content_at IS NOT NULL AND (o.content_revision <> o.revision OR o.source_modified > o.content_at))
 			AND ($13 OR o.removed_at IS NULL) AND ($14 = '' OR lower(o.path) LIKE $14)
 			AND ($15::uuid IS NULL OR o.id < $15)
-			ORDER BY o.id DESC LIMIT $16`, args...)
+`
+		with := args
+		if matches != nil {
+			// The condition on the path stays: it decides, and the list of
+			// identifiers only says where to look.
+			sql += " AND o.id = ANY($17::uuid[])"
+			with = append(slices.Clone(args), matches)
+		}
+		rows, err := tx.Query(ctx, sql+" ORDER BY o.id DESC LIMIT $16", with...)
 		if err != nil {
 			return err
 		}
