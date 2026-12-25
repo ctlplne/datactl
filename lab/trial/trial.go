@@ -29,7 +29,7 @@ type Options struct {
 	Product     string // datactl binary under test
 	Lab         string // datactl-lab binary for the estate's processes
 	Verify      string // datactl-verify, the offline checker of evidence and exports
-	PostgresBin string // passed to datactl start; empty uses the packaged archive
+	PostgresBin string // passed to datactl start, and used for the databases of the lab; empty uses the packaged archive and PATH
 	Seed        uint64
 	Work        string // working directory, removed only by the caller
 	Out         string // where the run record goes
@@ -156,6 +156,13 @@ func Run(ctx context.Context, opt Options) (*Record, error) {
 	}
 	if err := os.MkdirAll(opt.Work, 0o700); err != nil {
 		return nil, err
+	}
+	if opt.PostgresBin != "" {
+		// The lab's company runs databases of its own with the same programs. A
+		// Linux distribution keeps them out of PATH.
+		if err := os.Setenv("PATH", opt.PostgresBin+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+			return nil, err
+		}
 	}
 	t := &Trial{opt: opt, failed: map[string]bool{}}
 	t.rec.Schema, t.rec.Scenario, t.rec.Seed = 1, opt.Scenario, opt.Seed

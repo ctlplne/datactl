@@ -50,7 +50,7 @@ ifndef TRIAL_DIR
 TRIAL_DIR := $(CURDIR)/bin/trial-$(shell date +%Y%m%d-%H%M%S)
 endif
 
-trial: ## Take an installation from its first start to its removal in the lab's company (needs PostgreSQL's initdb, minio and mc on PATH; about five minutes)
+trial: ## Take an installation from its first start to its removal in the lab's company (needs minio and mc on PATH, and PostgreSQL there or in PGBIN; about five minutes)
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o "$(TRIAL_DIR)/bin/" ./cmd/datactl ./cmd/datactl-verify ./cmd/datactl-lab
 	"$(TRIAL_DIR)/bin/datactl-lab" trial run --scenario walkthrough --product "$(TRIAL_DIR)/bin/datactl" --postgres-bin "$(PGBIN)" --work "$(TRIAL_DIR)/run" --out "$(TRIAL_DIR)/out"
 
