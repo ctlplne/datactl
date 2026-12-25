@@ -144,13 +144,13 @@ var publicNames = map[string]string{
 // schemaNamer names the schemas of the API document. Two types with one name
 // stop the program at its start, and with it every test. A body that is written
 // inside an operation is named after the operation that is being registered.
-func schemaNamer(operation func() string) func(t reflect.Type, hint string) string {
+func schemaNamer(op *registration) func(t reflect.Type, hint string) string {
 	taken := map[string]reflect.Type{}
 	return func(t reflect.Type, hint string) string {
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
-		name := publicName(t, hint, operation())
+		name := op.name(t, hint)
 		if t == reflect.TypeFor[json.RawMessage]() {
 			return name // stands for any JSON and gets no schema of its own
 		}
@@ -162,16 +162,33 @@ func schemaNamer(operation func() string) func(t reflect.Type, hint string) stri
 	}
 }
 
-func publicName(t reflect.Type, hint, operation string) string {
+// registration is the operation that is being registered, with the types of its
+// bodies.
+type registration struct {
+	id      string
+	in, out reflect.Type
+}
+
+func bodyOf[T any]() reflect.Type {
+	if f, ok := reflect.TypeFor[T]().FieldByName("Body"); ok {
+		return f.Type
+	}
+	return nil
+}
+
+func (r *registration) name(t reflect.Type, hint string) string {
 	if t.Name() == "" {
 		var name string
-		for _, word := range strings.Split(operation, "-") {
+		for _, word := range strings.Split(r.id, "-") {
 			if word != "" {
 				name += strings.ToUpper(word[:1]) + word[1:]
 			}
 		}
-		if strings.HasSuffix(hint, "Body") {
+		switch t {
+		case r.in:
 			return name + "Request"
+		case r.out:
+			return name + "Response"
 		}
 		return name + huma.DefaultSchemaNamer(t, hint)
 	}

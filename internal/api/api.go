@@ -49,7 +49,7 @@ type API struct {
 	huma        huma.API
 	deps        Deps
 	routes      []Route
-	registering string // the operation whose schemas are being named
+	registering registration
 }
 
 // Route describes one operation for the capability inventory and tests.
@@ -167,7 +167,7 @@ func New(mux *http.ServeMux, deps Deps) *API {
 	cfg.Info.Description = "Every console feature is available here. Errors are problem documents with a stable code. " +
 		"Send an Idempotency-Key header with POST requests that create or change something to make retries safe."
 	a := &API{deps: deps}
-	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer(func() string { return a.registering }))
+	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer(&a.registering))
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"token":   {Type: "http", Scheme: "bearer", Description: "API token (dctl_api_…) or service token (dctl_svc_…)"},
 		"session": {Type: "apiKey", In: "cookie", Name: "__Host-datactl", Description: "Console session. Unsafe methods also need the X-CSRF-Token header."},
@@ -251,7 +251,7 @@ func Register[I, O any](a *API, o Op, handler func(ctx context.Context, p *authn
 	}
 	hop.Middlewares = huma.Middlewares{a.guard(o)}
 	a.routes = append(a.routes, Route{ID: o.ID, Method: o.Method, Path: o.Path, Permission: o.Permission, Access: access, StepUp: o.StepUp})
-	a.registering = o.ID
+	a.registering = registration{id: o.ID, in: bodyOf[I](), out: bodyOf[O]()}
 	huma.Register(a.huma, hop, func(ctx context.Context, in *I) (*O, error) {
 		p := PrincipalFrom(ctx)
 		var out *O
