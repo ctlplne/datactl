@@ -1064,8 +1064,67 @@ capabilities:
       works: "Nothing"
       partial: "Nothing"
       missing: "No connector exists."
+  - id: sources.microsoft365
+    title: "Discover SharePoint, OneDrive, Teams and Exchange Online and who can reach what is in them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "a Microsoft 365 tenant"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/microsoft365.md]
+    proof:
+      - test: internal/connector/microsoft365.TestDiscoverListsEverySortOfObject
+        asserts: "sites, libraries, files, lists, channels and mailboxes are listed with stable identifiers"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestMovesRenamesDeletionsAndAnExpiredToken
+        asserts: "the feed of changes reports moves, renames and deletions, and an expired token leads to a complete listing"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestEffectiveReadersMatchTheDocumentation
+        asserts: "in 60 made-up tenants the readers equal those of an evaluator written separately from the documentation, before and after a removal"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestWhatCannotBeReadIsUnknownNotNobody
+        asserts: "groups and site groups that cannot be read are shown with unknown members"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestCheckNamesTheMissingPermissionForEachOperation
+        asserts: "the check names the missing application permission for each operation and those that are more than needed"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestReadingSendsOnlyDocumentedReadsAndLeaksNothing
+        asserts: "scanning sends only documented read requests, and neither content nor secrets appear in errors"
+        kind: stand_in
+    unproven: "Never run against a Microsoft 365 tenant: the stand-in was written from the reference pages. The operator page lists what a pilot has to check first."
+    support:
+      group: "source"
+      name: "Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online)"
+      tried: "A stand-in written here. Never a tenant."
+      works: "Sites, libraries, files, lists, channels, mailboxes, sharing links, groups, labels and change feeds against the stand-in."
+      partial: "Members of SharePoint site groups show as unknown; permissions of single objects are not read again between complete scans."
+      missing: "A real tenant. Chats, OneNote, mailbox delegation and permissions of lists are not read."
+  - id: sources.microsoft365.changes
+    title: "Remove a sharing link or a direct grant in SharePoint or OneDrive after review"
+    section: "9"
+    stage: D2
+    roles: [data_engineer, approver]
+    status: implemented
+    evidence: none
+    counterpart: "a Microsoft 365 tenant"
+    surfaces:
+      docs: [docs/operators/sources/microsoft365.md]
+    proof:
+      - test: internal/connector/microsoft365.TestFromScanToVerifiedChange
+        asserts: "through the product: scan, classify, propose, approve, remove, observe, and give a direct grant back"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestADirectGrantComesBackAndALinkDoesNot
+        asserts: "the plan says that a removed link cannot return, and a reversal of it is refused"
+        kind: stand_in
+      - test: internal/connector/microsoft365.TestInheritedSiteAndOwnerPermissionsAreRefused
+        asserts: "inherited, site group and owner permissions are refused with the place where they come from"
+        kind: stand_in
+    unproven: "Never run against a Microsoft 365 tenant. An expiry of a link cannot be set."
   - id: sources.catalog.collaboration
-    title: "Discover Microsoft 365, Google Workspace, Slack, Box and Dropbox content and sharing"
+    title: "Discover Slack, Box and Dropbox content and sharing"
     section: "6"
     stage: D2
     roles: [data_engineer]
@@ -1073,7 +1132,7 @@ capabilities:
     evidence: none
     support:
       group: "source"
-      name: "Microsoft 365, Google Workspace, Slack, Box, Dropbox"
+      name: "Slack, Box, Dropbox"
       tried: "Nothing"
       works: "Nothing"
       partial: "Nothing"

@@ -30,7 +30,8 @@ What datactl does with each data source and channel, and what that has been trie
 | SQL Server and Oracle | planned | none | Nothing |
 | Elasticsearch and DynamoDB | planned | none | Nothing |
 | Snowflake, BigQuery, Redshift, Databricks | planned | none | Nothing |
-| Microsoft 365, Google Workspace, Slack, Box, Dropbox | planned | none | Nothing |
+| Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | none | A stand-in written here. Never a tenant. |
+| Slack, Box, Dropbox | planned | none | Nothing |
 | Salesforce, ServiceNow, Jira, Confluence | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |
 | Entra ID, Okta, cloud IAM, SaaS identities | planned | none | Nothing |
@@ -185,6 +186,16 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | Any run against Windows Server. |
 | Ledger row | `sources.directory.ad` |
 | Read | [directories.md](../operators/sources/directories.md) |
+
+### Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online)
+
+| | |
+|---|---|
+| Works | Sites, libraries, files, lists, channels, mailboxes, sharing links, groups, labels and change feeds against the stand-in. |
+| Partial | Members of SharePoint site groups show as unknown; permissions of single objects are not read again between complete scans. |
+| Missing or unproven | A real tenant. Chats, OneNote, mailbox delegation and permissions of lists are not read. |
+| Ledger row | `sources.microsoft365` |
+| Read | [microsoft365.md](../operators/sources/microsoft365.md) |
 
 ## Channels
 

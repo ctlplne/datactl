@@ -54,6 +54,8 @@ Pulled in by the modules above:
 
 The Azure Blob Storage and Google Cloud Storage connectors add no module. They speak the public REST and JSON protocols over `net/http` through `internal/netx` and the shared `internal/connector/cloudhttp`, and sign through `internal/crypto` (HMAC-SHA256 for shared keys, RSA signatures for service account keys and application certificates). The Azure SDK modules (`azcore`, `azidentity`, `azblob`) and the Google client were considered and left out: they read the environment and default credential chains by design, bring their own retry and HTTP stacks around `netx`, and add telemetry hooks and gRPC that the egress policy would have to be taught about.
 
+The Microsoft 365 connector adds no module either. It speaks Microsoft Graph over `net/http` through `internal/netx` and `internal/connector/cloudhttp` and signs client assertions through `internal/crypto`. The Microsoft Graph and MSAL SDKs were left out for the same reasons as the Azure SDK.
+
 Avro files are read by our own bounded reader in `internal/parse/avro.go`. The common library is no longer maintained and has open denial-of-service advisories (GO-2026-5046, GO-2026-5047, GO-2026-5048).
 
 `internal/archtest` fails when the product links a module that is missing here or has another licence.

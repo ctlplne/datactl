@@ -277,6 +277,11 @@ func (s *Service) draft(ctx context.Context, w *work) (*Plan, error) {
 		} else if now.Applied {
 			return nil, fmt.Errorf("%w: the %s does not exist any more", ErrGone, now.Text)
 		}
+		// A connector that cannot take a step back says so, and the plan
+		// does not promise it.
+		if why := x.Before.Detail[connector.NoWayBack]; why != "" && !strings.Contains(plan.Recovery, why) {
+			plan.Recovery = "Not every step of this plan can be taken back. " + why
+		}
 		plan.Items = append(plan.Items, x)
 	}
 	return &plan, nil

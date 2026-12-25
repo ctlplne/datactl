@@ -32,6 +32,11 @@ type rules struct {
 	// counts lets the provider choose among the grants that an identity holds,
 	// where they do not simply add up. It returns a test for each of them.
 	counts func(e *Evaluator, p *Principal, held map[ids.UUID]hold) func(g *Grant) bool
+	// joins says which audiences that stand for people nobody listed include
+	// an identity, so that it also holds what the audience was made part of.
+	// Without it, everybody who signed in holds only what was granted to the
+	// audience directly.
+	joins func(audience, p *Principal) bool
 	// denies: an explicit denial wins over every permission.
 	denies bool
 	// missing states which permission sources the connector does not read.
@@ -66,6 +71,8 @@ func rulesFor(kind string) *rules {
 		return &mysqlRules
 	case "mongodb":
 		return &mongoRules
+	case "microsoft365":
+		return &microsoft365Rules
 	}
 	return &genericRules
 }
@@ -441,4 +448,30 @@ var filesRules = rules{
 		return true
 	},
 	missing: "Root and processes with special capabilities can read every file.",
+}
+
+// Microsoft 365 ----------------------------------------------------------------
+
+// Permissions add up and there are no denials. The connector reads the
+// permissions of every file and folder, inherited ones included, so a grant on
+// a drive or folder says nothing about what is in it. Channels and mailboxes
+// pass their members on to what they hold. A sharing link is a group whose
+// holders may be an audience: everyone in the organisation, which includes
+// guests, or everyone except external users. A link for anyone does not make
+// every account a reader: it takes the link, and the list names "anyone".
+var microsoft365Rules = rules{
+	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Condition },
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	joins: func(audience, p *Principal) bool {
+		if audience.Kind != "everyone" || p.Kind != "user" && p.Kind != "external" {
+			return false
+		}
+		return audience.Attributes["excludes_outside"] != "true" || !p.Outside()
+	},
+	missing: "Members of SharePoint site groups, site collection administrators, mailbox delegates, permissions of lists and policies such as conditional access or sharing restrictions of the tenant are not read, so further people may have access, and a policy may stop some who are listed.",
 }

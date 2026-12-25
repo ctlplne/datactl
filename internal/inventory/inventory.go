@@ -124,9 +124,12 @@ func UpsertObjects(ctx context.Context, tx db.Tx, tenant, source, scan ids.UUID,
 		ContentState   string             `json:"content_state"`
 	}
 	batch := make([]row, 0, len(uniq))
-	local := map[string]string{} // provider ID to new ID within this batch
+	local := map[string]string{} // provider ID to new ID within this batch, whatever its order
 	for _, o := range uniq {
-		r := row{ID: ids.New().String(), ProviderID: o.Ref.ID, Account: o.Ref.Account, Region: o.Ref.Region, Namespace: o.Ref.Namespace,
+		local[o.Ref.ID] = ids.New().String()
+	}
+	for _, o := range uniq {
+		r := row{ID: local[o.Ref.ID], ProviderID: o.Ref.ID, Account: o.Ref.Account, Region: o.Ref.Region, Namespace: o.Ref.Namespace,
 			Kind: o.Kind, Name: clean(o.Name, 1000), Path: clean(o.Ref.Path, 4000), Size: o.Size, Columns: o.Columns, Revision: o.Ref.Revision, MediaType: o.MediaType,
 			OwnerRef: clean(o.Owner, 500), State: string(o.State), StateNote: clean(o.StateNote, 500), Protection: o.Protection, Attributes: o.Attributes, ContentState: "not_inspected"}
 		if r.State == "" {
@@ -162,7 +165,6 @@ func UpsertObjects(ctx context.Context, tx db.Tx, tenant, source, scan ids.UUID,
 		} else if id, ok := local[o.Parent]; ok && o.Parent != "" {
 			r.ParentID = &id
 		}
-		local[o.Ref.ID] = r.ID
 		batch = append(batch, r)
 	}
 	doc, err := json.Marshal(batch)
@@ -226,27 +228,39 @@ type Disappeared struct {
 // than half of a source of some size vanishes at once, nothing is removed.
 const massMinimum = 20
 
+// outOfSight finds what lies under a container that this listing could not look
+// into. That is not gone. It is as unknown as the container, and it keeps what
+// was known. andInSight leaves it out of a statement on objects.
+const (
+	outOfSight = `WITH RECURSIVE shut AS (
+			SELECT id, false AS below FROM objects WHERE source_id = $1 AND removed_at IS NULL AND last_seen_at >= $2 AND state IN ('denied', 'throttled')
+			UNION
+			SELECT o.id, true FROM objects o JOIN shut s ON o.parent_id = s.id WHERE o.source_id = $1 AND o.removed_at IS NULL)
+		`
+	andInSight = ` AND NOT EXISTS (SELECT 1 FROM shut WHERE shut.below AND shut.id = objects.id)`
+)
+
 // FinishListing marks objects that a complete listing did not contain. An
 // object is removed only after two complete listings missed it. A mass
 // disappearance changes nothing and returns Held.
 func FinishListing(ctx context.Context, tx db.Tx, source ids.UUID, started time.Time) (Disappeared, error) {
 	var d Disappeared
 	var live, unseen int64
-	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE last_seen_at >= $2 OR missing_since IS NULL), count(*) FILTER (WHERE last_seen_at < $2 AND missing_since IS NULL)
-		FROM objects WHERE source_id = $1 AND removed_at IS NULL`, source.String(), started).Scan(&live, &unseen); err != nil {
+	if err := tx.QueryRow(ctx, outOfSight+`SELECT count(*) FILTER (WHERE last_seen_at >= $2 OR missing_since IS NULL), count(*) FILTER (WHERE last_seen_at < $2 AND missing_since IS NULL)
+		FROM objects WHERE source_id = $1 AND removed_at IS NULL`+andInSight, source.String(), started).Scan(&live, &unseen); err != nil {
 		return d, err
 	}
 	if unseen >= massMinimum && unseen*2 > live {
 		d.Held = unseen
 		return d, nil
 	}
-	tag, err := tx.Exec(ctx, `UPDATE objects SET removed_at = $2, removed_reason = 'missing_from_two_listings'
-		WHERE source_id = $1 AND removed_at IS NULL AND missing_since IS NOT NULL AND last_seen_at < $2 AND missing_since < $2`, source.String(), started)
+	tag, err := tx.Exec(ctx, outOfSight+`UPDATE objects SET removed_at = $2, removed_reason = 'missing_from_two_listings'
+		WHERE source_id = $1 AND removed_at IS NULL AND missing_since IS NOT NULL AND last_seen_at < $2 AND missing_since < $2`+andInSight, source.String(), started)
 	if err != nil {
 		return d, err
 	}
 	d.Removed = tag.RowsAffected()
-	tag, err = tx.Exec(ctx, `UPDATE objects SET missing_since = $2 WHERE source_id = $1 AND removed_at IS NULL AND missing_since IS NULL AND last_seen_at < $2`, source.String(), started)
+	tag, err = tx.Exec(ctx, outOfSight+`UPDATE objects SET missing_since = $2 WHERE source_id = $1 AND removed_at IS NULL AND missing_since IS NULL AND last_seen_at < $2`+andInSight, source.String(), started)
 	if err != nil {
 		return d, err
 	}
@@ -280,6 +294,15 @@ func SpreadOwners(ctx context.Context, tx db.Tx, source ids.UUID) error {
 			SELECT o.id, d.steward FROM objects o LEFT JOIN down d ON d.id = o.id WHERE o.source_id = $1 AND (d.id IS NOT NULL OR o.owner_steward IS NOT NULL)
 		)
 		UPDATE objects o SET owner_steward = w.steward FROM want w WHERE o.id = w.id AND o.owner_steward IS DISTINCT FROM w.steward`, source.String())
+	return err
+}
+
+// Relink puts objects under the containers that a feed of changes named for
+// them. A feed may report a file before the folder that it is in, so this is
+// done when everything that the feed named is stored.
+func Relink(ctx context.Context, tx db.Tx, source ids.UUID, children, parents []string) error {
+	_, err := tx.Exec(ctx, `UPDATE objects c SET parent_id = p.id FROM unnest($2::text[], $3::text[]) AS x(child, parent) JOIN objects p ON p.source_id = $1 AND p.provider_id = x.parent
+		WHERE c.source_id = $1 AND c.provider_id = x.child AND c.id <> p.id AND c.parent_id IS DISTINCT FROM p.id`, source.String(), children, parents)
 	return err
 }
 

@@ -66,6 +66,7 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 	}
 	var batch []connector.Object
 	var changed []connector.Ref
+	within := map[string]string{} // object to the container that the feed names last
 	gone := map[string]bool{}
 	flush := func() error {
 		if len(batch) == 0 {
@@ -89,6 +90,9 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 			return nil
 		}
 		delete(gone, c.Object.Ref.ID) // it came back
+		if c.Object.Parent != "" {
+			within[c.Object.Ref.ID] = c.Object.Parent
+		}
 		batch, changed = append(batch, c.Object), append(changed, c.Object.Ref)
 		if len(batch) >= batchSize {
 			return flush()
@@ -107,6 +111,15 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 	}
 	if err != nil {
 		return false, classifyError(err)
+	}
+	var children, parents []string
+	for child, parent := range within {
+		children, parents = append(children, child), append(parents, parent)
+	}
+	if err := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+		return inventory.Relink(ctx, tx, r.src.ID, children, parents)
+	}); err != nil {
+		return false, err
 	}
 	if err := r.changedAccess(ctx, s, changed); err != nil {
 		return false, err

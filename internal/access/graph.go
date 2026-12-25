@@ -178,6 +178,15 @@ func (h hold) better(o hold) bool {
 func (g *Graph) reach(p ids.UUID, o *Object, r *rules) map[ids.UUID]hold {
 	out := map[ids.UUID]hold{p: {source: p}}
 	queue := []ids.UUID{p}
+	self := g.principals[p]
+	if r.joins != nil && self != nil {
+		for _, b := range g.broad {
+			if _, seen := out[b]; !seen && r.joins(g.principals[b], self) {
+				out[b] = hold{source: p}
+				queue = append(queue, b)
+			}
+		}
+	}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
@@ -203,9 +212,11 @@ func (g *Graph) reach(p ids.UUID, o *Object, r *rules) map[ids.UUID]hold {
 	}
 	// What was given to everybody. Callers without a sign-in are not among
 	// "everybody who signed in", but they are among "everybody except some".
-	self := g.principals[p]
 	stranger := self != nil && self.Kind == "anonymous"
 	for _, b := range g.broad {
+		if r.joins != nil {
+			break // handled above
+		}
 		if _, seen := out[b]; !seen && (!stranger || g.principals[b].Kind == "anonymous") {
 			out[b] = hold{source: p}
 		}

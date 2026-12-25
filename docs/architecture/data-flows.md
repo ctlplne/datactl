@@ -59,6 +59,7 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `files` | None |
 | `s3` | The configured endpoint. On AWS: S3 and S3 Control hosts of the chosen regions, `sts.<region>.amazonaws.com`, `iam.amazonaws.com` when `excess_check` is `simulate`, and 169.254.169.254 when the instance role is chosen. MinIO: its admin API when an admin key is set |
 | `azureblob` | The account's blob and dfs hosts, `login.microsoftonline.com` and `management.azure.com` for token credentials, 169.254.169.254 for managed identity. See [the source page](../operators/sources/azureblob.md) |
+| `microsoft365` | The hosts of the chosen cloud: `login.microsoftonline.com` and `graph.microsoft.com` for the public one, and for downloads the tenant's own `<name>.sharepoint.com` and `<name>-my.sharepoint.com`. See [the source page](../operators/sources/microsoft365.md) |
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
 
 ## Parser child
@@ -146,6 +147,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/files` | Holds the egress type; opens no connection |
 | `internal/connector/gcs` | Source reads and token requests |
 | `internal/connector/ldap` | Directory reads |
+| `internal/connector/microsoft365` | Source reads, downloads, token requests and reviewed changes |
 | `internal/connector/mongodb` | Source reads and DNS lookups |
 | `internal/connector/mysql` | Source reads |
 | `internal/connector/postgres` | Source reads and reviewed changes |

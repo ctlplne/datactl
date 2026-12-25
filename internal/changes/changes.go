@@ -846,6 +846,9 @@ func (s *Service) Reverse(ctx context.Context, p *authn.Principal, id ids.UUID, 
 			if newer {
 				return fmt.Errorf("%w: a later change removed %s again, and that decision counts", ErrState, it.before.Text)
 			}
+			if why := it.before.Detail[connector.NoWayBack]; why != "" {
+				return fmt.Errorf("%w: %s", ErrState, why)
+			}
 			facts = append(facts, fact{kind: it.kind, id: it.target, source: r.source, ref: it.ref, before: it.before})
 		}
 		if len(facts) == 0 {

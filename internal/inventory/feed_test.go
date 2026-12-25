@@ -121,3 +121,91 @@ func TestAFeedCannotEmptyASource(t *testing.T) {
 		t.Errorf("23 of 46 objects: %+v", out)
 	}
 }
+
+// TestWhatLiesInAClosedFolderIsNotMissing: a folder that lost its permission
+// for datactl lists nothing. That says nothing about what is in it.
+func TestWhatLiesInAClosedFolderIsNotMissing(t *testing.T) {
+	d := newDesk(t)
+	// Parents come first in the alphabet, as they do in a listing.
+	all := map[string]string{"a-open": "", "b-o1": "a-open", "b-o2": "a-open", "a-shut": "", "b-deep": "a-shut"}
+	for i := range 40 {
+		all[fmt.Sprintf("c%02d", i)] = "b-deep"
+	}
+	d.listed(0, all)
+	finish := func(minutes int) (out inventory.Disappeared) {
+		d.tx(func(ctx context.Context, tx db.Tx) (err error) {
+			out, err = inventory.FinishListing(ctx, tx, d.source, d.at(minutes))
+			return err
+		})
+		return out
+	}
+	finish(0)
+	closed := func(minutes int, state connector.ObjectState) inventory.Disappeared {
+		d.listed(minutes, map[string]string{"a-open": "", "b-o1": "a-open"})
+		d.tx(func(ctx context.Context, tx db.Tx) error {
+			_, err := inventory.UpsertObjects(ctx, tx, d.tenant, d.source, ids.New(), d.at(minutes), []connector.Object{{Ref: connector.Ref{ID: "a-shut", Path: "a-shut"}, Kind: "folder", Name: "a-shut", State: state}})
+			return err
+		})
+		return finish(minutes)
+	}
+	// Twice in a row: what was missed twice would be removed.
+	if out := closed(1, connector.StateDenied); out.Missing != 1 || out.Held != 0 || out.Removed != 0 {
+		t.Fatalf("the first listing with a closed folder: %+v", out)
+	}
+	if out := closed(2, connector.StateThrottled); out.Missing != 0 || out.Held != 0 || out.Removed != 1 {
+		t.Fatalf("the second one: %+v", out)
+	}
+	for id, state := range d.states() {
+		want := "there"
+		if id == "b-o2" {
+			want = "removed: missing_from_two_listings"
+		}
+		if state != want {
+			t.Errorf("%s is %q, want %q", id, state, want)
+		}
+	}
+	// The folder opens again and is nearly empty: now it counts, and most of a
+	// source at once waits for a person.
+	if out := closed(3, connector.StatePresent); out.Held != 41 || out.Missing != 0 {
+		t.Errorf("after it opened: %+v", out)
+	}
+}
+
+// TestTheOrderOfAFeedDoesNotMatter: a feed may name a file before the folder
+// that it is in, and a file that moved before the folder that it moved to.
+func TestTheOrderOfAFeedDoesNotMatter(t *testing.T) {
+	d := newDesk(t)
+	parents := func() map[string]string {
+		out := map[string]string{}
+		d.tx(func(ctx context.Context, tx db.Tx) error {
+			rows, err := tx.Query(ctx, "SELECT c.provider_id, COALESCE(p.provider_id, '') FROM objects c LEFT JOIN objects p ON p.id = c.parent_id WHERE c.source_id = $1", d.source.String())
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var c, p string
+				if err := rows.Scan(&c, &p); err != nil {
+					return err
+				}
+				out[c] = p
+			}
+			return rows.Err()
+		})
+		return out
+	}
+	// In one batch, the file sorts before its folder.
+	d.listed(0, map[string]string{"a-file": "z-folder", "z-folder": ""})
+	if got := parents(); got["a-file"] != "z-folder" {
+		t.Errorf("a file before its folder in one batch: %v", got)
+	}
+	// In two batches, the folder is unknown when the file is stored.
+	d.listed(1, map[string]string{"b-file": "y-folder"})
+	d.listed(1, map[string]string{"y-folder": ""})
+	d.tx(func(ctx context.Context, tx db.Tx) error {
+		return inventory.Relink(ctx, tx, d.source, []string{"b-file", "a-file", "y-folder"}, []string{"y-folder", "y-folder", "nowhere"})
+	})
+	if got := parents(); got["b-file"] != "y-folder" || got["a-file"] != "y-folder" || got["y-folder"] != "" {
+		t.Errorf("after the feed: %v", got)
+	}
+}

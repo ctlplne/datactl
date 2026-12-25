@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"crypto"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" // #nosec G505 -- Azure identifies a certificate by its SHA-1 thumbprint; it is a label, not a security property.
 	"crypto/sha256"
@@ -59,6 +60,43 @@ func (s *RSASigner) SignRS256(message []byte) ([]byte, error) {
 		return nil, errors.New("crypto: signing failed")
 	}
 	return sig, nil
+}
+
+// SignPS256 signs the message with RSASSA-PSS and SHA-256, the salt as long as
+// the hash. Microsoft Entra ID asks for it in client assertions.
+func (s *RSASigner) SignPS256(message []byte) ([]byte, error) {
+	sum := sha256.Sum256(message)
+	sig, err := rsa.SignPSS(rand.Reader, s.key, crypto.SHA256, sum[:], &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+	if err != nil {
+		return nil, errors.New("crypto: signing failed")
+	}
+	return sig, nil
+}
+
+// VerifyPS256 checks a signature of SignPS256 against the public key of the
+// first certificate in a PEM text. Stand-ins for token services use it.
+func VerifyPS256(pemText, message, sig []byte) error {
+	rest := pemText
+	for {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			return errors.New("crypto: no certificate block found")
+		}
+		if b.Type != "CERTIFICATE" {
+			continue
+		}
+		c, err := x509.ParseCertificate(b.Bytes)
+		if err != nil {
+			return errors.New("crypto: certificate is not readable")
+		}
+		k, ok := c.PublicKey.(*rsa.PublicKey)
+		if !ok {
+			return errors.New("crypto: the certificate has no RSA key")
+		}
+		sum := sha256.Sum256(message)
+		return rsa.VerifyPSS(k, crypto.SHA256, sum[:], sig, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+	}
 }
 
 // CertificateThumbprints returns the base64url SHA-1 and SHA-256 thumbprints of

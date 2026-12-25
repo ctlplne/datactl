@@ -54,6 +54,10 @@ type Target struct {
 	Undo string `json:"undo,omitempty"`
 }
 
+// NoWayBack is the key of Target.Detail under which a connector says why a step
+// cannot be taken back. The plan then says so, and a reversal is refused.
+const NoWayBack = "no_way_back"
+
 // ChangeKind describes one kind of change a connector can make.
 type ChangeKind struct {
 	ID    string `json:"id"` // remove_membership or remove_grant
