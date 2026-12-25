@@ -36,6 +36,8 @@ type session struct {
 	hc   *cloudhttp.Client
 	auth *cloudhttp.Google
 	tok  *cloudhttp.Cached
+	// tokens of the reads that do not accept the read-only scope, by scope
+	other map[string]*cloudhttp.Cached
 
 	mu    sync.Mutex
 	roles map[string]rolePermissions
@@ -46,8 +48,11 @@ var retryBase = 500 * time.Millisecond
 func newSession(cfg connector.Config, set *settings, forChanges bool) *session {
 	hc := cloudhttp.New(cfg.Net.Transport(), cfg.Budget, 4, 20)
 	hc.RetryBase = retryBase
-	s := &session{cfg: cfg, set: set, hc: hc, roles: map[string]rolePermissions{}}
-	g := &cloudhttp.Google{Client: hc, Scope: scope}
+	s := &session{cfg: cfg, set: set, hc: hc, roles: map[string]rolePermissions{}, other: map[string]*cloudhttp.Cached{}}
+	g := &cloudhttp.Google{Client: hc, Scope: scopeRead, FederatedScope: scopeRead}
+	if forChanges {
+		g.Scope, g.FederatedScope = scopeChange, scopeChange
+	}
 	switch {
 	case forChanges:
 		g.Key, g.TokenURL = func(ctx context.Context) (string, error) { return s.secret(ctx, "change_service_account_key") }, set.token.String()+tokenPath(set.token)
@@ -69,6 +74,24 @@ func newSession(cfg connector.Config, set *settings, forChanges bool) *session {
 	s.auth = g
 	s.tok = &cloudhttp.Cached{Fetch: g.Fetch}
 	return s
+}
+
+// token returns the source of tokens for a scope. The session for changes has
+// one token for everything.
+func (s *session) token(scope string) *cloudhttp.Cached {
+	if scope == "" || s.auth.Scope == scopeChange {
+		return s.tok
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.other[scope]; ok {
+		return t
+	}
+	g := *s.auth
+	g.Scope, g.FederatedScope = scope, scope
+	t := &cloudhttp.Cached{Fetch: g.Fetch}
+	s.other[scope] = t
+	return t
 }
 
 // tokenPath is empty: the path of the token URL is part of it already.
@@ -126,6 +149,7 @@ type call struct {
 	query  url.Values
 	body   any
 	header http.Header
+	scope  string // only when the read-only scope is not accepted
 }
 
 // do sends a request and decodes the answer into out.
@@ -154,7 +178,7 @@ func (s *session) do(ctx context.Context, c call, out any) error {
 			if c.body != nil {
 				req.Header.Set("Content-Type", "application/json")
 			}
-			tok, err := s.tok.Token(ctx)
+			tok, err := s.token(c.scope).Token(ctx)
 			if err != nil {
 				var refused *cloudhttp.ErrTokenRefused
 				if errors.As(err, &refused) {
@@ -171,7 +195,7 @@ func (s *session) do(ctx context.Context, c call, out any) error {
 		if resp.StatusCode == http.StatusUnauthorized && !renewed {
 			renewed = true
 			cloudhttp.Drain(resp)
-			s.tok.Invalidate()
+			s.token(c.scope).Invalidate()
 			continue
 		}
 		b, err := cloudhttp.ReadLimited(resp, maxAnswer)

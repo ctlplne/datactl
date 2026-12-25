@@ -119,7 +119,7 @@ func (s *session) role(ctx context.Context, name string) (rolePermissions, error
 	var out struct {
 		Permissions []string `json:"includedPermissions"`
 	}
-	err := s.do(ctx, call{method: http.MethodGet, base: s.set.iam, path: "/v1/" + strings.Join(parts, "/")}, &out)
+	err := s.do(ctx, call{method: http.MethodGet, base: s.set.iam, path: "/v1/" + strings.Join(parts, "/"), scope: scopeRoles}, &out)
 	switch {
 	case errors.Is(err, connector.ErrDenied), errors.Is(err, connector.ErrNotFound):
 	case err != nil:

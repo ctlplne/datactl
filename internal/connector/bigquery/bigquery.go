@@ -35,10 +35,15 @@ const (
 	defaultCreds      = "https://iamcredentials.googleapis.com" //nolint:gosec // an endpoint URL, not a credential
 	defaultMaxBilled  = 1 << 30
 	defaultTimeoutSec = 120
-	// The job query and the changes need more than the read-only scope:
-	// BigQuery has no read-only scope that may run a query. What datactl may do
-	// is bounded by the IAM roles of the service account.
-	scope = "https://www.googleapis.com/auth/cloud-platform"
+	// A scan asks for the read-only scope. Every read of BigQuery and of
+	// Resource Manager accepts it, queries included. Two reads do not list it:
+	// roles.get wants the IAM scope, and the listings of Analytics Hub want the
+	// BigQuery scope. Each of those uses a token of its own. Changes need the
+	// cloud platform scope (authorization scopes on each method page).
+	scopeRead   = "https://www.googleapis.com/auth/cloud-platform.read-only"
+	scopeRoles  = "https://www.googleapis.com/auth/iam"
+	scopeHub    = "https://www.googleapis.com/auth/bigquery"
+	scopeChange = "https://www.googleapis.com/auth/cloud-platform"
 )
 
 // Register adds the connector to the connector registry.

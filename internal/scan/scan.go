@@ -784,7 +784,7 @@ func (r *run) inspectTable(ctx context.Context, s connector.Session, eng *classi
 	}
 	switch {
 	case len(masked) > 0:
-		out.State, out.Reason = "partial", "masked_columns"
+		out.State, out.Reason = "masked", "masked_columns"
 		out.Detail["masked"] = masked
 	case stats.Rows == 0 && stats.Complete:
 		out.State = "empty"

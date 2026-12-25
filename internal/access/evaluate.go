@@ -315,7 +315,8 @@ func (e *Evaluator) holds(n need, held map[ids.UUID]hold) (missing, later bool) 
 		if !ok || g.Deny {
 			return
 		}
-		direct := !h.step && len(h.open) == 0
+		// A right with a condition of its own is not held for certain either.
+		direct := !h.step && len(h.open) == 0 && g.Condition == ""
 		if missing || direct {
 			missing, later = false, !direct
 		}

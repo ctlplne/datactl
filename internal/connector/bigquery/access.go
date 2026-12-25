@@ -228,6 +228,9 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	}
 	var views []viewAccess
 	tables := map[string][]string{}
+	// listed holds the datasets whose access list and tables were read, so
+	// that the readers of a view in them are known.
+	listed := map[string]bool{}
 	for _, d := range datasets {
 		j, err := s.dataset(ctx, d)
 		if err != nil {
@@ -237,6 +240,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 			continue
 		}
 		res := s.datasetID(d)
+		listed[d] = true
 		for _, raw := range j.Access {
 			var e entry
 			if json.Unmarshal(raw, &e) != nil {
@@ -284,6 +288,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 				if err := denied(err, "the tables of dataset "+d); err != nil {
 					return err
 				}
+				listed[d] = false
 				break
 			}
 			for _, t := range names {
@@ -296,6 +301,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 					if err := denied(err, "the IAM policies of tables of dataset "+d); err != nil {
 						return err
 					}
+					listed[d] = false
 					continue
 				}
 				for _, b := range p.Bindings {
@@ -313,7 +319,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 			token = next
 		}
 	}
-	if err := c.authorised(views, tables); err != nil {
+	if err := c.authorised(views, tables, listed); err != nil {
 		return err
 	}
 	if err := c.shared(ctx); err != nil {
@@ -328,35 +334,60 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 }
 
 // authorised gives each authorised view a group of whoever may read it, and
-// that group the right to read the dataset through the view.
-func (c *collector) authorised(views []viewAccess, tables map[string][]string) error {
+// that group the right to read the dataset through the view. A view that reads
+// another authorised view is a view authorised on that view's dataset, so its
+// group is a member of the other view's group, as deep as the views go. Where
+// the chain reaches a view whose dataset was not read, the members of its group
+// are unknown.
+func (c *collector) authorised(views []viewAccess, tables map[string][]string, listed map[string]bool) error {
 	s := c.s
+	inner := map[string][]string{} // dataset -> groups of the views authorised on it
+	for _, v := range views {
+		inner[v.dataset] = append(inner[v.dataset], s.memberID(v.id))
+	}
+	// read is the dataset of a view, when its access was read.
+	read := func(v viewAccess) string {
+		switch {
+		case v.view != nil && v.view.ProjectID == s.set.project && listed[v.view.DatasetID]:
+			return v.view.DatasetID
+		case v.all != "" && listed[v.all]:
+			return v.all
+		}
+		return ""
+	}
+	// Every group first: one view's group can be a member of another's.
 	for _, v := range views {
 		id := s.memberID(v.id)
-		var readers []string
-		var of []string // the resources whose readers can run the view
-		switch {
-		case v.view != nil && v.view.ProjectID == s.set.project:
-			of = []string{s.projectID(), s.datasetID(v.view.DatasetID), s.tableID(v.view.DatasetID, v.view.TableID)}
-		case v.all != "":
-			of = []string{s.projectID(), s.datasetID(v.all)}
-			for _, t := range tables[v.all] {
-				of = append(of, s.tableID(v.all, t))
-			}
+		if c.seen[id] {
+			continue
 		}
-		for _, r := range of {
-			readers = append(readers, c.readers[r]...)
-		}
+		c.seen[id] = true
 		p := connector.Principal{Ref: connector.Ref{Account: s.set.project, ID: id, Path: v.id}, Kind: "group", Name: "authorised " + v.id, Attributes: map[string]string{}}
-		// A view of another project, or a routine, has readers that are not read.
-		if len(of) == 0 {
+		// A view of another project or of a dataset that was not read, and a
+		// routine, have readers that are not known.
+		if read(v) == "" {
 			p.Attributes["members"] = connector.MembersUnknown
 		}
-		if !c.seen[id] {
-			c.seen[id] = true
-			if err := c.emit(connector.AccessFact{Principal: &p}); err != nil {
-				return err
+		if err := c.emit(connector.AccessFact{Principal: &p}); err != nil {
+			return err
+		}
+	}
+	for _, v := range views {
+		id, in := s.memberID(v.id), read(v)
+		var of []string // the resources whose readers can run the view
+		switch {
+		case in == "":
+		case v.view != nil:
+			of = []string{s.projectID(), s.datasetID(in), s.tableID(in, v.view.TableID)}
+		default:
+			of = []string{s.projectID(), s.datasetID(in)}
+			for _, t := range tables[in] {
+				of = append(of, s.tableID(in, t))
 			}
+		}
+		readers := slices.Clone(inner[in])
+		for _, r := range of {
+			readers = append(readers, c.readers[r]...)
 		}
 		for _, r := range readers {
 			if err := c.join(r, id, "through "+v.id+", which returns only what its query selects"); err != nil {

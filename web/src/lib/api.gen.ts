@@ -7089,7 +7089,7 @@ export interface components {
             /** Format: date-time */
             first_seen: string;
             id: string;
-            /** @description complete, sampled, partial, not_inspected, denied, unsupported, encrypted, corrupt, throttled, failed, empty or not_applicable */
+            /** @description complete, sampled, partial, masked, not_inspected, denied, unsupported, encrypted, corrupt, throttled, failed, empty or not_applicable */
             inspection: string;
             kind: string;
             /** Format: date-time */
@@ -7204,7 +7204,7 @@ export interface components {
             inspected: unknown;
             /** Format: date-time */
             inspected_at?: string;
-            /** @description complete, sampled, partial, not_inspected, denied, unsupported, encrypted, corrupt, throttled, failed, empty or not_applicable */
+            /** @description complete, sampled, partial, masked, not_inspected, denied, unsupported, encrypted, corrupt, throttled, failed, empty or not_applicable */
             inspection: string;
             kind: string;
             /** Format: date-time */

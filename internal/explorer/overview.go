@@ -78,6 +78,7 @@ var meanings = map[string]string{
 	"throttled":     "The source refused more requests. The next scan tries again.",
 	"not_inspected": "Not inspected yet, or the source reads metadata only.",
 	"partial":       "Part of these objects could not be read.",
+	"masked":        "Columns are masked at the source, so they were not looked at. They could contain sensitive data.",
 }
 
 // Overview computes the summary for the caller's scope.
@@ -108,7 +109,7 @@ func (s *Service) Overview(ctx context.Context, p *authn.Principal) (*Overview, 
 			c.Objects += n
 			c.ByState[state] += n
 			switch state {
-			case "complete", "sampled", "empty", "partial":
+			case "complete", "sampled", "empty", "partial", "masked":
 				c.Inspected += n
 			default:
 				c.NotSeen += n
@@ -126,7 +127,7 @@ func (s *Service) Overview(ctx context.Context, p *authn.Principal) (*Overview, 
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		for _, k := range []string{"denied", "encrypted", "failed", "throttled", "corrupt", "unsupported", "partial", "not_inspected"} {
+		for _, k := range []string{"denied", "encrypted", "failed", "throttled", "corrupt", "unsupported", "partial", "masked", "not_inspected"} {
 			if n := o.Coverage.ByState[k]; n > 0 {
 				o.Unknown = append(o.Unknown, UnknownItem{Reason: k, Objects: n, Meaning: meanings[k], Link: "/explore?inspection=" + k})
 			}

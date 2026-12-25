@@ -72,8 +72,7 @@ func (c *collector) role(db, name, kind string) (string, error) {
 // granted roles need a step, USE ROLE, so their memberships do not inherit.
 // Privileges granted to a user directly work only with all secondary roles
 // active. An owner has every privilege on the object, and still needs USAGE on
-// its database and schema (security-access-control-overview). Future grants
-// are not read: they act only when an object is created.
+// its database and schema (security-access-control-overview).
 func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit func(connector.AccessFact) error) error {
 	c := &collector{s: s, scope: scope, emit: emit, seen: map[string]bool{}, users: map[string]userInfo{}, resources: map[string]string{}}
 	if err := c.readResources(ctx); err != nil {
@@ -96,6 +95,9 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		if err := keep(step(ctx)); err != nil {
 			return err
 		}
+	}
+	if err := keep(c.readFutureGrants(ctx)); err != nil {
+		return err
 	}
 	err := c.readShares(ctx)
 	if errors.Is(err, connector.ErrDenied) {
@@ -416,6 +418,65 @@ func (c *collector) readRoleGrants(ctx context.Context) error {
 		}
 		return c.emit(connector.AccessFact{Grant: g})
 	})
+}
+
+// maxFutureScopes bounds the SHOW FUTURE GRANTS commands of one reading.
+const maxFutureScopes = 2000
+
+// readFutureGrants records on each database and schema who will be able to
+// read the tables that are created in it later. It reports them as grants on
+// the container itself, so that they give no right to any table that exists.
+// SHOW shows what the role may see. An empty answer of a role without MANAGE
+// GRANTS does not prove that there are none, and nothing here says so.
+func (c *collector) readFutureGrants(ctx context.Context) error {
+	if !c.s.set.futureGrants {
+		return nil
+	}
+	var containers []string
+	for k := range c.resources {
+		if strings.HasPrefix(k, "DATABASE\x00") || strings.HasPrefix(k, "SCHEMA\x00") {
+			containers = append(containers, k)
+		}
+	}
+	slices.Sort(containers)
+	refused := 0
+	for i, k := range containers {
+		if i >= maxFutureScopes {
+			return fmt.Errorf("%w: future grants of more than %d databases and schemas are not read", connector.ErrIncomplete, maxFutureScopes)
+		}
+		parts := strings.Split(k, "\x00")
+		err := c.s.showRows(ctx, "SHOW FUTURE GRANTS IN "+parts[0]+" "+qualified(parts[1:]...), func(r row) error {
+			on, privilege, grantee := onWord(r.str("grant_on")), strings.ToUpper(r.str("privilege")), r.str("grantee_name")
+			actions, _ := privilegeActions(strings.ReplaceAll(on, " ", "_"), privilege)
+			if len(actions) == 0 || grantee == "" {
+				return nil
+			}
+			db, kind := "", upperWords(r.str("grant_to"))
+			if kind == "DATABASE_ROLE" {
+				db = parts[1]
+				if p, err := splitName(grantee); err == nil && len(p) == 2 {
+					db, grantee = p[0], p[1]
+				}
+			}
+			who, err := c.role(db, grantee, kind)
+			if err != nil {
+				return err
+			}
+			return c.emit(connector.AccessFact{Grant: &connector.Grant{Resource: c.resources[k], Principal: who, Actions: actions, Effect: "allow",
+				Native:     privilege + " on future " + strings.ToLower(on) + " objects",
+				Attributes: map[string]string{"scope": "this", "future": "true", "not_changeable": "revoke it with REVOKE ON FUTURE"}}})
+		})
+		switch {
+		case errors.Is(err, connector.ErrDenied):
+			refused++
+		case err != nil:
+			return err
+		}
+	}
+	if refused > 0 {
+		return fmt.Errorf("%w: the role may not show the future grants of %d databases and schemas, so who can read new tables there is unknown", connector.ErrIncomplete, refused)
+	}
+	return nil
 }
 
 // readShares makes each outbound share a reader whose members, the accounts it

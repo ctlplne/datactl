@@ -84,6 +84,7 @@ export function statusTone(s: string): "neutral" | "good" | "caution" | "bad" | 
     case "require_justification":
     case "stale":
     case "sampled":
+    case "masked":
       return "caution";
     case "failed":
     case "revoked":

@@ -193,6 +193,24 @@ type LabelReader interface {
 	ReadLabels(ctx context.Context, scope Scope, emit func(ObjectLabel) error) error
 }
 
+// ActivitySpan is the part of a provider's event history that one call of
+// ReadActivity reads: from since, at most a window long, and not into the last
+// stretch, where rows may still be missing. More says that further history is
+// waiting. A reader that reports events returns the end of the span, wraps
+// ErrIncomplete when there is more, and puts the provider's identity of each
+// event in the attribute "event_id".
+func ActivitySpan(since, now time.Time, late, window time.Duration) (from, to time.Time, more bool) {
+	to = now.Add(-late).UTC().Truncate(time.Millisecond)
+	from = since.UTC()
+	if from.IsZero() {
+		from = to.Add(-window)
+	}
+	if end := from.Add(window); end.Before(to) {
+		return from, end, true
+	}
+	return from, to, false
+}
+
 // Lagging is implemented by a Connector whose scanning identity sees a change
 // only later, because the provider builds its views of permissions with a
 // delay. The effect of a change is looked at after this delay.

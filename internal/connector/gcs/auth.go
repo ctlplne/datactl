@@ -8,13 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/cloudhttp"
-	"github.com/ctlplne/datactl/internal/crypto"
 )
 
 // Token audiences and the scopes they ask for. Storage reads need the
@@ -73,6 +70,10 @@ func (s *session) serviceKey(ctx context.Context) (serviceKey, error) {
 	if err != nil {
 		return serviceKey{}, err
 	}
+	return parseServiceKey(text)
+}
+
+func parseServiceKey(text string) (serviceKey, error) {
 	var k serviceKey
 	if json.Unmarshal([]byte(text), &k) != nil || k.Type != "service_account" || k.ClientEmail == "" || k.PrivateKey == "" {
 		// The text is not repeated: it holds the private key.
@@ -81,39 +82,41 @@ func (s *session) serviceKey(ctx context.Context) (serviceKey, error) {
 	return k, nil
 }
 
+// fetchToken gets a token with the shared Google sign-in.
 func (s *session) fetchToken(ctx context.Context, aud string) (cloudhttp.Token, error) {
 	return s.tokenFor(ctx, scopeOf(aud))
 }
 
 func (s *session) tokenFor(ctx context.Context, scope string) (cloudhttp.Token, error) {
 	set := s.set
+	g := &cloudhttp.Google{Client: s.hc, Scope: scope}
 	switch set.mode {
 	case ModeServiceAccountKey:
-		k, err := s.serviceKey(ctx)
+		// The key is resolved once, and checked here so that the error names
+		// the setting.
+		text, err := s.secret(ctx, "service_account_key")
 		if err != nil {
 			return cloudhttp.Token{}, err
 		}
-		signer, err := crypto.ParseRSASigner([]byte(k.PrivateKey))
-		if err != nil {
-			return cloudhttp.Token{}, fmt.Errorf("gcs: service_account_key: %w", err)
-		}
-		now := time.Now()
-		hdr := map[string]any{"alg": "RS256", "typ": "JWT"}
-		if k.KeyID != "" {
-			hdr["kid"] = k.KeyID
-		}
-		jwt, err := cloudhttp.SignJWT(signer, hdr, map[string]any{"iss": k.ClientEmail, "scope": scope, "aud": set.tokenURL.String(), "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
-		if err != nil {
+		if _, err := parseServiceKey(text); err != nil {
 			return cloudhttp.Token{}, err
 		}
-		return cloudhttp.PostForm(ctx, s.hc, set.tokenURL.String(), url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {jwt}}, nil)
+		g.Key = func(context.Context) (string, error) { return text, nil }
+		g.TokenURL = set.tokenURL.String()
 	case ModeMetadata:
-		u := strings.TrimRight(set.metadata.String(), "/") + "/computeMetadata/v1/instance/service-accounts/default/token?" + url.Values{"scopes": {scope}}.Encode()
-		return cloudhttp.GetToken(ctx, s.hc, u, http.Header{"Metadata-Flavor": {"Google"}})
+		g.MetadataURL = set.metadata.String()
 	case ModeFederation:
-		return s.federatedToken(ctx, scope)
+		f := set.fed
+		g.SubjectToken, g.Audience, g.SubjectType, g.Email = s.subjectToken, f.audience, f.tokenType, f.email
+		g.STSURL, g.IAMURL = f.sts.String(), f.iam.String()
+	default:
+		return cloudhttp.Token{}, fmt.Errorf("gcs: credential mode %q has no token service", set.mode)
 	}
-	return cloudhttp.Token{}, fmt.Errorf("gcs: credential mode %q has no token service", set.mode)
+	t, err := g.Fetch(ctx)
+	if err != nil {
+		return cloudhttp.Token{}, fmt.Errorf("gcs: %w", err)
+	}
+	return t, nil
 }
 
 // subjectToken reads the token that the platform projected into a file.
@@ -138,57 +141,8 @@ func (s *session) subjectToken(ctx context.Context) (string, error) {
 	return text, nil
 }
 
-func (s *session) federatedToken(ctx context.Context, scope string) (cloudhttp.Token, error) {
-	f := s.set.fed
-	sub, err := s.subjectToken(ctx)
-	if err != nil {
-		return cloudhttp.Token{}, err
-	}
-	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "audience": {f.audience}, "scope": {scopeSTS},
-		"requested_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "subject_token_type": {f.tokenType}, "subject_token": {sub}}
-	sts, err := cloudhttp.PostForm(ctx, s.hc, f.sts.String(), form, nil)
-	if err != nil {
-		return cloudhttp.Token{}, err
-	}
-	if f.email == "" {
-		return sts, nil
-	}
-	impersonate := f.iam.String() + "/v1/projects/-/serviceAccounts/" + url.PathEscape(f.email) + ":generateAccessToken"
-	body, _ := json.Marshal(map[string]any{"scope": []string{scope}})
-	resp, err := s.hc.Do(ctx, func() (*http.Request, error) { //nolint:bodyclose // closed by readError, Drain or ReadLimited on every path
-		r, err := http.NewRequest(http.MethodPost, impersonate, strings.NewReader(string(body)))
-		if err != nil {
-			return nil, err
-		}
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Authorization", "Bearer "+sts.Value)
-		return r, nil
-	})
-	if err != nil {
-		return cloudhttp.Token{}, fmt.Errorf("gcs: impersonation request: %w", err)
-	}
-	b, err := cloudhttp.ReadLimited(resp, 1<<20)
-	if err != nil {
-		return cloudhttp.Token{}, fmt.Errorf("gcs: impersonation request: %w", err)
-	}
-	return parseImpersonation(resp.StatusCode, b)
-}
-
 // parseImpersonation reads the answer of generateAccessToken.
-func parseImpersonation(status int, b []byte) (cloudhttp.Token, error) {
-	var a struct {
-		AccessToken string `json:"accessToken"`
-		ExpireTime  string `json:"expireTime"`
-	}
-	if status/100 != 2 || json.Unmarshal(b, &a) != nil || a.AccessToken == "" {
-		return cloudhttp.Token{}, &cloudhttp.ErrTokenRefused{Status: status, Code: "impersonation_refused"}
-	}
-	exp, err := time.Parse(time.RFC3339, a.ExpireTime)
-	if err != nil {
-		exp = time.Now().Add(30 * time.Minute)
-	}
-	return cloudhttp.Token{Value: a.AccessToken, Expires: exp}, nil
-}
+var parseImpersonation = cloudhttp.ParseImpersonation
 
 func (s *session) authorize(ctx context.Context, req *http.Request, aud string) error {
 	if hostCredential(s.set.mode) && !googleHost(req.URL) {

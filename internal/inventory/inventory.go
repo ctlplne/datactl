@@ -745,7 +745,7 @@ func RecordInspection(ctx context.Context, tx db.Tx, tenant, source, scan ids.UU
 	if err != nil {
 		return 0, err
 	}
-	readable := slices.Contains([]string{"complete", "sampled", "partial", "empty"}, in.State)
+	readable := slices.Contains([]string{"complete", "sampled", "partial", "masked", "empty"}, in.State)
 	if _, err := tx.Exec(ctx, `UPDATE objects SET content_state = $1, content_reason = $2, content_detail = $3, content_at = $4,
 		content_revision = $5, engine_version = $6 WHERE id = $7`, in.State, in.Reason, detail, at, in.Revision, in.EngineVersion, in.Object.String()); err != nil {
 		return 0, err

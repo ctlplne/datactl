@@ -53,7 +53,9 @@ type need struct {
 	entry bool
 }
 
-func always(*Edge, *Object) (bool, bool, string) { return true, false, "" }
+// always counts every membership as taken without a step. A condition that the
+// connector wrote on it stays open.
+func always(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Condition }
 
 func rulesFor(kind string) *rules {
 	switch kind {
@@ -94,7 +96,7 @@ func rulesFor(kind string) *rules {
 // genericRules suit sources whose grants already say what they give: direct
 // grants, inherited grants on containers, and denials that win.
 var genericRules = rules{
-	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, !e.Inherits, "" },
+	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, !e.Inherits, e.Condition },
 	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
 		if !slices.Contains(g.Actions, action) {
 			return false, ""
@@ -193,9 +195,9 @@ var mysqlRules = rules{
 			return false, ""
 		}
 		if on == o {
-			return g.Attributes["kind"] != "routine" || o.Kind != "database", ""
+			return g.Attributes["kind"] != "routine" || o.Kind != "database", g.Condition
 		}
-		return on.Kind == "database" && (g.Attributes["level"] == "global" || g.Attributes["level"] == "database") && g.Attributes["kind"] != "routine", ""
+		return on.Kind == "database" && (g.Attributes["level"] == "global" || g.Attributes["level"] == "database") && g.Attributes["kind"] != "routine", g.Condition
 	},
 	counts: mysqlCounts,
 }
@@ -277,7 +279,7 @@ var mongoRules = rules{
 		if on != o && strings.HasPrefix(o.Name, "system.") {
 			return false, ""
 		}
-		return true, ""
+		return true, g.Condition
 	},
 	missing: "Users and roles that the server learns from LDAP authorization or from x509 role mapping are not stored in it and are not read. Network restrictions of an account are listed as an attribute and not evaluated.",
 }
@@ -588,7 +590,7 @@ var snowflakeRules = rules{
 		}
 		return out
 	},
-	missing: "Secure views, stored procedures with owner's rights, the logic of row access and masking policies, session policies, network policies and future grants are not evaluated, and ACCOUNT_USAGE shows grants up to three hours late.",
+	missing: "Secure views, stored procedures with owner's rights, the logic of row access and masking policies, session policies, network policies are not evaluated, future grants are shown only as far as the scanning role may see them, and ACCOUNT_USAGE shows grants up to three hours late.",
 }
 
 // BigQuery ---------------------------------------------------------------------

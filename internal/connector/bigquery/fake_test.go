@@ -52,6 +52,7 @@ type fake struct {
 	pageSize int
 	lost     int // writes to apply and answer with a broken connection
 	version  int
+	scopes   map[string][]string // account -> scopes that tokens were asked for
 
 	requests []string
 	bodies   []obj
@@ -73,7 +74,7 @@ func keyFile(email string) string {
 func newFake(t *testing.T) *fake {
 	t.Helper()
 	f := &fake{t: t, datasets: map[string]obj{}, tables: map[string]map[string]obj{}, rows: map[string][]any{}, policies: map[string]obj{}, parents: map[string]string{},
-		rowPol: map[string][]string{}, roles: map[string][]string{}, denied: map[string]bool{}, pageSize: 1000}
+		rowPol: map[string][]string{}, scopes: map[string][]string{}, roles: map[string][]string{}, denied: map[string]bool{}, pageSize: 1000}
 	f.roles["roles/bigquery.dataViewer"] = []string{"bigquery.tables.getData", "bigquery.tables.list", "bigquery.datasets.get"}
 	f.roles["roles/bigquery.dataEditor"] = []string{"bigquery.tables.getData", "bigquery.tables.updateData", "bigquery.tables.delete", "bigquery.tables.list"}
 	f.roles["roles/bigquery.dataOwner"] = []string{"bigquery.tables.getData", "bigquery.tables.updateData", "bigquery.datasets.update", "bigquery.datasets.setIamPolicy", "bigquery.tables.list"}
@@ -161,13 +162,30 @@ func (f *fake) token(w http.ResponseWriter, body string) {
 	sig, _ := base64.RawURLEncoding.DecodeString(parts[2])
 	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	claims, _ := base64.RawURLEncoding.DecodeString(parts[1])
-	var c struct{ Iss string }
+	var c struct{ Iss, Scope string }
 	_ = json.Unmarshal(claims, &c)
 	if rsa.VerifyPKCS1v15(&keyOnce().PublicKey, gocrypto.SHA256, sum[:], sig) != nil {
 		write(w, 400, obj{"error": "invalid_grant"})
 		return
 	}
-	write(w, 200, obj{"access_token": "at:" + c.Iss, "expires_in": 3600})
+	f.scopes[c.Iss] = append(f.scopes[c.Iss], c.Scope)
+	write(w, 200, obj{"access_token": "at:" + c.Iss + "|" + c.Scope, "expires_in": 3600})
+}
+
+// scopeAllows is the list of authorization scopes of each method page.
+func scopeAllows(scope string, r *http.Request) bool {
+	const base = "https://www.googleapis.com/auth/"
+	switch s := strings.TrimPrefix(scope, base); {
+	case s == "cloud-platform":
+		return true
+	case strings.HasPrefix(r.URL.Path, "/v1/") && strings.Contains(r.URL.Path, "/dataExchanges"):
+		return s == "bigquery"
+	case strings.HasPrefix(r.URL.Path, "/v1/"):
+		return s == "iam"
+	case s == "cloud-platform.read-only":
+		return r.Method != http.MethodPatch && !strings.HasSuffix(r.URL.Path, ":setIamPolicy")
+	}
+	return false
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +230,12 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.bodies = append(f.bodies, body)
 	}
 	who, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer at:")
+	who, scope, _ := strings.Cut(who, "|")
+	if scope != "" && !scopeAllows(scope, r) {
+		refuse(w, 403, "insufficientScopes")
+		f.problems = append(f.problems, scope+" used for "+r.Method+" "+path)
+		return
+	}
 	if !ok {
 		refuse(w, 401, "authError")
 		return

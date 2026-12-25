@@ -199,7 +199,7 @@ function Findings() {
 function Objects() {
   const f = useUrlFilters(objectKeys);
   const list = useList<Obj>("/api/v1/objects", { ...f.values });
-  const inspections = ["complete", "sampled", "partial", "denied", "encrypted", "unsupported", "not_inspected"];
+  const inspections = ["complete", "sampled", "partial", "masked", "denied", "encrypted", "unsupported", "not_inspected"];
   const cols: Column<Obj>[] = [
     {
       key: "name",

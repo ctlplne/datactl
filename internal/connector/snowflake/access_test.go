@@ -383,3 +383,27 @@ func TestAScanOfChangesGetsEveryGrantOfTheChangedObjects(t *testing.T) {
 		}
 	}
 }
+
+// A future grant says who reads what is created later, and nothing about the
+// tables that exist.
+func TestFutureGrantsShowWhoWillReadNewTables(t *testing.T) {
+	f := newFake(t)
+	estate(f)
+	f.futures[`SCHEMA "SALES"."PUBLIC"`] = []rec{{"privilege": "SELECT", "grant_on": "TABLE", "grant_to": "ROLE", "grantee_name": "INTERN"}}
+	f.add("USERS", rec{"NAME": "IDA", "DEFAULT_ROLE": "INTERN", "DISABLED": "false"})
+	f.add("GRANTS_TO_USERS", rec{"ROLE": "INTERN", "GRANTEE_NAME": "IDA", "GRANTED_BY": "A"})
+	got := readFacts(t, f.session(nil))
+	var found []connector.Grant
+	for _, g := range got.grants {
+		if g.Attributes["future"] == "true" {
+			found = append(found, g)
+		}
+	}
+	if len(found) != 1 || found[0].Resource != "snowflake://myorg-acct/schema/20" || found[0].Native != "SELECT on future table objects" || found[0].ChangeRef != "" {
+		t.Fatalf("%+v", found)
+	}
+	read := states(t, got, "snowflake://myorg-acct/table/100", "snowflake://myorg-acct/schema/20", "snowflake://myorg-acct/database/10", nil, "read")
+	if s := read["snowflake://myorg-acct/user/IDA"]; s != access.None {
+		t.Errorf("a future grant reads an existing table: %s", s)
+	}
+}

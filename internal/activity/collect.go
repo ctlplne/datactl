@@ -168,6 +168,8 @@ func (s *Service) Collect(ctx context.Context, tenant, feedID ids.UUID, job *job
 		readErr = r.files(ctx)
 	case fromConnector:
 		readErr = r.counters(ctx)
+	case fromEvents:
+		readErr = r.reported(ctx)
 	case fromPush:
 	}
 	var cant *cannotRead
@@ -874,4 +876,89 @@ func (r *run) counters(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// historyFirst is how far back the first reading of an event history goes.
+const historyFirst = 7 * 24 * time.Hour
+
+// reported reads the events that a connector reports from its provider's
+// history. It goes on from where the last reading ended, a little behind it for
+// late rows; an event that is there already is not stored again. The feed is
+// known through the end of what was read, which stays behind the clock by the
+// provider's delay, so that coverage shows that delay.
+func (r *run) reported(ctx context.Context) error {
+	src := scan.Source{ID: r.feed.source}
+	if err := r.s.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error { return scan.LoadSource(ctx, tx, &src) }); err != nil {
+		return err
+	}
+	sess, _, err := r.s.Exec.Connect(ctx, r.tenant, src)
+	if err != nil {
+		return &cannotRead{"unreachable", "the source could not be opened"}
+	}
+	defer sess.Close()
+	reader, ok := sess.(connector.ActivityReader)
+	if !ok {
+		return &cannotRead{"unsupported", "this source reports no history"}
+	}
+	known, err := r.positions(ctx)
+	if err != nil {
+		return err
+	}
+	p := &position{id: ids.New(), name: "history"}
+	since := r.start.Add(-historyFirst)
+	for _, k := range known {
+		if k.name == p.name && k.lastAt != nil {
+			p, since = k, *k.lastAt
+			// A reading that stopped with more waiting goes on where it was.
+			if k.done {
+				since = since.Add(-r.feed.kind().overlap)
+			}
+		}
+	}
+	var b batch
+	nameless := 0
+	through, rerr := reader.ReadActivity(ctx, since, func(a connector.Activity) error {
+		id := a.Attributes["event_id"]
+		if id == "" || a.At.IsZero() {
+			nameless++
+			return nil
+		}
+		b.records++
+		if a.At.Before(r.cutoff) {
+			b.expired++
+			return nil
+		}
+		at := a.At
+		if at.After(r.s.now().Add(maxSkew)) {
+			b.skewed++
+			at = r.s.now()
+		}
+		b.events = append(b.events, Event{At: at, Key: "history/" + id, Ref: clip(id, 200), Who: Who{IDs: []string{a.Principal}}, What: What{IDs: []string{a.Resource}},
+			Action: a.Action, Outcome: a.Outcome, Native: a.Native, Client: a.Client, Address: a.Address})
+		if len(b.events) < r.s.batch() {
+			return nil
+		}
+		return r.commit(ctx, &b, nil)
+	})
+	more := errors.Is(rerr, connector.ErrIncomplete)
+	if rerr != nil && !more {
+		var c *jobs.Coded
+		if errors.As(rerr, &c) {
+			return rerr
+		}
+		// The text can hold names of the server; it says what is missing.
+		return &cannotRead{"unavailable", clip(strings.TrimSpace(rerr.Error()), 300)}
+	}
+	b.unreadable += nameless
+	if nameless > 0 {
+		b.bad = append(b.bad, gap{reason: "unreadable", lost: true, from: since, to: through, detail: "Events without an identity or a time were not stored.", count: int64(nameless)})
+	}
+	if !through.After(since) {
+		return r.commit(ctx, &b, nil)
+	}
+	// The whole span was read, also where nothing happened in it.
+	b.first, b.last = since, through
+	p.lastAt, p.done = &through, !more
+	r.res.More = more
+	return r.commit(ctx, &b, p)
 }

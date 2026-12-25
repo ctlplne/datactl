@@ -21,7 +21,7 @@ export function ObjectDetail() {
   if (q.isPending) return <PageSkeleton />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const o = q.data;
-  const unknown = ["denied", "encrypted", "unsupported", "unreadable", "not_inspected", "uninspectable"].includes(o.inspection);
+  const unknown = ["denied", "encrypted", "unsupported", "unreadable", "masked", "not_inspected", "uninspectable"].includes(o.inspection);
   const cols: Column<Schemas["ObjectColumn"]>[] = [
     { key: "name", header: t("object.columns.name"), sticky: true, cell: (c) => <Mono>{c.name}</Mono> },
     { key: "type", header: t("object.columns.type"), cell: (c) => c.type },

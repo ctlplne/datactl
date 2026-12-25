@@ -3,6 +3,7 @@ package bigquery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -17,29 +18,26 @@ const (
 	activityRows   = 50000
 )
 
-// activityQuery counts, by user, table and hour, the finished query jobs that
-// referenced a table. The creation_time filter limits the bytes read.
+// activityQuery lists the finished query jobs that referenced a table, one row
+// for each job and table. The creation_time filter limits the bytes read.
 func activityQuery(project, region string) string {
-	return "SELECT UNIX_MILLIS(TIMESTAMP_TRUNC(j.creation_time, HOUR)), j.user_email, t.project_id, t.dataset_id, t.table_id, COUNT(*) FROM " +
+	return "SELECT UNIX_MILLIS(j.creation_time), j.job_id, j.user_email, t.project_id, t.dataset_id, t.table_id FROM " +
 		quote(project) + "." + quote(region) + ".INFORMATION_SCHEMA.JOBS_BY_PROJECT AS j, UNNEST(j.referenced_tables) AS t " +
 		"WHERE j.creation_time > TIMESTAMP_MILLIS(CAST(? AS INT64)) AND j.creation_time <= TIMESTAMP_MILLIS(CAST(? AS INT64)) AND j.job_type = 'QUERY' AND j.state = 'DONE' " +
-		"GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5 LIMIT " + strconv.Itoa(activityRows)
+		"ORDER BY 1, 2, 4, 5, 6 LIMIT " + strconv.Itoa(activityRows)
 }
 
 var errNoActivity = errors.New("bigquery: activity is read only with activity_region set")
 
-// ReadActivity reports who queried which table, from the job history of this
-// project in one region. A query that was answered from the cache names no
-// table. Queries that other projects run on these tables are in their history.
+// ReadActivity reports who queried which table, one event for each job and
+// table, from the job history of this project in one region. A query that was
+// answered from the cache names no table. Queries that other projects run on
+// these tables are in their history. No query text is read.
 func (s *session) ReadActivity(ctx context.Context, since time.Time, emit func(connector.Activity) error) (time.Time, error) {
 	if s.set.region == "" {
 		return since, errNoActivity
 	}
-	through := time.Now().UTC().Add(-activityLate).Truncate(time.Hour)
-	from := since
-	if oldest := through.Add(-activityWindow); from.Before(oldest) {
-		from = oldest
-	}
+	from, through, more := connector.ActivitySpan(since, time.Now(), activityLate, activityWindow)
 	if !from.Before(through) {
 		return since, nil
 	}
@@ -58,25 +56,29 @@ func (s *session) ReadActivity(ctx context.Context, since time.Time, emit func(c
 			}
 			n++
 			last = ms(v[0])
-			if v[1] == "" || v[2] != s.set.project || v[3] == "" || v[4] == "" {
+			if v[1] == "" || v[2] == "" || v[3] != s.set.project || v[4] == "" || v[5] == "" {
 				return true, nil
 			}
-			out = append(out, connector.Activity{At: last, Principal: s.memberID(emailMember(v[1])), Resource: s.tableID(v[3], v[4]), Action: "read", Outcome: "success",
-				Native: "JOBS_BY_PROJECT", Attributes: map[string]string{"queries": v[5], "window": "one hour"}})
+			out = append(out, connector.Activity{At: last, Principal: s.memberID(emailMember(v[2])), Resource: s.tableID(v[4], v[5]), Action: "read", Outcome: "success",
+				Native: "JOBS_BY_PROJECT", Attributes: map[string]string{"event_id": v[1] + "/" + v[4] + "." + v[5], "job_id": v[1]}})
 			return true, nil
 		})
 	if err != nil {
 		return since, err
 	}
 	if n >= activityRows {
-		through = last
+		if !last.After(from) {
+			return since, fmt.Errorf("bigquery: more than %d jobs began in one millisecond", activityRows)
+		}
+		through, more = last, true
 	}
 	for _, a := range out {
-		if a.At.Before(through) {
-			if err := emit(a); err != nil {
-				return since, err
-			}
+		if err := emit(a); err != nil {
+			return since, err
 		}
+	}
+	if more {
+		return through, fmt.Errorf("%w: further history is waiting", connector.ErrIncomplete)
 	}
 	return through, nil
 }

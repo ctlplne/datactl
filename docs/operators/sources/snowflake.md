@@ -26,6 +26,7 @@ It speaks the Snowflake SQL API (`/api/v2/statements`) over the egress policy of
 | `databases` | all | Comma separated database names, exactly as stored. |
 | `statement_timeout_seconds` | `120` | Each statement is cancelled after this time. At most 3600. The load budget of the source can lower it. |
 | `stage_files` | `false` | Also list the files of named stages with `LIST`. |
+| `future_grants` | `true` | Show who will read new tables, with `SHOW FUTURE GRANTS` for every database and schema. |
 | `streams` | `true` | List streams with `SHOW STREAMS IN ACCOUNT`. |
 | `change_user`, `change_role`, `change_private_key` | | The user for reviewed changes. It must differ from `user` and `role`. It signs in with a key pair. |
 
@@ -99,7 +100,7 @@ No operation needs `MANAGE GRANTS` for scanning. `Check` reads one row of each v
 - A scan of changes lists what `LAST_ALTERED` and `DELETED` show as changed, and reads the grants of the account for those objects. A change of a tag, policy, role or grant alone is read by the next complete scan.
 - Identifiers of objects are the numbers of the catalogue, so a renamed table stays the same object.
 - A sample is one statement: `SAMPLE ROW (n ROWS)` for a table, `SAMPLE SYSTEM (p)` with a `LIMIT` for a table with more than 100,000 rows, `LIMIT n` for a view. Text values are cut at 65,536 characters.
-- A column under a masking policy, direct or through a tag, is not selected. The table is then reported as partial, never as clean. A table with a row access policy, a view, and any table while the policies cannot be read, are never reported as completely read.
+- A column under a masking policy, direct or through a tag, is not selected. The table is then shown as "masked at the source, not looked at", never as clean. A table with a row access policy, a view, and any table while the policies cannot be read, are never reported as completely read.
 - JSON in `VARIANT`, `OBJECT` and `ARRAY` columns is opened into paths. `BINARY` columns are not read.
 - The content of files in stages is not read, because the SQL API does not download them.
 
@@ -107,11 +108,13 @@ No operation needs `MANAGE GRANTS` for scanning. `Check` reads one row of each v
 
 A user holds at sign-in `PUBLIC` and the default role with every role below it, or every granted role when `DEFAULT_SECONDARY_ROLES` is `ALL`. Another granted role counts as possible: it needs `USE ROLE`. A privilege granted to a user directly works only with all secondary roles active. Reading a table needs `SELECT` or ownership, and `USAGE` or ownership on its database and schema. A role with `MANAGE GRANTS` is shown with the right to administer and share every database, not to read it. An outbound share is shown as a reader outside the organisation whose members are unknown.
 
-Not evaluated: secure views, procedures that run with their owner's rights, the logic of row access and masking policies, session and network policies, and future grants. A future grant acts when an object is created; its effect appears as an ordinary grant.
+A future grant is shown on its database or schema as `SELECT on future table objects`, with the role that will read what is created there later. It gives no right to a table that exists; once a table is created, the grant appears as an ordinary grant. `SHOW` shows only what the scanning role may see: without `MANAGE GRANTS`, which datactl does not ask for, an empty answer does not prove that there are no future grants, and datactl does not say so. A refused command leaves the collection incomplete.
+
+Not evaluated: secure views, procedures that run with their owner's rights, the logic of row access and masking policies, and session and network policies.
 
 ## Activity
 
-`ACCESS_HISTORY` gives who read which table or stage, counted by the hour. It needs Enterprise Edition and is up to 3 hours late. One call reads at most 7 days and 100,000 rows. Query text, client addresses and writes are not read. The cost is one query on the warehouse.
+`ACCESS_HISTORY` gives who read which table or stage, one event for each query and object. Add the [activity feed](../activity.md) `snowflake_access_history`. It needs Enterprise Edition and is up to 3 hours late. One reading covers at most 7 days and 100,000 rows; further history is read next. Query text, client addresses and writes are not read. The cost is one query on the warehouse for each reading.
 
 ## Reviewed changes
 

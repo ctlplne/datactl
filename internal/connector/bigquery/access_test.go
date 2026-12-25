@@ -281,3 +281,42 @@ func TestInheritedGrantsViewsListingsAndUnknowns(t *testing.T) {
 		}
 	}
 }
+
+func TestViewsThroughViewsAndWhereTheChainEnds(t *testing.T) {
+	f := newFake(t)
+	f.addTable("base", "t", "TABLE", 1, fld("x", "STRING"))
+	view := func(d, n string) obj {
+		return obj{"view": obj{"projectId": "proj-one-12345", "datasetId": d, "tableId": n}}
+	}
+	dataset := func(d string, access ...any) {
+		f.datasets[d] = obj{"datasetReference": obj{"datasetId": d}, "etag": "x", "access": access}
+	}
+	// outer reads mid.v2, which reads v1 of middle, which reads base.
+	dataset("base", view("middle", "v1"))
+	dataset("middle", view("upper", "v2"))
+	dataset("upper", view("outer", "v3"))
+	dataset("outer", obj{"role": "READER", "userByEmail": "end@example.com"})
+	for d, n := range map[string]string{"middle": "v1", "upper": "v2", "outer": "v3"} {
+		f.addTable(d, n, "VIEW", 0, fld("x", "STRING"))
+	}
+	got, err := readFacts(t, f.session(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(g facts) access.State {
+		return states(t, g, "bigquery://proj-one-12345/base", "bigquery://proj-one-12345/base/t")["user:end@example.com"]
+	}
+	if s := ask(got); s != access.Possible {
+		t.Errorf("through three views: %s", s)
+	}
+	// A dataset in the middle cannot be read: who comes through it is unknown,
+	// not nobody.
+	f.denied["/datasets/upper"] = true
+	got, err = readFacts(t, f.session(nil))
+	if !isIncomplete(err) {
+		t.Fatal(err)
+	}
+	if p := got.principals["bigquery://member/view:proj-one-12345.upper.v2"]; p.Attributes["members"] != connector.MembersUnknown {
+		t.Errorf("the view of a dataset that was not read: %+v", p)
+	}
+}

@@ -63,6 +63,8 @@ var descriptor = connector.Descriptor{
 		{Key: "statement_timeout_seconds", Title: "Statement timeout in seconds", Default: strconv.Itoa(defaultTimeout)},
 		{Key: "stage_files", Title: "List the files of stages", Options: []string{"true", "false"}, Default: "false",
 			Help: "Runs LIST on every named stage. Needs USAGE on external stages and READ on internal stages."},
+		{Key: "future_grants", Title: "Show future grants", Options: []string{"true", "false"}, Default: "true",
+			Help: "Runs SHOW FUTURE GRANTS for every database and schema, to show who will read new tables."},
 		{Key: "streams", Title: "List streams", Options: []string{"true", "false"}, Default: "true",
 			Help: "Runs SHOW STREAMS IN ACCOUNT, which shows only the streams that the role has a privilege on."},
 		{Key: "change_user", Binds: true, Group: "changes", Title: "User for changes", Help: "Another user than the one that scans."},
@@ -85,7 +87,7 @@ var descriptor = connector.Descriptor{
 		{Name: "discover", Support: "partial", Limits: "From ACCOUNT_USAGE, which lags by up to 3 hours. Objects inside databases created from shares and applications are not listed. Stage files and streams only as far as the role has privileges."},
 		{Name: "sample", Support: "yes", Limits: "Tables and views. Columns under a masking policy and binary columns are not read. Files in stages are not read."},
 		{Name: "full_read", Support: "partial", Limits: "Bounded by the plan and by the size of one result."},
-		{Name: "permissions", Support: "partial", Limits: "Grants as ACCOUNT_USAGE shows them, up to 3 hours late. Policy logic, future grants, secure views, procedures with owner's rights, network policies and session policies are not evaluated."},
+		{Name: "permissions", Support: "partial", Limits: "Grants as ACCOUNT_USAGE shows them, up to 3 hours late. Policy logic, secure views, procedures with owner's rights, network policies and session policies are not evaluated. Future grants are shown on the database or schema, as far as the role can see them."},
 		{Name: "activity", Support: "partial", Limits: "ACCESS_HISTORY: Enterprise Edition, up to 3 hours late."},
 		{Name: "delta", Support: "yes", Limits: "By LAST_ALTERED and DELETED of the catalogue."},
 		{Name: "labels", Support: "no"},
@@ -128,25 +130,26 @@ type identity struct {
 }
 
 type settings struct {
-	account    string // as used in the JWT
-	host       string
-	base       *url.URL
-	scan       identity
-	change     identity
-	warehouse  string
-	mode       string
-	clientID   string
-	databases  []string
-	timeout    int
-	stageFiles bool
-	streams    bool
-	accountID  string // lower-cased, for object IDs
+	account      string // as used in the JWT
+	host         string
+	base         *url.URL
+	scan         identity
+	change       identity
+	warehouse    string
+	mode         string
+	clientID     string
+	databases    []string
+	timeout      int
+	stageFiles   bool
+	streams      bool
+	futureGrants bool
+	accountID    string // lower-cased, for object IDs
 }
 
 func parseSettings(cfg connector.Config) (*settings, error) {
 	g := func(k string) string { return cfg.Setting(descriptor, k) }
 	s := &settings{scan: identity{g("user"), g("role"), "private_key"}, change: identity{g("change_user"), g("change_role"), "change_private_key"},
-		warehouse: g("warehouse"), mode: g("auth_mode"), clientID: g("oauth_client_id"), stageFiles: g("stage_files") == "true", streams: g("streams") == "true"}
+		warehouse: g("warehouse"), mode: g("auth_mode"), clientID: g("oauth_client_id"), stageFiles: g("stage_files") == "true", streams: g("streams") == "true", futureGrants: g("future_grants") == "true"}
 	acc := g("account")
 	if !accountName.MatchString(acc) {
 		return nil, errors.New("account must be an account identifier such as myorg-myaccount or xy12345.eu-central-1, not a URL")

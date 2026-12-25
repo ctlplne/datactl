@@ -99,7 +99,7 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 	if _, err := try("permissions: cannot read the IAM policy of the project (resourcemanager.projects.getIamPolicy)", err, "projects.getIamPolicy"); err != nil {
 		return rep, err
 	}
-	err = s.do(ctx, call{method: http.MethodGet, base: s.set.iam, path: "/v1/roles/bigquery.dataViewer"}, nil)
+	err = s.do(ctx, call{method: http.MethodGet, base: s.set.iam, path: "/v1/roles/bigquery.dataViewer", scope: scopeRoles}, nil)
 	if _, err := try("permissions: cannot read what roles allow (iam.roles.get)", err, "roles.get"); err != nil {
 		return rep, err
 	}

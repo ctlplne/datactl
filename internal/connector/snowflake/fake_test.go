@@ -460,7 +460,7 @@ func (f *fake) answer(user string, req request, args []string) (cols []string, r
 	case qProbeTable:
 		out = where(func(r rec) bool { return live(r) && r["TABLE_TYPE"] == "BASE TABLE" })
 	case qAccessHistory:
-		out = where(func(r rec) bool { return num(r["HOUR_MS"]) > num(args[0]) && num(r["HOUR_MS"]) <= num(args[1]) })
+		out = where(func(r rec) bool { return num(r["AT_MS"]) > num(args[0]) && num(r["AT_MS"]) <= num(args[1]) })
 	default:
 		f.problems = append(f.problems, sql)
 		return nil, nil, 422, "001003"

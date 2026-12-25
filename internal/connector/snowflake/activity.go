@@ -2,6 +2,7 @@ package snowflake
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -15,16 +16,11 @@ const (
 	activityRows   = 100000
 )
 
-// ReadActivity reports who read which table, counted by the hour, from
-// ACCESS_HISTORY, which needs Enterprise Edition and lags by up to three hours.
-// It reads at most the last seven days in one call. Writes, query text and
-// client addresses are not read.
+// ReadActivity reports who read which table, one event for each query and
+// object, from ACCESS_HISTORY, which needs Enterprise Edition and lags by up to
+// three hours. Writes, query text and client addresses are not read.
 func (s *session) ReadActivity(ctx context.Context, since time.Time, emit func(connector.Activity) error) (time.Time, error) {
-	through := time.Now().UTC().Add(-activityLate).Truncate(time.Hour)
-	from := since
-	if oldest := through.Add(-activityWindow); from.Before(oldest) {
-		from = oldest
-	}
+	from, through, more := connector.ActivitySpan(since, time.Now(), activityLate, activityWindow)
 	if !from.Before(through) {
 		return since, nil
 	}
@@ -33,7 +29,7 @@ func (s *session) ReadActivity(ctx context.Context, since time.Time, emit func(c
 	n := 0
 	err := s.all(ctx, statement{sql: qAccessHistory, args: []string{strconv.FormatInt(from.UnixMilli(), 10), strconv.FormatInt(through.UnixMilli(), 10)}}, func(r row) error {
 		n++
-		at := millis(r, "hour_ms")
+		at := millis(r, "at_ms")
 		last = at
 		kind := "table"
 		switch upperWords(r.str("object_domain")) {
@@ -43,26 +39,30 @@ func (s *session) ReadActivity(ctx context.Context, since time.Time, emit func(c
 		default:
 			return nil
 		}
-		if r.num("object_id") == 0 || r.str("user_name") == "" {
+		if r.num("object_id") == 0 || r.str("user_name") == "" || r.str("query_id") == "" {
 			return nil
 		}
 		out = append(out, connector.Activity{At: at, Principal: s.userID(r.str("user_name")), Resource: s.idn(kind, r.num("object_id")), Action: "read", Outcome: "success",
-			Native: "ACCESS_HISTORY", Attributes: map[string]string{"queries": r.str("queries"), "window": "one hour"}})
+			Native: "ACCESS_HISTORY", Attributes: map[string]string{"event_id": r.str("query_id") + "/" + r.str("object_id"), "query_id": r.str("query_id")}})
 		return nil
 	})
 	if err != nil {
 		return since, err
 	}
 	if n >= activityRows {
-		// The answer was cut in the middle of an hour: that hour is read again.
-		through = last
+		// The answer was cut: what comes after its last row is read next.
+		if !last.After(from) {
+			return since, fmt.Errorf("snowflake: more than %d accesses began in one millisecond", activityRows)
+		}
+		through, more = last, true
 	}
 	for _, a := range out {
-		if a.At.Before(through) {
-			if err := emit(a); err != nil {
-				return since, err
-			}
+		if err := emit(a); err != nil {
+			return since, err
 		}
+	}
+	if more {
+		return through, fmt.Errorf("%w: further history is waiting", connector.ErrIncomplete)
 	}
 	return through, nil
 }

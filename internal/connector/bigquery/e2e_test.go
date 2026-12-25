@@ -131,7 +131,7 @@ func TestAScanStoresFindingsAndReadersAndNeverCallsATaggedOrFilteredTableClean(t
 		t.Fatalf("scan: %s", s)
 	}
 	states := strings.Join(p.list("SELECT path || ' ' || content_state || ' ' || state FROM objects WHERE kind IN ('table','view','external_table','snapshot')"), "\n")
-	for _, want := range []string{"sales/orders partial present", "sales/filtered sampled present", " complete present", "reports/v_sales unsupported unsupported", "sales/snap empty present"} {
+	for _, want := range []string{"sales/orders masked present", "sales/filtered sampled present", " complete present", "reports/v_sales unsupported unsupported", "sales/snap empty present"} {
 		if !strings.Contains(states, want) {
 			t.Errorf("lacks %q in\n%s", want, states)
 		}

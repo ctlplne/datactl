@@ -33,6 +33,12 @@ It speaks the public REST APIs over the egress policy of the source, with no Goo
 
 The endpoints above, the token service of the chosen credential mode, and `metadata.google.internal` with `metadata_server`. Redirects are not followed.
 
+## OAuth scopes
+
+A scan asks for `cloud-platform.read-only`. Two reads do not accept it: what a role allows (`roles.get`) asks for the `iam` scope, and the Analytics Hub listings ask for the `bigquery` scope. Each uses a token of its own, only for that read. Only the service account for changes asks for `cloud-platform`. With workload identity federation and impersonation, the exchanged token needs the broad scope before the narrow one is asked for. A scope never adds a permission: the IAM roles below are the limit.
+
+With `metadata_server`, the scopes of the machine must include the ones above.
+
 ## Least-privilege setup
 
 ```sh
@@ -65,7 +71,7 @@ gcloud projects add-iam-policy-binding PROJECT --member=$SA --role=roles/bigquer
 - Rows of tables and snapshots come from `tabledata.list`, which runs no query. A sample starts at a place that the object decides, so it is not always the first rows.
 - A view, a materialised view and an external table are read with a query only with `query_views`. `LIMIT` does not lower the bytes billed; `max_bytes_billed` bounds them.
 - `RECORD`, repeated and `JSON` values are opened into paths.
-- A column with a policy tag is not asked for. The table is then reported as partial, never as clean. A table with a row access policy, or whose policies cannot be listed, and a view, are never reported as completely read.
+- A column with a policy tag is not asked for. The table is then shown as "masked at the source, not looked at", never as clean. A table with a row access policy, or whose policies cannot be listed, and a view, are never reported as completely read.
 
 ## Who can read what
 
@@ -77,7 +83,7 @@ Not evaluated: IAM deny policies, principal access boundaries, VPC Service Contr
 
 ## Activity
 
-With `activity_region`, one query on `INFORMATION_SCHEMA.JOBS_BY_PROJECT` counts who queried which table by the hour, at most the last 7 days and 50,000 rows. It sees queries of this project only; a query of another project on these tables is in that project's history. Answers from the cache name no table. An hour is kept back.
+With `activity_region`, add the [activity feed](../activity.md) `bigquery_jobs`. A query on `INFORMATION_SCHEMA.JOBS_BY_PROJECT` lists who queried which table, one event for each job and table, at most 7 days and 50,000 rows for each reading. It sees queries of this project only; a query of another project on these tables is in that project's history. Answers from the cache name no table. An hour is kept back.
 
 ## Reviewed changes
 

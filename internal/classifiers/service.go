@@ -349,7 +349,7 @@ func (s *Service) impact(ctx context.Context, tx db.Tx, r *Rule) (*Impact, error
 			return nil, err
 		}
 	}
-	err := tx.QueryRow(ctx, "SELECT count(*) FROM objects WHERE removed_at IS NULL AND content_at IS NOT NULL AND content_state IN ('complete','sampled','partial')").Scan(&imp.ObjectsRescan)
+	err := tx.QueryRow(ctx, "SELECT count(*) FROM objects WHERE removed_at IS NULL AND content_at IS NOT NULL AND content_state IN ('complete','sampled','partial','masked')").Scan(&imp.ObjectsRescan)
 	return imp, err
 }
 

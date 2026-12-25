@@ -292,18 +292,36 @@ func TestDeltaReportsAlteredAndDroppedObjects(t *testing.T) {
 	}
 }
 
-func TestActivityIsWhoReadWhichTableByTheHour(t *testing.T) {
+func TestActivityIsOneEventForEachQueryAndTableReadForwardInSpans(t *testing.T) {
 	f := newFake(t)
 	estate(f)
-	hour := time.Now().UTC().Add(-10 * time.Hour).Truncate(time.Hour)
-	f.add("ACCESS_HISTORY", rec{"HOUR_MS": itoa(int(hour.UnixMilli())), "USER_NAME": "ANA", "OBJECT_ID": "100", "OBJECT_DOMAIN": "Table", "QUERIES": "4"})
+	now := time.Now().UTC()
+	at := now.Add(-10 * time.Hour).Truncate(time.Millisecond)
+	f.add("ACCESS_HISTORY", rec{"QUERY_ID": "01a", "AT_MS": itoa(int(at.UnixMilli())), "USER_NAME": "ANA", "OBJECT_ID": "100", "OBJECT_DOMAIN": "Table"})
 	var got []connector.Activity
-	through, err := f.session(nil).ReadActivity(context.Background(), hour.Add(-time.Hour), func(a connector.Activity) error { got = append(got, a); return nil })
-	if err != nil || len(got) != 1 || got[0].Principal != "snowflake://myorg-acct/user/ANA" || got[0].Resource != "snowflake://myorg-acct/table/100" || !got[0].At.Equal(hour) {
+	s := f.session(nil)
+	read := func(since time.Time) (time.Time, error) {
+		got = nil
+		return s.ReadActivity(context.Background(), since, func(a connector.Activity) error { got = append(got, a); return nil })
+	}
+	through, err := read(at.Add(-time.Hour))
+	if err != nil || len(got) != 1 || got[0].Principal != "snowflake://myorg-acct/user/ANA" || got[0].Resource != "snowflake://myorg-acct/table/100" || !got[0].At.Equal(at) || got[0].Attributes["event_id"] != "01a/100" {
 		t.Fatalf("%v %+v", err, got)
 	}
 	if late := time.Since(through); late < activityLate {
 		t.Errorf("the position is only %s old", late)
+	}
+	// History that was not read for long is read forward, span by span, and not
+	// skipped.
+	old := now.Add(-30 * 24 * time.Hour)
+	through, err = read(old)
+	if !isIncomplete(err) || !through.Equal(old.Truncate(0).Add(activityWindow)) {
+		t.Fatalf("%v %v", through, err)
+	}
+	for _, sql := range f.statements() {
+		if strings.Contains(strings.ToUpper(sql), "QUERY_TEXT") {
+			t.Errorf("a query text was asked for: %s", sql)
+		}
 	}
 }
 

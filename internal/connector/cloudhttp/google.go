@@ -29,6 +29,9 @@ type Google struct {
 	STSURL, IAMURL, Email string
 	// MetadataURL is the metadata server of the machine.
 	MetadataURL string
+	// FederatedScope is what the security token service is asked for. Empty
+	// means the cloud platform scope, which impersonation needs.
+	FederatedScope string
 }
 
 type serviceAccountKey struct {
@@ -87,8 +90,12 @@ func (g *Google) federated(ctx context.Context) (Token, error) {
 	if err != nil {
 		return Token{}, err
 	}
+	federated := g.FederatedScope
+	if federated == "" || g.Email != "" {
+		federated = "https://www.googleapis.com/auth/cloud-platform"
+	}
 	sts, err := PostForm(ctx, g.Client, g.STSURL, url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "audience": {g.Audience},
-		"scope": {"https://www.googleapis.com/auth/cloud-platform"}, "requested_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
+		"scope": {federated}, "requested_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
 		"subject_token_type": {g.SubjectType}, "subject_token": {subject}}, nil)
 	if err != nil || g.Email == "" {
 		return sts, err
@@ -114,12 +121,17 @@ func (g *Google) federated(ctx context.Context) (Token, error) {
 	if err != nil {
 		return Token{}, err
 	}
+	return ParseImpersonation(resp.StatusCode, b)
+}
+
+// ParseImpersonation reads the answer of generateAccessToken.
+func ParseImpersonation(status int, b []byte) (Token, error) {
 	var a struct {
 		AccessToken string `json:"accessToken"`
 		ExpireTime  string `json:"expireTime"`
 	}
-	if resp.StatusCode/100 != 2 || json.Unmarshal(b, &a) != nil || a.AccessToken == "" {
-		return Token{}, &ErrTokenRefused{Status: resp.StatusCode, Code: "impersonation_refused"}
+	if status/100 != 2 || json.Unmarshal(b, &a) != nil || a.AccessToken == "" {
+		return Token{}, &ErrTokenRefused{Status: status, Code: "impersonation_refused"}
 	}
 	expires, err := time.Parse(time.RFC3339, a.ExpireTime)
 	if err != nil {

@@ -130,7 +130,7 @@ func TestAScanStoresFindingsAndReadersAndNeverCallsAMaskedOrFilteredTableClean(t
 		t.Fatalf("scan: %s", s)
 	}
 	states := strings.Join(p.list("SELECT provider_id || ' ' || content_state FROM objects WHERE kind = 'table'"), "\n")
-	for _, want := range []string{"table/100 partial", "table/101 complete", "table/102 partial", "table/103 sampled"} {
+	for _, want := range []string{"table/100 masked", "table/101 complete", "table/102 masked", "table/103 sampled"} {
 		if !strings.Contains(states, want) {
 			t.Errorf("lacks %q in\n%s", want, states)
 		}

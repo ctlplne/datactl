@@ -130,7 +130,7 @@ CREATE TABLE datactl.objects (
   source_created   timestamptz,
   source_modified  timestamptz,
   content_state    text NOT NULL DEFAULT 'not_inspected' CHECK (content_state IN
-    ('not_inspected','complete','sampled','partial','unsupported','encrypted','corrupt','denied','throttled','failed','empty','not_applicable')),
+    ('not_inspected','complete','sampled','partial','masked','unsupported','encrypted','corrupt','denied','throttled','failed','empty','not_applicable')),
   content_reason   text NOT NULL DEFAULT '',
   content_detail   jsonb NOT NULL DEFAULT '{}',
   content_at       timestamptz,

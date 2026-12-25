@@ -57,7 +57,7 @@ type Object struct {
 	Rows          *int64        `json:"rows,omitempty" doc:"Estimated by the source"`
 	State         string        `json:"state"`
 	StateNote     string        `json:"state_note,omitempty"`
-	Inspection    string        `json:"inspection" doc:"complete, sampled, partial, not_inspected, denied, unsupported, encrypted, corrupt, throttled, failed, empty or not_applicable"`
+	Inspection    string        `json:"inspection" doc:"complete, sampled, partial, masked, not_inspected, denied, unsupported, encrypted, corrupt, throttled, failed, empty or not_applicable"`
 	Reason        string        `json:"reason,omitempty"`
 	Stale         bool          `json:"stale" doc:"The object changed after the last inspection"`
 	Tier          string        `json:"tier" doc:"Most sensitive class found, or empty"`
@@ -507,6 +507,8 @@ func Explain(f Finding) string {
 		b.WriteString(" Only a sample was inspected, so there may be more.")
 	case "partial":
 		b.WriteString(" Part of the object could not be read, so there may be more.")
+	case "masked":
+		b.WriteString(" Some columns are masked at the source and were not looked at, so there may be more.")
 	}
 	return b.String()
 }

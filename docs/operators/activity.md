@@ -12,6 +12,8 @@ A feed is one place where the activity of one source is read. A source can have 
 | `postgres_statements` | PostgreSQL | Statement counters of `pg_stat_statements` |
 | `mysql_json` | MySQL, MariaDB | [Audit log in JSON](sources/mysql.md#activity) (MySQL Enterprise Audit, Percona), from a folder |
 | `mariadb_audit` | MariaDB | [`server_audit` log](sources/mysql.md#activity), from a folder |
+| `snowflake_access_history` | Snowflake | [`ACCESS_HISTORY`](sources/snowflake.md#activity) |
+| `bigquery_jobs` | BigQuery | [The job history](sources/bigquery.md#activity) of one region |
 | `s3_access_log`, `cloudtrail` | S3 | [Files that the store writes to a bucket](sources/s3.md#activity) |
 | `import_datactl`, `import_ocsf` | any | Files that you drop into a folder |
 | `push_datactl`, `push_ocsf` | any | Events that an integration sends over HTTP |
@@ -19,6 +21,10 @@ A feed is one place where the activity of one source is read. A source can have 
 Add one with `POST /api/v1/sources/{id}/activity-feeds`. datactl reads it every five minutes and when you ask (`POST /api/v1/activity-feeds/{id}/collect`). What a gateway decided is already in the timeline and needs no feed.
 
 Folders follow the same rules as [other files of the server](secrets.md#files-folders-and-the-identity-of-the-server): the operator of the server decides which folders are lent, a link that leads out of the folder is refused, and datactl never reads its own files. A folder holds the logs of one server. Give each feed a folder of its own.
+
+### Histories that a provider keeps
+
+`snowflake_access_history` and `bigquery_jobs` ask the provider for the events of its own history. A first reading goes back 7 days. Later readings go on from where the last one ended, forward in spans of at most 7 days, and ask again for the last few hours, because a row can appear late. An event has the provider's identity (the query or job and the object), so one that is read twice is stored once. No query text is asked for. The feed is known through the end of what was read, which is behind the clock by the delay of the provider, up to 3 hours for Snowflake: that stretch shows as uncovered.
 
 ## Known through: "nothing happened" and "we cannot see"
 

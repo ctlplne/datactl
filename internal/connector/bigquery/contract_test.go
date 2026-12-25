@@ -173,13 +173,13 @@ func TestActivityAndCheck(t *testing.T) {
 	f := newFake(t)
 	estate(f)
 	hour := time.Now().UTC().Add(-10 * time.Hour).Truncate(time.Hour)
-	f.history = [][]string{{itoa(hour.UnixMilli()), "ana@example.com", "proj-one-12345", "sales", "orders", "4"}}
+	f.history = [][]string{{itoa(hour.UnixMilli()), "job_a", "ana@example.com", "proj-one-12345", "sales", "orders"}}
 	s := f.session(map[string]string{"activity_region": "region-eu"})
 	var got []connector.Activity
 	if _, err := s.ReadActivity(context.Background(), hour.Add(-time.Hour), func(a connector.Activity) error { got = append(got, a); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Resource != "bigquery://proj-one-12345/sales/orders" || got[0].Principal != "bigquery://member/user:ana@example.com" || !got[0].At.Equal(hour) {
+	if len(got) != 1 || got[0].Resource != "bigquery://proj-one-12345/sales/orders" || got[0].Principal != "bigquery://member/user:ana@example.com" || !got[0].At.Equal(hour) || got[0].Attributes["event_id"] != "job_a/sales.orders" {
 		t.Errorf("%+v", got)
 	}
 	rep, err := s.Check(context.Background())
@@ -200,6 +200,29 @@ func TestActivityAndCheck(t *testing.T) {
 	}
 	if !slices.Contains(rep.Excess, "bigquery.tables.create on project proj-one-12345") {
 		t.Errorf("excess %q", rep.Excess)
+	}
+}
+
+func TestAScanAsksForTheReadOnlyScopeAndTheChangerForTheBroadOne(t *testing.T) {
+	f := newFake(t)
+	estate(f)
+	s := f.session(map[string]string{"change_user": changeEmail})
+	objs, _ := discover(t, s, "")
+	_, _, _ = read(t, s, objs["table sales/orders"], connector.ReadPlan{Mode: "sample"})
+	const base = "https://www.googleapis.com/auth/"
+	if got := f.scopes[scanEmail]; !slices.Equal(got, []string{base + "cloud-platform.read-only"}) {
+		t.Errorf("discovery and sampling asked for %q", got)
+	}
+	_ = s.ReadAccess(context.Background(), connector.Scope{}, func(connector.AccessFact) error { return nil })
+	if got := f.scopes[scanEmail]; !slices.Equal(got, []string{base + "cloud-platform.read-only", base + "iam"}) {
+		t.Errorf("reading permissions asked for %q", got)
+	}
+	c := f.changer()
+	if _, err := c.Inspect(context.Background(), changeRef{Op: opBinding, Level: levelProject, Role: "roles/viewer", Member: "user:vic@example.com"}.String()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.scopes[changeEmail]; !slices.Equal(got, []string{base + "cloud-platform"}) {
+		t.Errorf("the changer asked for %q", got)
 	}
 }
 

@@ -434,7 +434,7 @@ func (s *session) listings(ctx context.Context) ([]listing, error) {
 				q.Set("pageToken", token)
 			}
 			var raw json.RawMessage
-			if err := s.do(ctx, call{method: http.MethodGet, base: s.set.hub, path: path, query: q}, &raw); err != nil {
+			if err := s.do(ctx, call{method: http.MethodGet, base: s.set.hub, path: path, query: q, scope: scopeHub}, &raw); err != nil {
 				return "", err
 			}
 			return each(raw)
