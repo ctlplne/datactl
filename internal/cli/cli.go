@@ -37,6 +37,7 @@ func commands() []command {
 		{name: "start", summary: "Run everything on this host with a private database", run: start},
 		{name: "server", summary: "Run the control plane against your own PostgreSQL", run: serve},
 		{name: "gateway", summary: "Run an enforcement point next to your applications", run: runGateway},
+		{name: "scan", summary: "Classify files on this computer without a server", run: scanFiles},
 		{name: "migrate", summary: "Apply or show database schema steps", run: migrate},
 		{name: "recover-admin", summary: "Give an administrator who lost access a new invitation", run: recoverAdmin},
 		{name: "healthcheck", summary: "Exit 0 when a server or gateway is ready", run: healthcheck},
@@ -67,6 +68,8 @@ func Main(args []string) int {
 			return 0
 		case errors.Is(err, errUsage):
 			return 2
+		case errors.Is(err, errFound):
+			return 3
 		}
 		fmt.Fprintln(os.Stderr, "datactl "+c.name+": "+err.Error())
 		return 1
@@ -88,21 +91,20 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, "\nRun \"datactl <command> --help\" for the flags of a command.\n")
 }
 
-func flags(name, about string) *flag.FlagSet {
+func flags(name, about string) *flag.FlagSet { return flagsFor(name, "[flags]", about) }
+
+func flagsFor(name, arguments, about string) *flag.FlagSet {
 	fs := flag.NewFlagSet("datactl "+name, flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "%s\n\nUsage: datactl %s [flags]\n\n", about, name)
+		fmt.Fprintf(fs.Output(), "%s\n\nUsage: datactl %s %s\n\n", about, name, arguments)
 		fs.PrintDefaults()
 	}
 	return fs
 }
 
-func parse(fs *flag.FlagSet, args []string) error {
+func parseFlags(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return err
-		}
-		return errUsage
+		return parseError(err)
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "unexpected argument %q\n", fs.Arg(0))
@@ -131,7 +133,7 @@ func start(ctx context.Context, args []string) error {
 	archive := fs.String("postgres-archive", "", "bundled PostgreSQL archive (default: next to the datactl program)")
 	download := fs.Bool("download-postgres", false, "allow downloading the pinned PostgreSQL archive from Maven Central")
 	level := fs.String("log-level", "info", "debug, info, warn or error")
-	if err := parse(fs, args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	cfg, err := server.Load("")
@@ -182,7 +184,7 @@ func start(ctx context.Context, args []string) error {
 func serve(ctx context.Context, args []string) error {
 	fs := flags("server", "Runs the control plane with an external PostgreSQL. Settings come from --config and DATACTL_ variables.")
 	path := fs.String("config", "", "YAML configuration file")
-	if err := parse(fs, args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	cfg, err := server.Load(*path)
@@ -240,7 +242,7 @@ func runGateway(ctx context.Context, args []string) error {
 	public := fs.String("public-url", "", "address agents use, shown to operators")
 	trust := fs.String("trust", "", "file with bundle keys, one per line; empty trusts the keys seen on first contact")
 	level := fs.String("log-level", "info", "debug, info, warn or error")
-	if err := parse(fs, args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	token := os.Getenv("DATACTL_GATEWAY_TOKEN")
@@ -295,7 +297,7 @@ func migrate(ctx context.Context, args []string) error {
 	owner := fs.String("database", os.Getenv("DATACTL_DATABASE_OWNER_URL"), "PostgreSQL address of the schema owner")
 	status := fs.Bool("status", false, "only show applied and pending steps")
 	pw := fs.String("app-password-file", "", "set the password of the runtime role from this file")
-	if err := parse(fs, args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *owner == "" {
@@ -335,7 +337,7 @@ func recoverAdmin(ctx context.Context, args []string) error {
 	dir := fs.String("data", dataHome(), "data directory of a \"datactl start\" installation")
 	tenant := fs.String("tenant", "", "tenant short name")
 	email := fs.String("email", "", "email of the administrator")
-	if err := parse(fs, args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	cfg, err := server.Load(*path)
@@ -370,7 +372,7 @@ func recoverAdmin(ctx context.Context, args []string) error {
 func healthcheck(ctx context.Context, args []string) error {
 	fs := flags("healthcheck", "Asks a server or gateway whether it is ready.")
 	addr := fs.String("url", "http://127.0.0.1:8470/readyz", "readiness address")
-	if err := parse(fs, args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	c, cancel := context.WithTimeout(ctx, 5*time.Second)
