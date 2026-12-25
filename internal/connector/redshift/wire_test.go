@@ -11,6 +11,7 @@ package redshift
 import (
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -40,9 +41,9 @@ func newWire(t *testing.T) *wireWorld {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(dsn)
-	host, port := u.Hostname(), u.Port()
-	if host == "" {
-		host, port = "127.0.0.1", u.Query().Get("port")
+	host, port, err := net.SplitHostPort(testpg.Address(t, dsn))
+	if err != nil {
+		t.Fatal(err)
 	}
 	name := "rs_wire_" + strings.TrimPrefix(u.Path, "/")
 	exec := func(sql string) {

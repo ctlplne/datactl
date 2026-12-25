@@ -3,13 +3,9 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"io"
-	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,38 +39,7 @@ func newEnv(t testing.TB) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, dsn: dsn, db: strings.TrimPrefix(u.Path, "/"), sock: u.Query().Get("host"), prefix: fmt.Sprintf("r%d_%d", os.Getpid(), seq.Add(1))}
-	port := u.Query().Get("port")
-	if e.sock != "" && strings.HasPrefix(e.sock, "/") {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		e.addr = ln.Addr().String()
-		var wg sync.WaitGroup
-		go func() {
-			for {
-				c, err := ln.Accept()
-				if err != nil {
-					return
-				}
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					up, err := net.Dial("unix", filepath.Join(e.sock, ".s.PGSQL."+port))
-					if err != nil {
-						c.Close()
-						return
-					}
-					go func() { _, _ = io.Copy(up, c); up.Close() }()
-					_, _ = io.Copy(c, up)
-					c.Close()
-				}()
-			}
-		}()
-		t.Cleanup(func() { ln.Close() })
-	} else {
-		e.addr = u.Host
-	}
+	e.addr = testpg.Address(t, dsn)
 	ctx := context.Background()
 	e.super, err = pgx.Connect(ctx, dsn)
 	if err != nil {

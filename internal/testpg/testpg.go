@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -238,6 +239,47 @@ func external(dsn string) (*Server, error) {
 		return nil, err
 	}
 	return srv, nil
+}
+
+// Address returns the host and port that lead to the server of a DSN from
+// NewDatabase. Connectors speak TCP and the private server listens on a socket,
+// so a relay on the loopback interface passes connections on until the test ends.
+func Address(t testing.TB, dsn string) string {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := u.Query().Get("host")
+	if !strings.HasPrefix(dir, "/") {
+		return u.Host
+	}
+	socket := filepath.Join(dir, ".s.PGSQL."+u.Query().Get("port"))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				up, err := net.Dial("unix", socket)
+				if err != nil {
+					return
+				}
+				defer func() { _ = up.Close() }()
+				// Either end closes both, so that no copy outlives its connection.
+				go func() { _, _ = io.Copy(up, c); _ = up.Close() }()
+				_, _ = io.Copy(c, up)
+			}()
+		}
+	}()
+	return ln.Addr().String()
 }
 
 // AsUser rewrites a DSN from NewDatabase to connect as another role. The

@@ -3,12 +3,9 @@ package access_test
 import (
 	"context"
 	"fmt"
-	"io"
 	"maps"
 	"math/rand/v2"
-	"net"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -46,35 +43,8 @@ func newTarget(t *testing.T) *target {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tg := &target{t: t, dsn: dsn, name: strings.TrimPrefix(u.Path, "/"), addr: u.Host}
+	tg := &target{t: t, dsn: dsn, name: strings.TrimPrefix(u.Path, "/"), addr: testpg.Address(t, dsn)}
 	tg.prefix = strings.ReplaceAll(tg.name, "_", "")
-	if sock := u.Query().Get("host"); sock != "" {
-		// Connectors speak TCP. Pass the connection on to the test server's socket.
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = ln.Close() })
-		tg.addr = ln.Addr().String()
-		go func() {
-			for {
-				c, err := ln.Accept()
-				if err != nil {
-					return
-				}
-				go func() {
-					defer func() { _ = c.Close() }()
-					up, err := net.Dial("unix", filepath.Join(sock, ".s.PGSQL."+u.Query().Get("port")))
-					if err != nil {
-						return
-					}
-					defer func() { _ = up.Close() }()
-					go func() { _, _ = io.Copy(up, c) }()
-					_, _ = io.Copy(c, up)
-				}()
-			}
-		}()
-	}
 	if tg.super, err = pgx.Connect(context.Background(), dsn); err != nil {
 		t.Fatal(err)
 	}
