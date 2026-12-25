@@ -68,6 +68,14 @@ test.describe.serial("single sign-on in the console", () => {
     await page.goto("/");
   });
   test.afterAll(async () => {
+    // While a provider is active the people of its domain cannot use their passwords, and the specs after this one do.
+    await stepUp(page);
+    const list = await (await page.request.get("/api/v1/identity-providers")).json();
+    for (const p of list.items as { id: string; status: string }[]) {
+      if (p.status !== "active") continue;
+      const r = await api(page, "POST", `/api/v1/identity-providers/${p.id}/disable`, {});
+      expect(r.status, "switch the provider off again").toBeLessThan(300);
+    }
     await ctx.close();
     idp.close();
   });

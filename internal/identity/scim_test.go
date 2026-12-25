@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/lab/idp"
 )
@@ -384,10 +386,17 @@ func TestProvisioningCredentialIsNarrow(t *testing.T) {
 	}
 }
 
-// TestDeprovisioningEndsEverythingAtOnce signs a provisioned person in, gives her a token and an owned
-// responsibility's departure event, closes her through provisioning and looks at what the API says.
+// TestDeprovisioningEndsEverythingAtOnce signs a provisioned person in, gives her a token, closes her
+// through provisioning and looks at what the API says and at what the other parts are told.
 func TestDeprovisioningEndsEverythingAtOnce(t *testing.T) {
 	r := newRig(t)
+	var left atomic.Int64 // how often the other parts heard that somebody left
+	r.env.Authn.OnAccessEnded(func(_ context.Context, _ db.Tx, _, _ ids.UUID, departed bool) (map[string]any, error) {
+		if departed {
+			left.Add(1)
+		}
+		return nil, nil
+	})
 	p := idp.NewOIDC("datactl-client", clientSecret)
 	defer p.Close()
 	p.Person.Subject, p.Person.Email, p.Person.AMR = "idp-user-77", "gil@halden.example", []string{"mfa"}
@@ -439,8 +448,8 @@ func TestDeprovisioningEndsEverythingAtOnce(t *testing.T) {
 	if status, _ := r.env.Bearer(t, tok.Value).Do("GET", "/api/v1/me/tokens", nil, nil); status != 401 {
 		t.Fatalf("the token survived deprovisioning: %d", status)
 	}
-	if n := r.ownerCount("SELECT count(*) FROM datactl.outbox WHERE topic = 'user.departed' AND subject = $1", uid); n != 1 {
-		t.Fatalf("the departure path was started %d times", n)
+	if n := left.Load(); n != 1 {
+		t.Fatalf("what acts for the person was ended %d times", n)
 	}
 	var page struct {
 		Items []struct {
@@ -460,8 +469,8 @@ func TestDeprovisioningEndsEverythingAtOnce(t *testing.T) {
 		t.Fatalf("a closed person signs in: %s", loc)
 	}
 	c.do("PATCH", "/Users/"+uid, patch(map[string]any{"op": "Replace", "path": "active", "value": "False"}))
-	if n := r.ownerCount("SELECT count(*) FROM datactl.outbox WHERE topic = 'user.departed' AND subject = $1", uid); n != 1 {
-		t.Fatalf("a repeated deactivation started the departure %d times", n)
+	if n := left.Load(); n != 1 {
+		t.Fatalf("a repeated deactivation ended it %d times", n)
 	}
 	// An administrator who closed a person here is not overruled by provisioning.
 	// Reopening works for what provisioning closed and gives back nothing it took.
