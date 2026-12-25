@@ -198,6 +198,70 @@ func TestCheckerFindsHiddenGaps(t *testing.T) {
 
 // The release builder has a CI job of its own since the go job stopped running
 // its tests, so its proofs follow that job.
+// TestARunIsEvidenceOnlyForWhatRanInIt gives a run to proofs of every sort: one
+// that passed, one of a job that failed, one written later and one that names an
+// older run already.
+func TestARunIsEvidenceOnlyForWhatRanInIt(t *testing.T) {
+	ledger := good()
+	ledger["capabilities.yaml"] = strings.Replace(goodCaps, "    unproven: Much.\n", `    unproven: Much.
+  - id: b.new
+    title: T
+    section: "6"
+    stage: D0
+    roles: [any]
+    status: implemented
+    evidence: none
+    counterpart: the server
+    surfaces: {}
+    proof:
+      - test: real.TestNeedsADatabase
+        asserts: "of a job that failed"
+        kind: real
+      - test: real.TestWrittenLater
+        asserts: "did not exist"
+        kind: real
+      - test: fake.TestAgainstAFake
+        asserts: "passed"
+        kind: stand_in
+      - spec: web/e2e/01.spec.ts
+        title: a thing is listed
+        asserts: "passed"
+        kind: stand_in
+        run: ci-1
+    unproven: Much.
+`, 1)
+	ledger["runs.yaml"] = goodRuns + `  - {id: ci-2, kind: ci, commit: abcdef1, date: "2026-01-02", source: x, suites: {go: success, console: success, connectors: failure}}
+`
+	dir := writeRepo(t, ledger)
+	then := filepath.Dir(writeRepo(t, nil))
+	later := filepath.Join(filepath.Dir(dir), "real", "c_test.go")
+	if err := os.WriteFile(later, []byte("package real\nfunc TestWrittenLater(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if commit, err := Commit(dir, "ci-2"); err != nil || commit != "abcdef1" {
+		t.Fatalf("commit %q, %v", commit, err)
+	}
+	c, err := Cite(dir, "ci-2", then)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(ledger["capabilities.yaml"], "    evidence: none\n", "    evidence: stand_in\n", 1)
+	want = strings.Replace(want, "        asserts: \"passed\"\n        kind: stand_in\n      - spec", "        asserts: \"passed\"\n        kind: stand_in\n        run: ci-2\n      - spec", 1)
+	if string(c.Text) != want || c.Proofs != 1 || len(c.Real) != 0 {
+		t.Fatalf("%d proofs, %v:\n%s", c.Proofs, c.Real, c.Text)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "capabilities.yaml"), c.Text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		t.Error(p)
+	}
+}
+
 func TestWhichJobAProofFollows(t *testing.T) {
 	split := Run{Suites: map[string]string{"go": "success", "packaging": "failure"}}
 	before := Run{Suites: map[string]string{"go": "success"}}

@@ -185,7 +185,7 @@ type Finding struct {
 	Observed     string   `yaml:"observed"`
 	Impact       string   `yaml:"impact"`
 	Fix          string   `yaml:"fix"`         // commit
-	Regression   []string `yaml:"regression"`  // "package/dir.TestName" or a browser spec file
+	Regression   []string `yaml:"regression"`  // "package/dir.TestName", a browser spec file, "walkthrough/step" or "job:chart"
 	LastReplay   string   `yaml:"last_replay"` // run in runs.yaml
 	Remaining    string   `yaml:"remaining"`
 	Capabilities []string `yaml:"capabilities"`
@@ -408,6 +408,15 @@ func (r Run) passed(suite, test string) bool {
 	return suite == "go" && test != "" && len(r.Failed) > 0 && !slices.Contains(r.Failed, dir)
 }
 
+// proves says whether a proof passed in the run.
+func (r Run) proves(suite string, p Proof) bool {
+	if p.Trial != "" {
+		// The CI job of the walkthrough passes only when every step does.
+		return r.Steps[p.Trial] == "pass" || strings.HasPrefix(p.Trial, "walkthrough/") && r.Suites["walkthrough"] == "success"
+	}
+	return r.passed(suite, p.Test)
+}
+
 func checkRuns(file string, r Runs, l ledgers) []Problem {
 	c := &checker{file: file}
 	if r.Version != 1 {
@@ -543,12 +552,7 @@ func checkProofs(c *checker, cp Capability, runs Runs, repo *repository) {
 			c.add(cp.ID, "%s cites unknown run %s", ref, p.Run)
 			continue
 		}
-		passed := runs.Runs[i].passed(suite, p.Test)
-		if p.Trial != "" {
-			// The CI job of the walkthrough passes only when every step does.
-			passed = runs.Runs[i].Steps[p.Trial] == "pass" || strings.HasPrefix(p.Trial, "walkthrough/") && runs.Runs[i].Suites["walkthrough"] == "success"
-		}
-		if !passed {
+		if !runs.Runs[i].proves(suite, p) {
 			c.add(cp.ID, "%s did not pass in run %s", ref, p.Run)
 			continue
 		}
@@ -653,6 +657,20 @@ func checkOrphans(c *checker, caps Capabilities, repo *repository) {
 	}
 }
 
+// regression reads what a finding names as the test that keeps it closed. A
+// step of the walkthrough counts, because CI runs all of them on every push. A
+// job of CI that is one test in itself, such as the chart on a cluster, is
+// written as "job:chart" and never comes here.
+func regression(ref string) Proof {
+	switch {
+	case strings.HasPrefix(ref, "web/e2e/"):
+		return Proof{Spec: ref}
+	case strings.HasPrefix(ref, "walkthrough/"):
+		return Proof{Trial: ref}
+	}
+	return Proof{Test: ref}
+}
+
 func checkFindings(file string, f Findings, l ledgers, repo *repository) []Problem {
 	c := &checker{file: file}
 	if f.Version != 1 {
@@ -684,11 +702,9 @@ func checkFindings(file string, f Findings, l ledgers, repo *repository) []Probl
 			}
 		}
 		for _, ref := range x.Regression {
-			p := Proof{Test: ref}
-			if strings.HasPrefix(ref, "web/e2e/") {
-				p = Proof{Spec: ref}
-			}
-			if _, problem := repo.resolve(p); problem != "" {
+			if job, ok := strings.CutPrefix(ref, "job:"); ok {
+				c.oneOf(x.ID, "regression job", job, suites)
+			} else if _, problem := repo.resolve(regression(ref)); problem != "" {
 				c.add(x.ID, "%s", problem)
 			}
 		}
@@ -698,11 +714,14 @@ func checkFindings(file string, f Findings, l ledgers, repo *repository) []Probl
 				c.add(x.ID, "last_replay names unknown run %s", x.LastReplay)
 			} else {
 				for _, ref := range x.Regression {
-					p := Proof{Test: ref}
-					if strings.HasPrefix(ref, "web/e2e/") {
-						p = Proof{Spec: ref}
+					job, ok := strings.CutPrefix(ref, "job:")
+					passed := ok && l.runs.Runs[i].Suites[job] == "success"
+					if !ok {
+						p := regression(ref)
+						suite, problem := repo.resolve(p)
+						passed = problem != "" || l.runs.Runs[i].proves(suite, p) // a missing one is reported above
 					}
-					if suite, problem := repo.resolve(p); problem == "" && !l.runs.Runs[i].passed(suite, p.Test) {
+					if !passed {
 						c.add(x.ID, "%s did not pass in run %s", ref, x.LastReplay)
 					}
 				}

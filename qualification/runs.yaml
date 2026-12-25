@@ -8,12 +8,18 @@ runs:
     date: "2026-12-25"
     source: "https://github.com/ctlplne/datactl/actions/runs/51813436319"
     suites: {go: success, packaging: success, connectors: success, directories: success, console: success, lint: success, supply_chain: success}
-  - id: ci-51808664727
+  - id: ci-51828660235
     kind: ci
-    commit: b0c7505c39ead9154ec3021a7622a9207bceebdb
+    commit: b466d52
     date: "2026-12-25"
-    source: "https://github.com/ctlplne/datactl/actions/runs/51808664727"
-    suites: {chart: failure}
+    source: "https://github.com/ctlplne/datactl/actions/runs/51828660235"
+    suites: {go: success, packaging: success, connectors: success, directories: success, console: failure, lint: success, supply_chain: success, walkthrough: success}
+  - id: ci-51828660193
+    kind: ci
+    commit: b466d52
+    date: "2026-12-25"
+    source: "https://github.com/ctlplne/datactl/actions/runs/51828660193"
+    suites: {chart: success}
   - id: trial-20261225T173232Z-walkthrough
     kind: trial
     commit: 5876197

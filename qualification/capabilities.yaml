@@ -263,7 +263,7 @@ capabilities:
     stage: D1
     roles: [tenant_admin]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "a gateway and PostgreSQL 16"
     surfaces:
       api: [rotate-signing-key, revoke-signing-key]
@@ -278,6 +278,7 @@ capabilities:
       - test: internal/evidence.TestKeysRotateAndOldBundlesStayValid
         asserts: "evidence from before and after a replacement verifies with the list of keys"
         kind: real
+        run: ci-51828660235
     unproven: "The console shows the keys and cannot replace them yet. Gateways with keys that were given by hand were not rehearsed."
 
   # Identity, tenancy and administration
@@ -418,8 +419,8 @@ capabilities:
     section: "19"
     stage: D2
     roles: [tenant_admin, platform_admin]
-    status: implemented
-    evidence: none
+    status: verified
+    evidence: real
     counterpart: "Keycloak"
     surfaces:
       console: [/settings/sign-in]
@@ -430,21 +431,27 @@ capabilities:
       - test: internal/identity.TestKeycloakOpenIDConnect
         asserts: "a person signs in through a real Keycloak and gets the role of their group"
         kind: real
+        run: ci-51828660235
       - test: internal/identity.TestOIDCSignInEndToEnd
         asserts: "a whole sign-in with a provider written here: test, activation, sign-in, known by issuer and subject"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/oidc.TestIdentityTokenAttacks
         asserts: "tokens that are unsigned, signed with another key, for another client, old or replayed are refused"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestStateIsBoundToTheBrowserAndWorksOnce
         asserts: "an answer works in the browser that began the sign-in, and once"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestIdentityIsIssuerAndSubjectNeverTheAddress
         asserts: "a mail address alone never opens an existing account"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestAProviderThatNeverAnswersDoesNotStarveTheServer
         asserts: "a provider that hangs holds no database connection and stops nobody else"
         kind: stand_in
+        run: ci-51828660235
       - spec: "web/e2e/11-single-sign-on.spec.ts"
         title: "a provider is tested with a real sign-in, shown once, then turned on and off"
         asserts: "an administrator adds, tests and activates a provider in the console and a person signs in through it"
@@ -455,8 +462,8 @@ capabilities:
     section: "19"
     stage: D2
     roles: [tenant_admin, platform_admin]
-    status: implemented
-    evidence: none
+    status: verified
+    evidence: real
     counterpart: "Keycloak"
     surfaces:
       console: [/settings/sign-in]
@@ -466,23 +473,27 @@ capabilities:
       - test: internal/identity.TestKeycloakSAML
         asserts: "a person signs in through a real Keycloak with a signed response"
         kind: real
+        run: ci-51828660235
       - test: internal/saml.TestSignatureAttacks
         asserts: "changed, unsigned and wrongly signed assertions are refused"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/saml.TestSignatureWrappingPositions
         asserts: "a second assertion in any place of the document is refused"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestSAMLProviderInitiatedSignInIsOffByDefaultAndUsedOnce
         asserts: "sign-in that starts at the provider is off until allowed, and an assertion works once"
         kind: stand_in
+        run: ci-51828660235
     unproven: "Never used with AD FS, Entra ID or Okta. Encrypted assertions are refused."
   - id: admin.sso.enforced
     title: "Require single sign-on and keep a way back when the provider is down"
     section: "19"
     stage: D2
     roles: [tenant_admin]
-    status: implemented
-    evidence: none
+    status: verified
+    evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
       console: [/settings/sign-in]
@@ -492,12 +503,15 @@ capabilities:
       - test: internal/identity.TestEnforcementAndEmergencyAccess
         asserts: "passwords of a covered domain are refused, except for a named emergency account, whose use every administrator is told about"
         kind: real
+        run: ci-51828660235
       - test: internal/identity.TestTheWayBackStaysOpenWhenTheProviderIsGone
         asserts: "with the provider gone, only the emergency account gets in and can disable the provider"
         kind: real
+        run: ci-51828660235
       - test: internal/identity.TestAHeldInstallationLetsOnlyPlatformAdministratorsSignInAndProvisionsNothing
         asserts: "a restored installation that waits lets only platform administrators in"
         kind: real
+        run: ci-51828660235
     unproven: "No outage of a real provider was rehearsed with people."
   - id: admin.sso.roles
     title: "Turn groups of a directory into roles, with a preview of who gains and loses what"
@@ -505,7 +519,7 @@ capabilities:
     stage: D2
     roles: [tenant_admin]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
       console: [/settings/sign-in]
@@ -515,6 +529,7 @@ capabilities:
       - test: internal/identity.TestRoleMappingPreviewAndTheLastAdministrator
         asserts: "the preview names who gains and loses a role, a platform role can never be mapped, and the last administrator stays"
         kind: real
+        run: ci-51828660235
     unproven: "The preview was not measured with thousands of people."
   - id: admin.scim
     title: "Provision and deprovision users and groups with SCIM 2.0"
@@ -522,7 +537,7 @@ capabilities:
     stage: D2
     roles: [tenant_admin]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Entra ID and Okta"
     surfaces:
       console: [/settings/sign-in]
@@ -533,15 +548,19 @@ capabilities:
       - test: internal/identity.TestEntraProvisioningSequence
         asserts: "the documented requests of Entra ID in their order create, change and close a person"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestOktaProvisioningSequence
         asserts: "the documented requests of Okta in their order create, change and close a person"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestDeprovisioningEndsEverythingAtOnce
         asserts: "closing a person ends sessions, tokens and roles with the same request"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/identity.TestAnotherProviderCannotNameAPersonOfTheDirectory
         asserts: "a second identity provider cannot sign in as somebody whom the directory provisioned"
         kind: stand_in
+        run: ci-51828660235
     unproven: "Never used with a real directory. The requests of Entra ID and Okta are replayed from their documentation."
   - id: tenancy.isolation
     title: "Keep the records of each tenant separate"
@@ -1343,21 +1362,27 @@ capabilities:
       - test: internal/scan.TestAScanOfChangesTouchesOnlyWhatChanged
         asserts: "a scan that goes by a feed of changes stores, reads and asks the permissions of what the feed named and of nothing else"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/scan.TestWhatChangesDuringAListingIsReadAfterwards
         asserts: "what changes while a complete listing runs is found by the next scan of changes"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/scan.TestAnInterruptedScanOfChangesLosesAndRepeatsNothing
         asserts: "the place in the feed moves only when the feed was read to its end; stopped three times, the result is the same"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/scan.TestALostPlaceInTheFeedListsEverything
         asserts: "when the provider forgot the place, the source is listed completely and a new place is taken"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/scan.TestAFeedThatDeletesMostOfASourceIsNotBelieved
         asserts: "a feed that deletes most of a source removes nothing; the source is asked itself, and a person decides"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/sources.TestTheSchedulerGoesByTheFeedOfChanges
         asserts: "scheduled scans go by the feed, list completely once a week and after an edit of the scope"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/scan.TestEveryObjectHasAnHonestState
         asserts: "a second scan of an unchanged store reads nothing again"
         kind: stand_in
@@ -2108,7 +2133,7 @@ capabilities:
     stage: D1
     roles: [ai_developer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "an application that exports data to a partner"
     surfaces:
       docs: [docs/reference/decision-api.md, docs/operators/channels/applications.md]
@@ -2116,15 +2141,19 @@ capabilities:
       - test: internal/gateway.TestVerdictIsBoundToEverything
         asserts: "a verdict fails for other bytes, another destination, application, purpose or policy, and after it expired"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestAsyncInspectionOfALargeFileInParts
         asserts: "a large file is sent in parts, inspected and judged as a whole"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestAsyncResumesAfterRestart
         asserts: "an inspection that was cut off by a restart goes on and reports one result"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestNoContentInRecordsOrErrors
         asserts: "neither records nor errors repeat what was sent"
         kind: stand_in
+        run: ci-51828660235
     unproven: "Only applications written here called it. The client libraries are not published."
     support:
       group: "channel"
@@ -2139,7 +2168,7 @@ capabilities:
     stage: D4
     roles: [platform_admin, security_analyst]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Squid"
     surfaces:
       cli: ["datactl gateway"]
@@ -2148,16 +2177,19 @@ capabilities:
       - test: internal/gateway.TestTheFirstPolicyLeavesTheWebUsable
         asserts: "with the first policy, browsing goes on, and card numbers, tokens and files for places that nobody approved are blocked"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestICAPValuesSplitAcrossChunksPreviewsAndEncodings
         asserts: "a value is found however the proxy cuts, compresses or previews the body"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestICAPWhatCannotBeReadIsNotAllowedUnseen
         asserts: "a body that cannot be read is judged as unreadable, never as clean"
         kind: stand_in
+        run: ci-51828660235
       - test: lab/channels.TestSquidSendsUploadsThroughTheGateway
         asserts: "a real Squid sends uploads, addresses and downloads to the gateway and blocks what it refuses; the receiver gets nothing"
         kind: real
-    unproven: "Not tried with a commercial secure web gateway. ICAP over TLS was not tried with Squid, whose Debian build crashes on it. HTTPS is visible only where the proxy decrypts it."
+    unproven: "Not tried with a commercial secure web gateway. ICAP over TLS was not tried with Squid, whose Debian build crashes on it. HTTPS is visible only where the proxy decrypts it. The Squid test ran on Docker Desktop; its run on a Linux host is new in CI and was not yet seen to pass."
     support:
       group: "channel"
       name: "Web proxies (ICAP)"
@@ -2199,7 +2231,7 @@ capabilities:
     stage: D4
     roles: [security_analyst, platform_admin]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Postfix"
     surfaces:
       api: [list-mail-holds, get-mail-hold, release-mail-hold, refuse-mail-hold, gateway-mail-sync]
@@ -2209,24 +2241,37 @@ capabilities:
       - test: internal/gateway.TestTheFirstPolicyLeavesMailUsable
         asserts: "with the first policy, a letter to a customer arrives, and card numbers, tokens and unreadable attachments are refused"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestMailHoldReleaseRefuseExpire
         asserts: "held mail is delivered only after a release, never after a refusal or the end of the time"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestMailAcceptedMessageSurvivesAKillBeforeDelivery
         asserts: "a message that was accepted is delivered after a crash, once"
         kind: stand_in
+        run: ci-51828660235
       - test: internal/gateway.TestMailLostAnswerIsNotSentAgainBlindly
         asserts: "when the answer of the next hop is lost, a person decides instead of a second delivery"
+        kind: stand_in
+        run: ci-51828660235
+      - test: internal/gateway.TestReviewersAreAskedAboutHeldMailOnce
+        asserts: "the people who may release held mail are told once for each hold and round, and the sender is not when the rule wants somebody else"
+        kind: stand_in
+      - test: internal/gateway.TestAMovedQueueIsTakenOver
+        asserts: "a queue moved with its state directory is carried on by the same copy"
+        kind: stand_in
+      - test: internal/gateway.TestAQueueOfAnotherGatewayIsRefusedWithAReason
+        asserts: "a queue that a gateway cannot open stops the relay with the reason and is left as it was"
         kind: stand_in
       - test: lab/channels.TestPostfixHandsMailToTheGateway
         asserts: "a real Postfix hands mail over and gets it back; a held message is delivered once after its release"
         kind: real
-    unproven: "Microsoft 365 and Google Workspace were not tried. The console has no page for held mail. TLS was tested against peers written here."
+    unproven: "Microsoft 365 and Google Workspace were not tried, and their sending addresses are shared by all their customers, which the relay cannot tell apart. The console has no page for held mail. TLS was tested against peers written here. The Postfix test ran on Docker Desktop; its run on a Linux host is new in CI and was not yet seen to pass."
     support:
       group: "channel"
       name: "Outgoing mail (SMTP relay)"
       tried: "Postfix 3.7"
-      works: "Decisions for each recipient, refusal, hold and release, delivery after a crash without loss or duplicate"
+      works: "Decisions for each recipient, refusal, hold and release with the reviewers told, delivery after a crash without loss or duplicate"
       partial: "Release through the API only"
       missing: "Microsoft 365 and Google Workspace set up and tried"
   - id: dlp.integrations

@@ -215,11 +215,11 @@ What datactl does with each data source and channel, and what that has been trie
 | Model requests through the gateway | implemented | stand-in | A model double written here |
 | MCP tools through the gateway | implemented | real counterpart | Official MCP Go SDK; test tool servers |
 | File upload through the gateway | implemented | stand-in | Test receivers |
-| Applications (decision API, Go and TypeScript clients) | implemented | none | Partner exports written for the test |
-| Web proxies (ICAP) | implemented | none | Squid 5.7 |
+| Applications (decision API, Go and TypeScript clients) | implemented | stand-in | Partner exports written for the test |
+| Web proxies (ICAP) | implemented | stand-in | Squid 5.7 |
 | Managed browsers | planned | none | Nothing |
 | Endpoints | planned | none | Nothing |
-| Outgoing mail (SMTP relay) | implemented | none | Postfix 3.7 |
+| Outgoing mail (SMTP relay) | implemented | stand-in | Postfix 3.7 |
 | Existing security controls | planned | none | Nothing |
 | Inbox | implemented | real counterpart | datactl with PostgreSQL 16 |
 | Email (SMTP) | implemented | stand-in | Stand-in receivers on the same machine |
@@ -280,7 +280,7 @@ What datactl does with each data source and channel, and what that has been trie
 
 | | |
 |---|---|
-| Works | Decisions for each recipient, refusal, hold and release, delivery after a crash without loss or duplicate |
+| Works | Decisions for each recipient, refusal, hold and release with the reviewers told, delivery after a crash without loss or duplicate |
 | Partial | Release through the API only |
 | Missing or unproven | Microsoft 365 and Google Workspace set up and tried |
 | Ledger row | `dlp.email` |

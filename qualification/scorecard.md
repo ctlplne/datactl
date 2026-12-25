@@ -10,7 +10,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 |---|---:|---:|---:|---:|
 | access | 1 | 2 | 1 | 4 |
 | activity | 0 | 3 | 0 | 3 |
-| admin | 0 | 8 | 5 | 13 |
+| admin | 0 | 5 | 8 | 13 |
 | ai | 0 | 5 | 1 | 6 |
 | assistant | 1 | 0 | 0 | 1 |
 | audit | 0 | 0 | 1 | 1 |
@@ -33,7 +33,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 12 | 11 | 32 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 30 | 56 | 32 | 118 |
+| **all** | 30 | 53 | 35 | 118 |
 
 ## Rows by strongest evidence
 
@@ -41,14 +41,14 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 |---|---:|---:|---:|---:|---:|
 | access | 2 | 0 | 0 | 2 | 4 |
 | activity | 0 | 0 | 0 | 3 | 3 |
-| admin | 7 | 0 | 0 | 6 | 13 |
+| admin | 12 | 0 | 1 | 0 | 13 |
 | ai | 2 | 0 | 2 | 2 | 6 |
 | assistant | 0 | 0 | 0 | 1 | 1 |
 | audit | 1 | 0 | 0 | 0 | 1 |
 | cases | 1 | 0 | 1 | 0 | 2 |
 | change | 2 | 0 | 0 | 0 | 2 |
 | classify | 5 | 0 | 1 | 1 | 7 |
-| dlp | 0 | 0 | 0 | 6 | 6 |
+| dlp | 0 | 0 | 3 | 3 | 6 |
 | evidence | 1 | 0 | 0 | 0 | 1 |
 | identity | 1 | 0 | 0 | 1 | 2 |
 | install | 2 | 0 | 4 | 0 | 6 |
@@ -64,7 +64,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 0 | 0 | 1 | 1 |
 | sources | 12 | 2 | 4 | 14 | 32 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 47 | 2 | 18 | 51 | 118 |
+| **all** | 52 | 2 | 22 | 42 | 118 |
 
 Rows in total: 118.
 
@@ -73,9 +73,9 @@ Rows in total: 118.
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
-| high | 8 | 0 | 11 | 0 |
-| medium | 1 | 5 | 10 | 0 |
-| low | 3 | 5 | 2 | 0 |
+| high | 7 | 0 | 12 | 0 |
+| medium | 1 | 0 | 15 | 0 |
+| low | 3 | 4 | 3 | 0 |
 
 ## Open findings
 
@@ -83,7 +83,6 @@ Rows in total: 118.
 |---|---|---|
 | F-0023 | high | Detectors are not accurate enough |
 | F-0024 | high | Console has no screens for large parts of the product |
-| F-0032 | high | Helm: turning on the gateway with TLS did not finish on kind |
 | F-0040 | high | No connector or channel has run against a real commercial service |
 | F-0041 | high | No seven-day run, scale run or latency measurement |
 | F-0042 | high | No multi-host failover or disaster recovery has been run |
@@ -99,5 +98,6 @@ Rows in total: 118.
 | Run | Commit | Result |
 |---|---|---|
 | ci-51813436319 | ac65bd3 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success |
-| ci-51808664727 | b0c7505 | chart failure |
+| ci-51828660235 | b466d52 | go success, packaging success, connectors success, directories success, console failure, lint success, supply_chain success, walkthrough success |
+| ci-51828660193 | b466d52 | chart success |
 | trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

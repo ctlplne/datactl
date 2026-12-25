@@ -4,13 +4,18 @@
 package main
 
 import (
+	"archive/tar"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"slices"
 
@@ -23,6 +28,7 @@ const usage = `usage:
   datactl-qual check [qualification-dir]
   datactl-qual matrix [qualification-dir]
   datactl-qual scorecard [qualification-dir]
+  datactl-qual cite RUN [qualification-dir]
   datactl-qual accuracy --corpus FILE [--mode inline|inspection] [--json]
   datactl-qual documents --files DIR --labels FILE [--json]`
 
@@ -41,6 +47,8 @@ func main() {
 		err = generate(os.Args[2:], qual.SupportMatrixPage, qual.SupportMatrix)
 	case "scorecard":
 		err = generate(os.Args[2:], qual.ScorecardPage, qual.Scorecard)
+	case "cite":
+		err = cite(ctx, os.Args[2:])
 	case "accuracy":
 		err = accuracy(ctx, os.Args[2:])
 	case "documents":
@@ -90,6 +98,85 @@ func generate(args []string, page string, render func(string) (string, error)) e
 	}
 	fmt.Println("wrote", page)
 	return nil
+}
+
+// cite enters a run that runs.yaml describes as evidence for what ran in it.
+func cite(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("name the run")
+	}
+	dir := "qualification"
+	if len(args) > 1 {
+		dir = args[1]
+	}
+	commit, err := qual.Commit(dir, args[0])
+	if err != nil {
+		return err
+	}
+	then, err := os.MkdirTemp("", "datactl-qual-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(then) }()
+	if err := treeOf(ctx, filepath.Dir(filepath.Clean(dir)), commit, then); err != nil {
+		return fmt.Errorf("read commit %s: %w", commit, err)
+	}
+	c, err := qual.Cite(dir, args[0], then)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "capabilities.yaml"), c.Text, 0o644); err != nil { //nolint:gosec // a public ledger
+		return err
+	}
+	fmt.Printf("%d more proofs passed in %s\n", c.Proofs, args[0])
+	for _, id := range c.Real {
+		fmt.Printf("%s has real evidence and is not called verified\n", id)
+	}
+	return nil
+}
+
+// treeOf writes the files of a commit into a directory.
+func treeOf(ctx context.Context, repo, commit, into string) error {
+	root, err := os.OpenRoot(into) // no file leaves it, whatever its name is
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "archive", "--format=tar", commit) //nolint:gosec // a commit id by its form
+	cmd.Stderr = os.Stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	for t := tar.NewReader(pipe); ; {
+		h, err := t.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			_ = cmd.Wait()
+			return err
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		b, err := io.ReadAll(t)
+		if err == nil {
+			err = root.MkdirAll(path.Dir(h.Name), 0o700)
+		}
+		if err == nil {
+			err = root.WriteFile(h.Name, b, 0o600)
+		}
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return err
+		}
+	}
+	return cmd.Wait()
 }
 
 func accuracy(ctx context.Context, args []string) error {
