@@ -48,6 +48,9 @@ func (sp digitIDSpec) detector() *detector {
 				continue
 			}
 			prior := sp.priorBare
+			if grouped && sp.class == "personal.gov_id.ch_ahv" {
+				prior = priorBareDigits // the dotted layout is the Swiss one
+			}
 			e := newEv(prior)
 			if grouped {
 				e.pos("format", "grouping follows the usual layout", wGrouping+0.6)
@@ -63,6 +66,14 @@ func (sp digitIDSpec) detector() *detector {
 				} else {
 					e.neg("checksum", sp.checkName+" failed", wChecksumFail)
 				}
+			}
+			if sp.class == "personal.gov_id.ch_ahv" && grouped {
+				e.pos("format", "the 756.xxxx.xxxx.xx layout, which a product barcode is never written in", 2.6)
+			}
+			if sp.class == "personal.gov_id.ch_ahv" {
+				// Every EAN-13 barcode starting 756 passes the same check, so a
+				// column of passing values proves nothing about the class.
+				e.sig = append(e.sig, classify.Signal{Kind: "shared_shape", Detail: "the check digit is the EAN-13 check that every product barcode passes", Weight: 0})
 			}
 			c.fieldEv(e, sp.class, true)
 			c.ctxEv(e, sp.class, d.start, d.end)
@@ -125,7 +136,7 @@ var digitIDSpecs = []digitIDSpec{
 	{class: "personal.gov_id.pl_pesel", id: "personal.gov_id.pl_pesel/weights", title: "Polish PESEL", explain: "Eleven digits with a valid check digit and an encoded birth date.",
 		ns: []int{11}, shapes: [][]int{{6, 5}}, seps: " -.", priorBare: priorBareDigits, check: peselValid, checkName: "PESEL check digit and date", mod: 10 * 12, wideChars: 11, locales: []string{"pl"}},
 	{class: "personal.gov_id.ch_ahv", id: "personal.gov_id.ch_ahv/ean13", title: "Swiss AHV number", explain: "Thirteen digits starting 756 with a valid EAN-13 check digit.",
-		ns: []int{13}, shapes: [][]int{{3, 4, 4, 2}}, seps: " -.", priorBare: priorBareDigits, check: ahvValid, checkName: "AHV EAN-13 check", mod: 10 * 20, wideChars: 16, locales: []string{"de-CH", "fr-CH", "it-CH"}},
+		ns: []int{13}, shapes: [][]int{{3, 4, 4, 2}}, seps: " -.", priorBare: priorBareDigits - 3.5, check: ahvValid, checkName: "AHV EAN-13 check", mod: 10 * 20, wideChars: 16, locales: []string{"de-CH", "fr-CH", "it-CH"}},
 	{class: "personal.gov_id.za_id", id: "personal.gov_id.za_id/luhn", title: "South African ID", explain: "Thirteen digits with a birth date, citizenship digit and Luhn check.",
 		ns: []int{13}, shapes: [][]int{{6, 4, 3}}, seps: " -.", priorBare: priorBareDigits, check: zaIDValid, checkName: "ID date, citizenship and Luhn check", mod: 10 * 12, wideChars: 13, locales: []string{"en-ZA", "af"}},
 	{class: "personal.gov_id.jp_my_number", id: "personal.gov_id.jp_my_number/mod11", title: "Japanese My Number", explain: "Twelve digits with a valid mod 11 check digit.",
@@ -293,6 +304,10 @@ func einDetector() *detector {
 			}
 			c.fieldEv(e, class, true)
 			c.ctxEv(e, class, d.start, d.end)
+			if !e.labelled && grouped && einPrefixes[atoi(digits[:2])] && c.wholeValue(d.start, d.end) && c.field != nil && !c.field.empty && c.field.generic == "" && c.field.other == "" {
+				e.pos("structure", "a cell that holds only two digits, a dash and seven digits with an IRS prefix", 3.4)
+				e.labelled = true
+			}
 			if !e.labelled {
 				continue
 			}

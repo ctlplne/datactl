@@ -416,7 +416,7 @@ func (c *ctx) ctxEv(e *ev, class string, start, end int) {
 			}
 		}
 	}
-	if h, ok := c.nearHit("neg.numeric", start, end); ok && strictClass[class] && !e.adjacent && !disableNeg && c.standaloneWord(h) && c.sameLine(h.Start, h.End, start, end) {
+	if h, ok := c.nearHit("neg.numeric", start, end); ok && strictClass[class] && class != "network.private_ip" && class != "personal.ip_address" && !e.adjacent && !disableNeg && c.standaloneWord(h) && c.sameLine(h.Start, h.End, start, end) {
 		e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" marks an order, version or reference number", wNegContext)
 	}
 	if class == "personal.geolocation" {
@@ -474,6 +474,11 @@ func (c *ctx) report(emit func(classify.Match), class string, start, end int, e 
 	if st == "" {
 		st = classify.StateUnknown
 	}
+	if st == classify.StateTest && p > capTestValue && fixtureClass(class) && e.sampleValue(class) {
+		// A published test value or a value in a fixture is known not to be
+		// live. It stays visible as a weak possibility, below the finding floor.
+		p = capTestValue
+	}
 	if p < minEmit {
 		// Values in a non-live state (published test values, labelled fillers,
 		// masked, tokenised or anonymised values) are reported with a floor
@@ -487,6 +492,32 @@ func (c *ctx) report(emit func(classify.Match), class string, start, end int, e 
 		Class: class, Start: start, End: end, Confidence: p,
 		Signals: e.sig, Contrary: e.con, State: st,
 	})
+}
+
+// capTestValue keeps documented test values and fixture values below the
+// default floor of a finding; the engine still counts them as possible.
+const capTestValue = 0.45
+
+// fixtureClass lists the classes whose published test values are not findings:
+// card and account numbers, secrets and the SSN. Other classes keep their
+// confidence in the test state; a passport specimen is still a passport.
+func fixtureClass(class string) bool {
+	return strings.HasPrefix(class, "payment.") || class == "personal.email" || class == "personal.name" || strings.HasPrefix(class, "financial.") || strings.HasPrefix(class, "credential.") || class == "personal.gov_id.us_ssn"
+}
+
+// sampleValue reports that the test state rests on the value itself (a
+// published test number, a filler) or on a fixture name, not only on a word
+// such as "test" somewhere near the value.
+func (e *ev) sampleValue(_ string) bool {
+	for _, s := range e.sig {
+		// A published test number alone does not make a fixture: a card in a
+		// payment file may be a test card and still be data to protect. The
+		// name of the file, table or key must say so too.
+		if s.Kind == "test_context" && strings.HasPrefix(s.Detail, "field or container name") {
+			return true
+		}
+	}
+	return false
 }
 
 // detector adapts a function to classify.Detector.
@@ -545,7 +576,7 @@ func allDetectors() []*detector {
 // detectorLists names the detector groups in the order Builtin returns them.
 var detectorLists = []func() []*detector{
 	contactDetectors, identityDetectors, govIDDetectors, financeDetectors,
-	healthDetectors, secretDetectors, documentDetectors, attrDetectors, bundleDetectors,
+	healthDetectors, secretDetectors, documentDetectors, employeeCodeDetectors, attrDetectors, bundleDetectors,
 }
 
 // genericContext lists the shared label sets that also speak for a class: an
@@ -654,6 +685,8 @@ func (c *ctx) cached(key string, run func(*ctx, func(classify.Match))) []classif
 	c.memo[key] = out
 	return out
 }
+
+func employeeCodeDetectors() []*detector { return []*detector{employeeCodeDetector()} }
 
 func bundleDetectors() []*detector { return []*detector{bundleDetector()} }
 

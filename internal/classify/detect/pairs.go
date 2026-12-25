@@ -319,7 +319,7 @@ func (c *ctx) pairEv(e *ev, class string, start int) {
 	if c.in.Field != "" {
 		return
 	}
-	if f := c.fieldAt(start); f != nil {
+	if f := c.fieldAt(start); f != nil && (!strictClass[class] || c.startsValue(start)) {
 		c.fieldEvInfo(e, class, strictClass[class], f)
 	}
 }

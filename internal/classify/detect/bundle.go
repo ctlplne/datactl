@@ -21,15 +21,14 @@ type bundleRule struct {
 // matching rule wins. Reasoning: a name with a date of birth identifies most
 // people; adding a postcode removes almost all remaining doubt. A date of birth
 // with a full address identifies a household member without the name. A name
-// with an address and a phone number or email is a complete contact record.
-// Quasi-identifiers (age, geolocation) alone never form a bundle.
+// with an address, a phone number or an email is a contact record, not an
+// identifying bundle: customer exports and payroll sheets hold such rows by the
+// thousand. Quasi-identifiers (age, geolocation) alone never form a bundle.
 var bundleRules = []bundleRule{
 	{"name, date of birth and address", [][]string{{"personal.name"}, {"personal.dob"}, {"personal.address"}}, 4.2},
 	{"name and government identifier", [][]string{{"personal.name"}, {"personal.gov_id."}}, 3.4},
 	{"name and date of birth", [][]string{{"personal.name"}, {"personal.dob"}}, 2.6},
 	{"date of birth and address", [][]string{{"personal.dob"}, {"personal.address"}}, 2.2},
-	{"name, address and a contact point", [][]string{{"personal.name"}, {"personal.address"}, {"personal.email", "personal.phone"}}, 2.8},
-	{"name, email and phone", [][]string{{"personal.name"}, {"personal.email"}, {"personal.phone"}}, 1.8},
 	{"date of birth and government identifier", [][]string{{"personal.dob"}, {"personal.gov_id."}}, 3.0},
 }
 

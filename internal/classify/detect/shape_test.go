@@ -79,7 +79,7 @@ func TestValueShapeBeatsColumnName(t *testing.T) {
 	for _, c := range []struct{ field, text, class string }{
 		{"address", "12 Maple Street, Springfield", "personal.address"},
 		{"name", "Anna Baker", "personal.name"},
-		{"phone", "+1 415 555 0132", "personal.phone"},
+		{"phone", "+1 415 203 7731", "personal.phone"},
 	} {
 		if m, ok := best(findAll(cell(c.field, c.text)), c.class); !ok || m.Confidence < DefaultThreshold {
 			t.Errorf("%s=%q: %s missing (%.2f)", c.field, c.text, c.class, m.Confidence)

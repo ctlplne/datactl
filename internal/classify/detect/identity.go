@@ -27,18 +27,18 @@ var monthNames = func() map[string]int {
 			m[s] = n
 		}
 	}
-	add(1, "january", "jan", "januar", "janvier", "janv", "enero", "gennaio", "gen", "janeiro", "januari", "styczeń", "stycznia", "जनवरी")
-	add(2, "february", "feb", "februar", "février", "fevrier", "févr", "febrero", "febbraio", "fevereiro", "februari", "luty", "lutego", "फरवरी")
-	add(3, "march", "mar", "märz", "maerz", "mars", "marzo", "março", "marco", "maart", "mrt", "marzec", "marca", "मार्च")
-	add(4, "april", "apr", "avril", "avr", "abril", "aprile", "kwiecień", "kwietnia", "अप्रैल")
-	add(5, "may", "mai", "mayo", "maggio", "mag", "maio", "mei", "maj", "maja", "मई")
-	add(6, "june", "jun", "juni", "juin", "junio", "giugno", "giu", "junho", "czerwiec", "czerwca", "जून")
-	add(7, "july", "jul", "juli", "juillet", "juil", "julio", "luglio", "lug", "julho", "lipiec", "lipca", "जुलाई")
-	add(8, "august", "aug", "août", "aout", "agosto", "ago", "augustus", "augusti", "sierpień", "sierpnia", "अगस्त")
-	add(9, "september", "sep", "sept", "septembre", "septiembre", "settembre", "set", "setembro", "wrzesień", "września", "सितंबर", "सितम्बर")
-	add(10, "october", "oct", "okt", "oktober", "octobre", "octubre", "ottobre", "ott", "outubro", "październik", "października", "अक्टूबर")
-	add(11, "november", "nov", "novembre", "noviembre", "novembro", "listopad", "listopada", "नवंबर", "नवम्बर")
-	add(12, "december", "dec", "dez", "dezember", "décembre", "decembre", "diciembre", "dic", "dicembre", "dezembro", "december", "grudzień", "grudnia", "दिसंबर", "दिसम्बर")
+	add(1, "يناير", "كانون الثاني", "january", "jan", "januar", "janvier", "janv", "enero", "gennaio", "gen", "janeiro", "januari", "styczeń", "stycznia", "जनवरी")
+	add(2, "فبراير", "شباط", "february", "feb", "februar", "février", "fevrier", "févr", "febrero", "febbraio", "fevereiro", "februari", "luty", "lutego", "फरवरी")
+	add(3, "مارس", "آذار", "march", "mar", "märz", "maerz", "mars", "marzo", "março", "marco", "maart", "mrt", "marzec", "marca", "मार्च")
+	add(4, "أبريل", "نيسان", "april", "apr", "avril", "avr", "abril", "aprile", "kwiecień", "kwietnia", "अप्रैल")
+	add(5, "مايو", "أيار", "may", "mai", "mayo", "maggio", "mag", "maio", "mei", "maj", "maja", "मई")
+	add(6, "يونيو", "حزيران", "june", "jun", "juni", "juin", "junio", "giugno", "giu", "junho", "czerwiec", "czerwca", "जून")
+	add(7, "يوليو", "تموز", "july", "jul", "juli", "juillet", "juil", "julio", "luglio", "lug", "julho", "lipiec", "lipca", "जुलाई")
+	add(8, "أغسطس", "آب", "august", "aug", "août", "aout", "agosto", "ago", "augustus", "augusti", "sierpień", "sierpnia", "अगस्त")
+	add(9, "سبتمبر", "أيلول", "september", "sep", "sept", "septembre", "septiembre", "settembre", "set", "setembro", "wrzesień", "września", "सितंबर", "सितम्बर")
+	add(10, "أكتوبر", "تشرين الأول", "october", "oct", "okt", "oktober", "octobre", "octubre", "ottobre", "ott", "outubro", "październik", "października", "अक्टूबर")
+	add(11, "نوفمبر", "تشرين الثاني", "november", "nov", "novembre", "noviembre", "novembro", "listopad", "listopada", "नवंबर", "नवम्बर")
+	add(12, "ديسمبر", "كانون الأول", "december", "dec", "dez", "dezember", "décembre", "decembre", "diciembre", "dic", "dicembre", "dezembro", "december", "grudzień", "grudnia", "दिसंबर", "दिसम्बर")
 	return m
 }()
 
@@ -592,6 +592,10 @@ func addressDetector() *detector {
 			}
 			c.fieldEv(e, class, false)
 			c.ctxEv(e, class, start, full)
+			if c.bizPlace(start) {
+				e.neg("negative_term", "the text says where the organisation is: an office or shop address, not a person's", 3.6)
+				e.labelled = false
+			}
 			if c.neighborIs("personal.name") {
 				e.pos("structure", "the record also holds a name field", 0.4)
 			}
@@ -622,6 +626,11 @@ func addressDetector() *detector {
 		for _, h := range c.hitsOf("addr.suffix") {
 			if s, e, ok := c.addressAround(h, true); ok {
 				report(s, e, -2.0, "street name with a street suffix and a house number", !weakSuffix[strings.TrimLeft(c.s.Lower[h.Start:h.End], "~")])
+			}
+		}
+		if hasNonASCII(t) {
+			for _, m := range scriptAddrRe.FindAllStringIndex(t, 6) {
+				report(m[0], m[1], -1.8, "a house or street word, a number, a place and a postal code in Devanagari or Arabic", true)
 			}
 		}
 		if len(c.hitsOf("addr.pobox")) > 0 {
@@ -798,3 +807,28 @@ func referenceBefore(low string, ns int) bool {
 // weakSuffix lists compound endings that name places other than streets
 // about as often ("Bahnhof 12", "Marktplatz" is a street but "Zeile" is not).
 var weakSuffix = toSet("hof", "berg", "markt", "tor", "brücke", "zeile", "kai", "promenade", "steig", "stieg", "pfad", "ufer")
+
+// scriptAddrRe covers the address layouts of Hindi and Arabic text: a house or
+// street word, a number, the place and a six-digit PIN code or five-digit
+// postal code.
+var scriptAddrRe = regexp.MustCompile(`(?:(?:मकान|फ्लैट|प्लॉट|घर|गली|मार्ग|रोड)[ \t]*(?:नं\.?|संख्या)?[ \t]*[0-9०-९]+[^\n]{0,70}?[0-9]{6})|(?:(?:شارع|طريق|حي)[^\n0-9]{2,50}[0-9]{1,4}[^\n0-9]{0,40}[0-9]{5})`)
+
+// bizPlace reports wording that places an organisation just before start: "our
+// office is at", "visit us", "Anfahrt". It looks back over the sentence or two
+// before the value and a little after, in the same paragraph.
+func (c *ctx) bizPlace(start int) bool {
+	hs := c.hitsOf("biz.place")
+	if len(hs) == 0 {
+		return false
+	}
+	lo := max(0, start-220)
+	if k := strings.LastIndex(c.text[lo:start], "\n\n"); k >= 0 {
+		lo += k
+	}
+	for _, h := range hs {
+		if h.End > lo && h.Start < start+40 {
+			return true
+		}
+	}
+	return false
+}

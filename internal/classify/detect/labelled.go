@@ -48,6 +48,9 @@ func labelledDetector(sp labelSpec) *detector {
 			if !e.labelled {
 				return
 			}
+			if sp.class == "payment.expiry" && !c.field.hasClass(sp.class) && strings.Contains(c.s.Lower[max(0, vs-16):vs], "valid ") && !c.near(ctxSet("payment.pan"), vs, ve) && !c.near("card.brand", vs, ve) {
+				return // "valid until 07/2027" of an offer, a pass or a licence is no card expiry
+			}
 			if sp.validate != nil {
 				if sp.validate(val) {
 					e.pos("structure", sp.structure, wStructure)

@@ -322,12 +322,12 @@ func cryptoDetector() *detector {
 	})
 }
 
-var amountRe = regexp.MustCompile(`^\s*[-+(]?[$€£¥₹]?\s?[0-9]{1,3}(?:[,. \x{202f}\x{00a0}][0-9]{3})*(?:[.,][0-9]{1,2})?|^\s*[-+(]?[$€£¥₹]?\s?[0-9]+(?:[.,][0-9]{1,2})?`)
+var amountRe = regexp.MustCompile(`^\s*[-+(]?[$€£¥₹]?\s?(?:[0-9]{1,3}(?:[,. \x{202f}\x{00a0}][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)`)
 var amountEndRe = regexp.MustCompile(`[0-9]+(?:[.,][0-9]{1,2})?(?:[,. \x{202f}\x{00a0}][0-9]{3})*\s*$`)
 
 func transactionDetector() *detector {
 	class := "financial.transaction"
-	return newDetector(class+"/amount", "context", "Transaction amount", "A currency amount in a transaction record or beside transaction wording.", 64, []string{class}, func(c *ctx, emit func(classify.Match)) {
+	return newDetector(class+"/amount", "context", "Transaction amount", "A currency amount in a transaction record or beside transaction wording, or a dated row of an account statement.", 256, []string{class}, func(c *ctx, emit func(classify.Match)) {
 		report := func(a, b int, cur bool) {
 			e := newEv(-3.0)
 			if cur {
@@ -338,12 +338,19 @@ func transactionDetector() *detector {
 			if !e.labelled {
 				return
 			}
+			if c.productContext() {
+				e.neg("structure", "the table holds products: an amount here is a price, not a transaction", 3.6)
+			}
 			if c.neighborIs("financial.", "personal.name", "personal.gov_id") {
 				e.pos("structure", "the record also holds an account or person field", 0.8)
+			}
+			if c.neighborIs("financial.transaction") && e.logit < 0 {
+				e.pos("structure", "the table also has balance, debit or credit columns", 1.8)
 			}
 			c.testFieldEv(e)
 			c.report(emit, class, a, b, e, 0.85)
 		}
+		c.statementRows(emit)
 		for _, sp := range c.valueSpans(class) {
 			a, b := sp.a, sp.b
 			if loc := amountRe.FindStringIndex(c.text[a:b]); loc != nil && loc[1] > 0 && (a+loc[1] == b || cutCurrency(c.text[a+loc[1]:b])) {
@@ -394,4 +401,66 @@ func (c *ctx) neighborIs(patterns ...string) bool {
 		}
 	}
 	return false
+}
+
+// statementRowRe is a row of an account statement: a date, a description, an
+// optional debit or credit mark, an amount and the running balance.
+var statementRowRe = regexp.MustCompile(`^(?:[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}\.? \p{L}{3,12}\.? [0-9]{4}|[0-9]{4}年[0-9]{1,2}月[0-9]{1,2}日)\s+\S.*?\s+(?:[DCSH]\s+)?[-+]?[0-9][0-9., ]*[.,][0-9]{2}\s+[-+]?[0-9][0-9., ]*[.,][0-9]{2}\s*$`)
+
+// statementRows reports the rows of an account statement as transaction
+// records: three rows or more that pair a date with an amount and a balance
+// make a statement, wherever the columns' names went.
+func (c *ctx) statementRows(emit func(classify.Match)) {
+	t := c.text
+	if len(c.s.Lines) < 3 || len(t) < 120 {
+		return
+	}
+	type row struct{ a, b int }
+	var rows []row
+	for i, ls := range c.s.Lines {
+		if i >= 3000 {
+			break
+		}
+		end := len(t)
+		if i+1 < len(c.s.Lines) {
+			end = c.s.Lines[i+1] - 1
+		}
+		a, b := trimSpan(t, ls, end)
+		if b-a < 20 || b-a > 240 || t[a] < '0' || t[a] > '9' || !dateLead(t[a:b]) {
+			continue
+		}
+		if statementRowRe.MatchString(t[a:b]) {
+			rows = append(rows, row{a, b})
+		}
+	}
+	if len(rows) < 3 {
+		return
+	}
+	for _, r := range rows {
+		e := newEv(-1.0)
+		e.pos("structure", "a dated row with an amount and a running balance, one of "+itoa(len(rows))+" rows of a statement", 2.6)
+		e.labelled = true
+		c.fieldEv(e, "financial.transaction", false)
+		c.testFieldEv(e)
+		c.report(emit, "financial.transaction", r.a, r.b, e, 0.9)
+	}
+}
+
+// dateLead reports a line that starts with a date-like token: digits and the
+// separators of a date, then a space or a letter (a month name), not a comma
+// or a semicolon as in a delimited record.
+func dateLead(l string) bool {
+	n := 0
+	for n < len(l) && n < 12 {
+		ch := l[n]
+		if ch >= '0' && ch <= '9' || ch == '.' || ch == '/' || ch == '-' {
+			n++
+			continue
+		}
+		break
+	}
+	if n < 2 || n >= len(l) {
+		return false
+	}
+	return l[n] == ' ' || l[n] >= 0x80 || l[n] >= 'A' && l[n] <= 'z'
 }

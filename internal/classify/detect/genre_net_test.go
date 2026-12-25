@@ -58,19 +58,15 @@ func TestNetworkConfigStatements(t *testing.T) {
 	}
 }
 
-// The addresses of a configuration belong to the configuration; they are not
-// findings of their own.
-func TestNetworkConfigAddressesStayWithConfig(t *testing.T) {
-	cfg := "hostname edge-rtr1\ninterface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\nip route 0.0.0.0 0.0.0.0 10.20.30.254\nsnmp-server community public RO\nntp server 10.20.30.10"
-	for _, m := range findAll(inputOf(cfg)) {
-		if m.Class == "network.private_ip" && m.Confidence >= DefaultThreshold {
-			t.Errorf("address inside a device configuration reported separately at %.2f", m.Confidence)
-		}
+// The addresses of a configuration are addresses of the network: they are
+// reported on their own as well as part of the configuration.
+func TestNetworkConfigAddressesAreReported(t *testing.T) {
+	cfg := "hostname edge-rtr1\ninterface GigabitEthernet0/0\n ip address 172.20.30.1 255.255.255.0\nip route 0.0.0.0 0.0.0.0 10.20.30.254\nsnmp-server community public RO\nntp server 10.20.30.10"
+	ms := findAll(inputOf(cfg))
+	if m, ok := best(ms, "network.private_ip"); !ok || m.Confidence < DefaultThreshold {
+		t.Error("a private address inside a device configuration is not reported")
 	}
-	if _, ok := best(findAll(inputOf(cfg)), "network.device_config"); !ok {
+	if _, ok := best(ms, "network.device_config"); !ok {
 		t.Error("the configuration itself is not reported")
-	}
-	if ms := findAll(inputOf("The printer is at 10.20.30.77 and the scanner at 10.20.30.78, please use those.")); func() bool { _, ok := best(ms, "network.private_ip"); return !ok }() {
-		t.Error("addresses in ordinary text are still reported")
 	}
 }

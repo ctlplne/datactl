@@ -17,6 +17,7 @@ var docTermDefs = []termDef{
 
 func documentDetectors() []*detector {
 	out := documentGenreDetectors()
+	out = append(out, specialDetectors()...)
 	out = append(out, networkConfigDetector(), confidentialMarkingDetector(), sourceCodeDetector())
 	return out
 }
@@ -56,7 +57,7 @@ func confidentialMarkingDetector() *detector {
 			if cs > 0 && (t[cs-1] == '_' || t[cs-1] == '-' && cs > 1 && isAlnum(t[cs-2])) || ce < len(t) && t[ce] == '_' {
 				continue // part of an identifier such as AWS_SECRET_ACCESS_KEY
 			}
-			if n == 1 && len(c.hitsOf("g.priv.marking")) >= 2 {
+			if n == 1 && len(c.hitsOf("g.priv.marking"))+len(c.hitsOf("g.priv.word")) >= 1 {
 				continue // the CONFIDENTIAL of a privileged communication
 			}
 			ls, le := c.lineOf(cs)

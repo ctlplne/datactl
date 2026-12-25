@@ -233,6 +233,7 @@ type Inspection struct {
 	container string
 	neighbors []string
 	tabular   bool
+	hdrPart   string // the sheet or part whose header names are in neighbors
 
 	fields  map[string]*fieldStats
 	agg     map[aggKey]*aggregate
@@ -335,6 +336,7 @@ type aggregate struct {
 	distinct  distinct
 	locations []Location
 	document  bool
+	shared    bool          // the value shape is shared with common non-sensitive codes: no consistency bonus
 	strong    bool          // the field name says outright what the values are
 	digits    map[int]int64 // matched values that are only digits, by number of digits
 }
@@ -368,6 +370,17 @@ func (e *Engine) Inspect(container string, fields []string) *Inspection {
 func (in *Inspection) Segment(s parse.Segment) {
 	if s.Text == "" {
 		return
+	}
+	if s.Kind == parse.KindHeader && !in.tabular {
+		// A file that carries its own header row: the column names seen so
+		// far are the neighbours of the values that follow, as for a table
+		// whose fields were given up front.
+		if s.Loc.Part != in.hdrPart {
+			in.neighbors, in.hdrPart = nil, s.Loc.Part
+		}
+		if f := NormalizeField(s.Field); f != "" && len(in.neighbors) < 256 && !slices.Contains(in.neighbors, f) {
+			in.neighbors = append(in.neighbors, f)
+		}
 	}
 	field := NormalizeField(s.Field)
 	structured := s.Kind == parse.KindCell || s.Kind == parse.KindField
@@ -448,6 +461,9 @@ func (a *aggregate) add(m Match, value string, loc parse.Location) {
 		if s.Kind == "field_name" {
 			a.named = true
 			a.strong = a.strong || s.Weight >= strongName
+		}
+		if s.Kind == "shared_shape" {
+			a.shared = true
 		}
 		note(a.signals, s)
 	}
@@ -642,6 +658,9 @@ func (a *aggregate) confidence(field string, fs *fieldStats, chances map[string]
 	if field == "" || a.document {
 		l = max(l, logit(a.maxConf)-0.5)
 		return sigmoid(l), nil, nil
+	}
+	if a.shared && !a.named {
+		return sigmoid(l), nil, nil // a barcode column that happens to pass the check is not evidence
 	}
 	chance := 0.0
 	for id := range a.detectors {

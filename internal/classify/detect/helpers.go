@@ -307,6 +307,11 @@ func shapeOf(s string) valueShape {
 // class cannot be: a postal address or a person's name is never an e-mail
 // address, URL, IP address or plain number, whatever the column is called.
 func excludedByShape(class string, s string) bool {
+	switch class {
+	case "personal.address", "personal.name", "personal.phone", "personal.dob", "personal.age":
+	default:
+		return false
+	}
 	sh := shapeOf(s)
 	switch class {
 	case "personal.address", "personal.name":

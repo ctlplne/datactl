@@ -25,6 +25,10 @@ func icd10Detector() *detector {
 			}
 			c.fieldEv(e, class, true)
 			c.ctxEv(e, class, a, b)
+			if strings.Contains(code, ".") && c.wholeValue(a, b) && !e.labelled {
+				e.pos("structure", "the whole cell is a dotted ICD-10 code", 2.6)
+				e.labelled = true
+			}
 			if c.near("clinical.context", a, b) {
 				e.pos("context_term", "clinical wording nearby", 1.2)
 				e.labelled = true
@@ -38,6 +42,14 @@ func icd10Detector() *detector {
 		for _, sp := range c.valueSpans(class) {
 			for _, m := range icd10Re.FindAllStringIndex(t[sp.a:sp.b], 8) {
 				emitCode(sp.a+m[0], sp.a+m[1])
+			}
+		}
+		if c.in.Field != "" && len(c.valueSpans(class)) == 0 && (c.in.Kind == "cell" || c.in.Kind == "field") {
+			// A column without a telling name whose cells are dotted ICD-10 codes.
+			if a, b := c.trimmed(); b-a >= 4 && b-a <= 8 && strings.Contains(t[a:b], ".") {
+				if m := icd10Re.FindStringIndex(t[a:b]); m != nil && m[0] == 0 && m[1] == b-a {
+					emitCode(a, b)
+				}
 			}
 		}
 		if !c.hasHits() {
@@ -106,7 +118,7 @@ func conditionDetector() *detector {
 	})
 }
 
-var salaryRe = regexp.MustCompile(`(?i)^[^0-9\n]{0,24}?((?:(?:[$€£¥₹]|usd|eur|gbp|chf|inr|jpy|cad|aud)\s?)?(?:[0-9]{1,3}(?:[,. ][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{4,9})\s?(?:k\b|usd|eur|gbp|€|\$|£)?|(?:[$€£¥₹])\s?[0-9]+(?:[.,][0-9]+)?\s?k?|[0-9]{2,3}\s?k\b|[0-9]+(?:[.,][0-9]+)?\s?(?:万元|万円|万|千円|लाख|हज़ार))`)
+var salaryRe = regexp.MustCompile(`(?i)^[^0-9\n]{0,24}?((?:(?:[$€£¥₹]|usd|eur|gbp|chf|inr|jpy|cad|aud)\s?)?(?:[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3}|[0-9]{1,3}(?:[,. ][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{4,9})\s?(?:k\b|usd|eur|gbp|€|\$|£)?|(?:[$€£¥₹])\s?[0-9]+(?:[.,][0-9]+)?\s?k?|[0-9]{2,3}\s?k\b|[0-9]+(?:[.,][0-9]+)?\s?(?:万元|万円|万|千円|लाख|हज़ार))`)
 
 func compensationDetector() *detector {
 	class := "employment.compensation"

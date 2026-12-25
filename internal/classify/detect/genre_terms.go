@@ -67,7 +67,7 @@ func genreTermDefs() []termDef {
 	return out
 }
 
-var genreVocab = slicesConcat(commonVocab, contractVocab, privilegedVocab, privilegedWordVocab, dealVocab, forecastVocab, researchVocab, exportVocab, performanceVocab, healthDocVocab)
+var genreVocab = slicesConcat(commonVocab, contractVocab, privilegedVocab, privilegedWordVocab, dealVocab, forecastVocab, researchVocab, exportVocab, performanceVocab, healthDocVocab, moreVocab, specialVocab)
 
 func slicesConcat(parts ...[]genreTerm) []genreTerm {
 	var out []genreTerm
@@ -79,6 +79,22 @@ func slicesConcat(parts ...[]genreTerm) []genreTerm {
 
 // commonVocab holds the evidence shared by every genre.
 var commonVocab = []genreTerm{
+	// Headers of a quoted reply: what follows is correspondence, not content.
+	{"g.reply", langTerms{
+		en: " wrote:|wrote:|original message|forwarded message",
+		de: " schrieb |schrieb:|ursprüngliche nachricht|weitergeleitete nachricht",
+		fr: " a écrit|écrit :|message d'origine|message transféré",
+		es: " escribió|escribió:|mensaje original|mensaje reenviado",
+		pt: " escreveu|escreveu:|mensagem original",
+		it: " ha scritto|scritto:|messaggio originale",
+		nl: " schreef|schreef:|oorspronkelijk bericht",
+		pl: " napisał|napisała|oryginalna wiadomość",
+		sv: " skrev |skrev:|ursprungligt meddelande",
+		ja: "さんのメール|のメール：|元のメッセージ",
+		zh: "写道|原始邮件|转发邮件",
+		hi: "ने लिखा",
+		ar: "كتب:|الرسالة الأصلية",
+	}},
 	// Labels that introduce the title line of a letter, e-mail or memo.
 	{"g.label.subject", langTerms{
 		en: "subject|re|regarding|memo|memorandum|title",

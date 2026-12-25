@@ -218,6 +218,9 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 		}
 	}
 	norm := normField(field)
+	if strings.HasSuffix(field, ".name") && norm != "name" {
+		norm = "name" // the key "name" of a nested record: user.name is not user_name
+	}
 	if norm == "" {
 		info.empty = true
 		return info
@@ -277,6 +280,9 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 		case r.shared != "":
 			info.shared, info.term = r.shared, r.term
 		case r.neg:
+			if r.term == "column" && positionalName(norm) {
+				continue // column_1 and column_a are positions, not columns named "column"
+			}
 			info.classNeg = append(info.classNeg, classNegHit{r.class, r.term})
 		default:
 			info.setClass(r.class, fieldHit{term: r.term, strong: r.strong, medium: r.medium})
@@ -299,4 +305,14 @@ func (f *fieldInfo) setClass(class string, h fieldHit) {
 		}
 	}
 	f.classes = append(f.classes, classHit{class, h})
+}
+
+// positionalName reports a name a parser gave a column that had none:
+// column_1, column_a, col3.
+func positionalName(norm string) bool {
+	rest, ok := strings.CutPrefix(norm, "column_")
+	if !ok {
+		return false
+	}
+	return rest != "" && len(rest) <= 3 && !strings.Contains(rest, "_")
 }

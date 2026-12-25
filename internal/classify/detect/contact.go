@@ -3,6 +3,8 @@ package detect
 import (
 	"net/netip"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/classify"
 )
@@ -30,6 +32,17 @@ func emailDetector() *detector {
 		for _, at := range c.s.Ats {
 			ls := at
 			for ls > 0 && at-ls < 64 && isLocalByte(t[ls-1]) {
+				if t[ls-1] >= 0x80 {
+					// A multi-byte character belongs to the local part only if
+					// it is a letter that is not Han or kana: full-width spaces,
+					// colons and ideographs end the address.
+					r, w := utf8.DecodeLastRuneInString(t[:ls])
+					if r == utf8.RuneError || !unicode.IsLetter(r) || isCJKRune(r) {
+						break
+					}
+					ls -= w
+					continue
+				}
 				ls--
 			}
 			for ls < at && (t[ls] == '.' || t[ls] == '-' || t[ls] == '\'') {
@@ -61,6 +74,9 @@ func emailDetector() *detector {
 			e := newEv(priorEmail)
 			e.selfEvident = true
 			e.pos("format", "local part, @ and a domain with a valid top-level label", 1.0)
+			if roleMailbox(local) {
+				e.neg("negative_term", "the local part names a role or a department, not a person", 5.0)
+			}
 			if strings.Contains(local, "*") {
 				e.setState(classify.StateMasked)
 				e.neg("state", "local part is partly masked", wNegContext)
@@ -205,6 +221,15 @@ func (c *ctx) classifyPhone(i, k int) (phoneKind, bool) {
 		pk.cc, pk.nat = "", digits[1:]
 		return pk, true
 	}
+	if grouped && !plus && digits[0] != '0' && n >= 8 && n <= 10 && k-i <= 3 && gs[i].N <= 4 {
+		// A national number written in groups, such as "22 0336298": it counts
+		// only beside a phone label, which the caller checks.
+		if !c.lineHasAt(gs[i].Start) && (!c.hasHits() || !c.near(ctxSet("personal.phone"), gs[i].Start, gs[k].End)) {
+			return phoneKind{}, false
+		}
+		pk.name, pk.prior, pk.cc, pk.nat = "national", -2.8, "", digits
+		return pk, true
+	}
 	if n == 11 && digits[0] == '1' && digits[1] >= '3' && digits[1] <= '9' && (!grouped || c.shapeOK(i, k, [][]int{{3, 4, 4}})) {
 		pk.name, pk.prior, pk.cc, pk.nat = "cn-mobile", -2.6, "86", digits
 		if !grouped {
@@ -275,11 +300,20 @@ func phoneDetector() *detector {
 				e := newEv(pk.prior)
 				e.selfEvident = pk.selfEv
 				e.pos("format", "number layout matches "+pk.name+" phone numbers", wFormat)
+				if c.switchboard(start) {
+					e.neg("negative_term", "a switchboard or reception number: the organisation's line, not a person's", 3.6)
+					e.labelled = false
+				}
 				if pk.selfEv {
 					e.pos("structure", "country code, length and grouping are consistent", wStructure)
 				}
 				c.fieldEv(e, class, true)
 				c.ctxEv(e, class, start, end)
+				if !e.labelled && !pk.selfEv && c.lineHasAt(start) && k > i {
+					// "020 0578773 | name@example.org": a contact line.
+					e.pos("structure", "the line also holds an e-mail address: a contact line", 2.4)
+					e.labelled = true
+				}
 				if !e.labelled && !pk.selfEv {
 					i = k
 					matched = true
@@ -352,13 +386,10 @@ func ipDetector() *detector {
 }
 
 func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
-	if c.netStatements().strong >= 2 {
-		return // addresses in a device configuration belong to that configuration
-	}
 	private := a == 10 || a == 172 && b >= 16 && b <= 31 || a == 192 && b == 168 || a == 169 && b == 254
 	doc := a == 192 && b == 0 && cc == 2 || a == 198 && b == 51 && cc == 100 || a == 203 && b == 0 && cc == 113
 	switch {
-	case a == 0 || a == 127 || a >= 224 || a == 255:
+	case a == 0 || a == 127 || a >= 224 && a < 240 || a == 255:
 		return
 	case private:
 		class := "network.private_ip"
@@ -375,13 +406,14 @@ func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
 			c.fieldEv(e, class, true)
 		}
 		c.ctxEv(e, class, start, end)
+		c.versionEv(e, start, end, false)
 		c.testFieldEv(e)
 		c.report(emit, class, start, end, e, 0)
 	default:
 		class := "personal.ip_address"
 		e := newEv(-2.0)
-		e.pos("format", "valid public dotted quad", 1.0)
-		e.selfEvident = c.aloneOnLine(start, end)
+		e.pos("format", "valid public dotted quad", 2.4)
+		e.selfEvident = true
 		if doc {
 			e.test("test_value", "address is in a documentation range (RFC 5737)")
 			e.setState(classify.StateTest)
@@ -394,8 +426,71 @@ func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
 			c.fieldEv(e, class, true)
 		}
 		c.ctxEv(e, class, start, end)
+		c.versionEv(e, start, end, a <= 31 && b <= 99 && cc <= 99)
 		c.testFieldEv(e)
 		c.report(emit, class, start, end, e, 0)
+	}
+}
+
+// versionEv adds the evidence that a dotted quad is a version or build number:
+// a column named version or build, the word "version", "build" or "release"
+// just before it, a release-notes or changelog file, a heading that is only the
+// number. smallQuad marks four small numbers such as 21.4.9.100.
+func (c *ctx) versionEv(e *ev, start, end int, smallQuad bool) {
+	t := c.text
+	if f := c.fieldAt(start); f != nil && f.generic != "" && !f.test && c.startsValue(start) {
+		e.neg("field_name", "the column name "+f.generic+" says this is a number, not an address", 6.0)
+		e.labelled = false
+		return
+	}
+	ls, _ := c.lineOf(start)
+	head := strings.ToLower(t[max(ls, start-28):start])
+	for _, w := range []string{"version", "build", "release", "ver.", "rev.", "revision", "v.", "changelog", "release notes"} {
+		if k := strings.LastIndex(head, w); k >= 0 && strings.Trim(head[k+len(w):], " :=#v.\t") == "" {
+			e.neg("negative_term", "the word \""+strings.TrimSpace(w)+"\" stands before the number: a version or build", 3.4)
+			return
+		}
+	}
+	if tail := strings.ToLower(t[end:min(len(t), end+16)]); strings.HasPrefix(tail, " and later") || strings.HasPrefix(tail, " or later") {
+		e.neg("negative_term", "\"and later\" follows the number: a version", 3.4)
+		return
+	}
+	cont := c.in.Container
+	if containsAny(cont, "release", "changelog", "change_log", "versions", "version_history") {
+		e.neg("negative_term", "the file is a set of release notes or a changelog", 2.4)
+	}
+	if smallQuad {
+		e.neg("format", "four small numbers read as a build number", 0.8)
+	}
+	if start > 0 && t[start-1] == ':' && start >= 2 && isAlnum(t[start-2]) && !strings.HasPrefix(t[max(0, start-8):start], "http:") {
+		e.neg("format", "the number follows a colon after a name: an image tag or a version", 3.0)
+	}
+	if ls, _ := c.lineOf(start); !c.ipIntro(start) {
+		head := strings.TrimRight(t[ls:start], " \t")
+		if strings.HasSuffix(head, "#") || strings.HasSuffix(head, "//") || strings.HasSuffix(head, ".sh") || strings.HasSuffix(head, ".py") || strings.HasSuffix(head, ".js") {
+			e.neg("format", "a bare number after a comment mark or a script name: a version, not a host", 1.8)
+		}
+	}
+	if parts := strings.Split(t[start:end], "."); len(parts) == 4 && parts[0] == "10" {
+		if o1, o2 := atoi(parts[1]), atoi(parts[2]); o1 <= 31 && o2 <= 31 && !c.ipIntro(start) {
+			e.neg("format", "small numbers after a ten with no word that introduces an address: a version, not a host", 1.4)
+		}
+	}
+	if q := c.s.Groups; len(q) > 0 {
+		var o [4]int
+		n, p := 0, start
+		for n < 4 && p < end {
+			k := p
+			for k < end && t[k] >= '0' && t[k] <= '9' {
+				k++
+			}
+			o[n] = atoi(t[p:k])
+			n++
+			p = k + 1
+		}
+		if n == 4 && o[0] >= 19 && o[0] <= 30 && o[1] >= 1 && o[1] <= 12 && o[2] >= 1 && o[2] <= 31 {
+			e.neg("format", "year, month and day lead the number: a date-based build", 3.8)
+		}
 	}
 }
 
@@ -710,6 +805,9 @@ func hostRole(s string) bool {
 // "host" or "server" in text.
 func (c *ctx) roleHost(emit func(classify.Match)) {
 	t := c.text
+	if len(t) < 3 || len(t) > 44 || t[len(t)-1] < '0' || t[len(t)-1] > '9' && (t[len(t)-1] != ' ' && t[len(t)-1] != '\n') {
+		return
+	}
 	a, b := c.trimmed()
 	if a >= b || b-a > 40 || b-a < 3 || t[b-1] < '0' || t[b-1] > '9' || !c.wholeValue(a, b) {
 		return
@@ -752,3 +850,71 @@ func hemisphereAfter(t string, p int) int {
 }
 
 var fileExtensions = toSet("json", "yaml", "yml", "js", "mjs", "ts", "tsx", "jsx", "py", "env", "conf", "cfg", "ini", "toml", "xml", "txt", "md", "sh", "log", "php", "rb", "go", "rs", "html", "css", "properties", "lock", "bak", "sample", "example", "dist", "tmpl", "tpl", "sql", "csv", "pem", "key", "crt", "cer", "gradle", "plist", "bat", "ps1", "java", "cs", "scss", "vue", "svelte")
+
+// startsValue reports whether the match opens the value of its column or key,
+// so that the name speaks for it; a second value further along the line does
+// not belong to the first key.
+func (c *ctx) startsValue(start int) bool {
+	if c.in.Field != "" {
+		a, _ := c.trimmed()
+		return start == a
+	}
+	p := c.pairContaining(start)
+	return p == nil || p.vs == start
+}
+
+// roleLocalParts are mailbox names of a function: nobody's own address.
+var roleLocalParts = toSet("info", "contact", "contacts", "support", "help", "helpdesk", "sales", "press", "media", "pr", "careers", "career", "jobs", "job", "recruiting", "recruitment", "recruiter", "hr", "privacy", "dpo", "legal", "compliance", "billing", "accounts", "accounting", "finance", "admin", "administrator", "office", "hello", "hi", "team", "service", "services", "customerservice", "customer-service", "customercare", "noreply", "no-reply", "donotreply", "do-not-reply", "postmaster", "webmaster", "hostmaster", "abuse", "security", "marketing", "newsletter", "news", "feedback", "enquiries", "enquiry", "inquiries", "inquiry", "orders", "order", "booking", "bookings", "reservations", "reception", "general", "mail", "post", "kontakt", "datenschutz", "presse", "bewerbung", "bewerbungen", "karriere", "vertrieb", "kundenservice", "zentrale", "buero", "büro", "contacto", "ventas", "soporte", "rrhh", "privacidad", "prensa", "atencion", "atención", "contato", "privacidade", "imprensa", "vendas", "suporte", "contatti", "vendite", "assistenza", "stampa", "klantenservice", "persbericht", "verkoop", "biuro", "obsluga", "kundtjanst", "kundtjänst", "kontor", "お問い合わせ", "info-de", "info-fr", "mailbox", "alerts", "notifications", "notify", "status", "ops", "devops", "it", "itsupport", "security-team", "trust", "ethics", "whistleblower", "speakers", "events", "partners", "partnerships", "investors", "ir", "membership", "donations", "volunteer", "studio", "shop", "store", "reservierung", "anfragen", "empfang")
+
+func roleMailbox(local string) bool {
+	l := strings.ToLower(local)
+	if roleLocalParts[l] {
+		return true
+	}
+	if i := strings.IndexAny(l, "+"); i > 0 {
+		return roleLocalParts[l[:i]]
+	}
+	return false
+}
+
+// switchboard reports a word such as "Zentrale", "standard" or "reception"
+// right before a number on the same line.
+func (c *ctx) switchboard(start int) bool {
+	ls, _ := c.lineOf(start)
+	for _, h := range c.hitsOf("biz.switchboard") {
+		if h.End <= start && h.Start >= max(ls, start-40) {
+			return true
+		}
+	}
+	return false
+}
+
+// lineHasAt reports an at sign on the line of the offset.
+func (c *ctx) lineHasAt(p int) bool {
+	ls, le := c.lineOf(p)
+	for _, a := range c.s.Ats {
+		if a >= ls && a < le {
+			return true
+		}
+	}
+	return false
+}
+
+// ipIntro reports a word right before a dotted quad that introduces an
+// address: from, to, at, via, host, server and the like, or an equals sign.
+func (c *ctx) ipIntro(start int) bool {
+	ls, _ := c.lineOf(start)
+	head := strings.ToLower(c.text[max(ls, start-24):start])
+	if strings.Contains(head, "://") || strings.HasSuffix(strings.TrimRight(head, " "), "=") {
+		return true
+	}
+	words := strings.FieldsFunc(head, func(r rune) bool { return !unicode.IsLetter(r) && r != '-' })
+	for k := len(words) - 1; k >= 0 && k >= len(words)-2; k-- {
+		if ipIntroWords[words[k]] {
+			return true
+		}
+	}
+	return false
+}
+
+var ipIntroWords = toSet("from", "to", "at", "on", "via", "host", "hostname", "ip", "addr", "address", "gateway", "server", "ssh", "ping", "dns", "src", "dst", "for", "by", "listen", "allow", "deny", "peer", "next-hop", "route", "connect", "connected", "client", "remote", "target", "scanned", "reached", "port")

@@ -31,6 +31,10 @@ var listLabels = toSet("attendees", "present", "participants", "members", "team"
 	"participantes", "presentes", "membros", "autores", "assinado", "convidados", "deelnemers", "aanwezig", "leden", "auteurs", "ondertekend", "gasten", "deltagare", "närvarande", "medlemmar", "författare", "undertecknat", "uczestnicy", "obecni", "członkowie", "autorzy", "podpisano",
 	"参加者", "出席者", "出席", "メンバー", "氏名", "名前", "担当者", "作成者", "著者", "宛先", "参会", "与会", "成员", "作者", "联系人", "负责人", "收件人", "发件人", "姓名", "उपस्थित", "सदस्य", "लेखक", "प्रतिभागी", "संपर्क", "नाम", "الحضور", "المشاركون", "الأعضاء")
 
+// maxFormLines bounds the lines read for lists and signatures: they stand near
+// the start of a text, and a table of thousands of rows is read cell by cell.
+const maxFormLines = 400
+
 type formCand struct {
 	start, end int
 	form       string
@@ -51,6 +55,8 @@ func (c *ctx) formCands(put func(nameCand)) {
 	c.reversedNames(nd, emit)
 	c.listNames(nd, emit)
 	c.headerlessCell(nd, emit)
+	c.replyHeaderNames(emit)
+	c.spacedCJKNames(nd, emit)
 	c.cjkListNames(nd, emit)
 	if len(c.s.Lines) > 1 {
 		c.signatureNames(nd, emit)
@@ -151,9 +157,8 @@ func (c *ctx) initialNames(nd nameDicts, emit func(formCand)) {
 			continue
 		}
 		surname := low[sn.Start:sn.End]
-		atLineStart := tk.Start == 0 || t[tk.Start-1] == '\n' || strings.TrimSpace(t[lineStart(t, tk.Start):tk.Start]) == ""
-		if n < 2 && !nd.last[surname] && atLineStart {
-			continue // "A. Introduction": an outline, not a person
+		if n < 2 && !nd.last[surname] {
+			continue // "A. Introduction", "an A. Office hours": a letter and a word, not a person
 		}
 		if nonNameWords[surname] || businessWords[surname] {
 			continue
@@ -162,13 +167,6 @@ func (c *ctx) initialNames(nd nameDicts, emit func(formCand)) {
 		emit(formCand{tk.Start, end, "initials followed by a family name", 3.2})
 		i = j
 	}
-}
-
-func lineStart(t string, p int) int {
-	if k := strings.LastIndexByte(t[:p], '\n'); k >= 0 {
-		return k + 1
-	}
-	return 0
 }
 
 // reversedNames finds "Baker, Anna" and "Müller, Hans-Peter": a family name, a
@@ -185,7 +183,7 @@ func (c *ctx) reversedNames(nd nameDicts, emit func(formCand)) {
 		if next.Start != tk.End+2 || !isCapWord(t, next.Start, next.End) || !nd.first[low[next.Start:next.End]] || nd.first[low[tk.Start:tk.End]] && !nd.last[low[tk.Start:tk.End]] {
 			continue
 		}
-		if businessWords[low[tk.Start:tk.End]] || notNameLead[low[tk.Start:tk.End]] || nonNameWords[low[tk.Start:tk.End]] {
+		if businessWords[low[tk.Start:tk.End]] || notNameLead[low[tk.Start:tk.End]] || nonNameWords[low[tk.Start:tk.End]] || calendarWords[low[tk.Start:tk.End]] {
 			continue
 		}
 		start := tk.Start
@@ -227,7 +225,7 @@ func (c *ctx) listNames(nd nameDicts, emit func(formCand)) {
 		run = run[:0]
 	}
 	for i, start := range ls {
-		if i >= 2000 {
+		if i >= maxFormLines {
 			break
 		}
 		end := len(t)
@@ -427,8 +425,8 @@ func hasNonASCII(s string) bool {
 // lineSpans returns the spans of the lines of the text, bounded.
 func (c *ctx) lineSpans() [][2]int {
 	ls := c.s.Lines
-	if len(ls) > 2000 {
-		ls = ls[:2000]
+	if len(ls) > maxFormLines {
+		ls = ls[:maxFormLines]
 	}
 	out := make([][2]int, 0, len(ls))
 	for i, s := range ls {
@@ -521,8 +519,15 @@ func (c *ctx) headerlessCell(nd nameDicts, emit func(formCand)) {
 	if b-a < 5 || b-a > 60 {
 		return
 	}
-	end, words := nameRunAt(t, a, 4)
-	if words < 2 || end != b {
+	if cjkPersonName(nd, t[a:b], false) && utf8.RuneCountInString(t[a:b]) >= 3 {
+		emit(formCand{a, b, "a family name and a given name fill the cell", 3.3})
+		return
+	}
+	if arabicPersonName(t[a:b]) {
+		emit(formCand{a, b, "an Arabic given name and family name fill the cell", 3.3})
+		return
+	}
+	if end, words := nameRunAt(t, a, 4); words < 2 || end != b {
 		return
 	}
 	low := strings.Fields(strings.ToLower(t[a:b]))
@@ -530,4 +535,139 @@ func (c *ctx) headerlessCell(nd nameDicts, emit func(formCand)) {
 		return
 	}
 	emit(formCand{a, b, "a given name and a family name fill the cell", 2.6})
+}
+
+// replyHeaderNames finds the name in the header line of a quoted reply: "On
+// 3 May, Lena Strohmeier wrote:", "Am 3. Mai schrieb Lena Strohmeier:",
+// "近藤 彩花 さんのメール：".
+func (c *ctx) replyHeaderNames(emit func(formCand)) {
+	t, low := c.text, c.s.Lower
+	for _, h := range c.hitsOf("g.reply") {
+		term := low[h.Start:h.End]
+		after := strings.Contains(term, "schrieb") || strings.Contains(term, "schreef") || strings.Contains(term, "skrev") || strings.HasPrefix(term, "كتب")
+		if after {
+			p := h.End
+			for p < len(t) && (t[p] == ' ' || t[p] == ':') {
+				p++
+			}
+			if end, w := nameRunAt(t, p, 4); w >= 1 && end > p && !nonNameWords[strings.ToLower(t[p:end])] && end < len(t) && (t[end] == ':' || strings.HasPrefix(t[end:], "：")) {
+				emit(formCand{p, end, "the name in the header of a quoted reply", 3.2})
+			}
+			continue
+		}
+		// A verb of writing closes the header only with a colon or at the end
+		// of the line; "he wrote a book" is no header.
+		if q := h.End; !isCJKRune([]rune(term)[0]) && !strings.HasPrefix(term, "ने") {
+			for q < len(t) && t[q] == ' ' {
+				q++
+			}
+			if q < len(t) && t[q] != ':' && t[q] != '\n' && !strings.HasPrefix(t[q:], "：") && !strings.HasSuffix(term, ":") {
+				continue
+			}
+		}
+		ls, _ := c.lineOf(h.Start)
+		end := h.Start
+		for end > ls && (t[end-1] == ' ' || t[end-1] == ',' || t[end-1] == '\t') {
+			end--
+		}
+		start := end
+		for words := 0; words < 4 && start > ls; words++ {
+			ws, we := wordBack(t, start)
+			if ws < ls || we != start && strings.TrimSpace(t[we:start]) != "" {
+				break
+			}
+			wd := t[ws:we]
+			r, _ := utf8.DecodeRuneInString(wd)
+			if !isCapWord(t, ws, we) && !nameParticles[strings.ToLower(wd)] && !isCJKRune(r) && !unicode.Is(unicode.Devanagari, r) && !unicode.Is(unicode.Arabic, r) || calendarWords[strings.ToLower(wd)] {
+				break
+			}
+			start = ws
+		}
+		if start < end && end-start >= 4 {
+			emit(formCand{start, end, "the name in the header of a quoted reply", 3.2})
+		}
+	}
+}
+
+// spacedCJKNames finds a Japanese or Chinese name written with a space between
+// family and given name ("近藤 彩花", "浅野 美咲"): both parts are Han or kana
+// and the first is a common family name. Alone in a cell or after a label.
+func (c *ctx) spacedCJKNames(nd nameDicts, emit func(formCand)) {
+	t := c.text
+	if !hasNonASCII(t) {
+		return
+	}
+	for i := 0; i < len(t); {
+		r, w := utf8.DecodeRuneInString(t[i:])
+		if !isCJKRune(r) {
+			i += w
+			continue
+		}
+		j := i
+		for j < len(t) {
+			r2, w2 := utf8.DecodeRuneInString(t[j:])
+			if !isCJKRune(r2) {
+				break
+			}
+			j += w2
+		}
+		fam := t[i:j]
+		if j+1 < len(t) && t[j] == ' ' && utf8.RuneCountInString(fam) <= 3 && utf8.RuneCountInString(fam) >= 1 && (i == 0 || !isCJKRune(lastRune(t[:i]))) {
+			r3, _ := utf8.DecodeRuneInString(t[j+1:])
+			if isCJKRune(r3) {
+				k := j + 1
+				for k < len(t) {
+					r4, w4 := utf8.DecodeRuneInString(t[k:])
+					if !isCJKRune(r4) {
+						break
+					}
+					k += w4
+				}
+				giv := t[j+1 : k]
+				if nd.cjk[fam] || nd.cjk[string([]rune(fam)[:1])] {
+					if n := utf8.RuneCountInString(giv); n >= 1 && n <= 3 && !strings.ContainsRune("はがをにでともの", []rune(giv)[0]) {
+						emit(formCand{i, k, "a family name and a given name written with a space", 3.2})
+						i = k
+						continue
+					}
+				}
+			}
+		}
+		i = j
+	}
+}
+
+func lastRune(s string) rune {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return r
+}
+
+// calendarWords are weekdays and months, which stand before a comma in dates.
+var calendarWords = toSet("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december",
+	"montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "januar", "februar", "märz", "mai", "juni", "juli", "oktober", "dezember",
+	"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "janvier", "février", "mars", "avril", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+	"lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+	"lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica", "gennaio", "febbraio", "aprile", "maggio", "giugno", "luglio", "settembre", "ottobre", "dicembre",
+	"segunda", "terça", "quarta", "quinta", "sexta", "janeiro", "fevereiro", "março", "maio", "junho", "julho", "setembro", "outubro", "novembro", "dezembro",
+	"maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag", "januari", "februari", "maart", "mei", "augustus", "oktober",
+	"poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag")
+
+// arabicFirstNames are common given names in Arabic script.
+var arabicFirstNames = toSet("محمد", "أحمد", "احمد", "علي", "عمر", "خالد", "يوسف", "إبراهيم", "ابراهيم", "حسن", "حسين", "عبدالله", "عبد الله", "سعد", "فيصل", "ماجد", "طارق", "سلطان", "ناصر", "فهد", "سالم", "راشد", "زياد", "كريم", "مصطفى", "ليلى", "فاطمة", "عائشة", "مريم", "نور", "سارة", "هدى", "ريم", "نورة", "منى", "لينا", "دانة", "هند", "أمل", "سلمى", "زينب", "خديجة", "رنا", "دينا", "عبير", "ريما")
+
+// arabicPersonName reports two or three Arabic words that look like a name: a
+// common given name first, or a family name with the article "ال" last.
+func arabicPersonName(s string) bool {
+	words := strings.Fields(s)
+	if len(words) < 2 || len(words) > 3 {
+		return false
+	}
+	for _, w := range words {
+		for _, r := range w {
+			if !unicode.Is(unicode.Arabic, r) {
+				return false
+			}
+		}
+	}
+	return arabicFirstNames[words[0]] || strings.HasPrefix(words[len(words)-1], "ال") && len([]rune(words[len(words)-1])) >= 4
 }

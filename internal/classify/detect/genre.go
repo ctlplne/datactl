@@ -407,6 +407,66 @@ type genreEval struct {
 	e     *ev
 	info  *genreInfo
 	kinds int
+	end   int // the core of the text ends here, see coreEnd
+}
+
+// hits returns the hits of a set inside the core of the text.
+func (g *genreEval) hits(set string) []classify.Hit {
+	hs := g.c.hitsOf(set)
+	if g.end >= len(g.c.text) || len(hs) == 0 {
+		return hs
+	}
+	i := 0
+	for i < len(hs) && hs[i].End <= g.end {
+		i++
+	}
+	return hs[:i]
+}
+
+// coreEnd returns where the substance of a text ends: before the first quoted
+// reply header, the closing line of a letter ("Best regards,"), a signature
+// delimiter or a legal footer. What follows is correspondence boilerplate that
+// says nothing about the document, but contains words such as "confidential".
+func (c *ctx) coreEnd() int {
+	t := c.text
+	end := len(t)
+	lineStartOf := func(p int) int {
+		ls, _ := c.lineOf(p)
+		return ls
+	}
+	for _, h := range c.hitsOf("g.reply") {
+		end = min(end, lineStartOf(h.Start))
+		break
+	}
+	for _, h := range c.hitsOf("name.closing") {
+		ls, le := c.lineOf(h.Start)
+		a, b := trimSpan(t, ls, le)
+		if a == h.Start && b-a <= h.End-h.Start+3 && ls > 0 {
+			end = min(end, ls)
+			break
+		}
+	}
+	if k := strings.Index(t[:end], "\n-- \n"); k >= 0 {
+		end = k
+	} else if k := strings.Index(t[:end], "\n--\n"); k >= 0 {
+		end = k
+	}
+	if end < 40 {
+		return len(t) // a text that is nothing but a reply or a closing line is judged whole
+	}
+	return end
+}
+
+// shortBoost makes up for the fewer words of a short passage: a paragraph that
+// holds three telling terms is as telling as a long file that holds three.
+func shortBoost(n int) float64 {
+	switch {
+	case n <= 500:
+		return 1.2
+	case n >= 2500:
+		return 0
+	}
+	return 1.2 * float64(2500-n) / 2000
 }
 
 func (g *genreEval) add(kind, detail string, w float64) {
@@ -431,7 +491,7 @@ func (g *genreEval) distinct(set string) int {
 }
 
 func (g *genreEval) distinctPats(set string) []int {
-	hs := g.c.hitsOf(set)
+	hs := g.hits(set)
 	if len(hs) == 0 {
 		return nil
 	}
@@ -466,7 +526,7 @@ func (g *genreEval) distinctPats(set string) []int {
 // heading: on a heading line and covering a good part of it, or on the first
 // lines of the document.
 func (g *genreEval) headings(set string) int {
-	hs := g.c.hitsOf(set)
+	hs := g.hits(set)
 	if len(hs) == 0 {
 		return 0
 	}
@@ -507,7 +567,7 @@ func (g *genreEval) headings(set string) int {
 // first 80 bytes, before the first sentence ends ("Probation review for J. Doe:
 // ..."). It is weaker than a heading line.
 func (g *genreEval) lead(set string) int {
-	hs := g.c.hitsOf(set)
+	hs := g.hits(set)
 	if len(hs) == 0 || g.info.firstContent < 0 {
 		return 0
 	}
@@ -582,6 +642,9 @@ func (g *genreEval) publicAgainst(sets ...string) {
 	if n := g.distinct("g.public.weak"); n > 0 {
 		g.against(itoa(n)+" wording of articles, courses or guides", ramp(n, 0.6, 1.2, 1.8))
 	}
+	if n := g.distinct("g.legal.teaching"); n > 0 {
+		g.against(itoa(n)+" wording of teaching about the law", ramp(n, 1.8, 3.0))
+	}
 	for _, s := range sets {
 		if k := g.distinct(s); k > 0 {
 			g.against(itoa(k)+" wording of published or generic material", ramp(k, 1.2, 2.4, 3.2))
@@ -621,7 +684,8 @@ func genreDetector(sp genreSpec) *detector {
 		if len(c.text) < sp.minBytes || !c.hasHits() || !c.anyGenreHit() {
 			return
 		}
-		g := &genreEval{c: c, e: newEv(sp.prior), info: c.genre()}
+		end := c.coreEnd()
+		g := &genreEval{c: c, e: newEv(sp.prior + shortBoost(end)), info: c.genre(), end: end}
 		sp.eval(g)
 		if g.kinds < sp.minKinds {
 			return
@@ -715,7 +779,7 @@ func privilegedSpec() genreSpec {
 // followed by a capitalised word or a quoted name.
 func (g *genreEval) codename() bool {
 	t := g.c.text
-	for _, h := range g.c.hitsOf("g.deal.codename") {
+	for _, h := range g.hits("g.deal.codename") {
 		p := h.End
 		for p < len(t) && (t[p] == ' ' || t[p] == '"' || t[p] == '\'' || t[p] == ':' || strings.HasPrefix(t[p:], "“") || strings.HasPrefix(t[p:], "「")) {
 			if t[p] >= 0x80 {
@@ -759,11 +823,21 @@ func dealSpec() genreSpec {
 				g.add("context_term", itoa(pr)+" deal process terms (due diligence, closing, approvals, data room and so on)", ramp(pr, 0.5, 1.0, 1.5, 2.0, 2.3))
 			}
 			if tr+pr > 0 {
+				hold := 0 // evidence that the deal is held back
 				if g.codename() {
 					g.add("structure", "a project code name", 1.0)
+					hold++
 				}
 				if n := g.secrecy(); n > 0 {
 					g.add("context_term", itoa(n)+" secrecy terms", ramp(n, 0.7, 1.1))
+					hold++
+				}
+				if n := g.distinct("g.unreleased"); n > 0 {
+					g.add("context_term", "the text says the matter is not yet public", 1.2)
+					hold++
+				}
+				if tr+pr < 3 && hold == 0 {
+					g.kinds = 0 // a couple of deal words in plain talk is not deal material
 				}
 				if g.forward() > 0 {
 					g.add("context_term", "wording that looks ahead (to be announced, expected to close)", 0.7)
@@ -784,7 +858,7 @@ func (g *genreEval) metricLines() int {
 	c := g.c
 	t := c.text
 	n := 0
-	hs := c.hitsOf("g.fc.metric")
+	hs := g.hits("g.fc.metric")
 	last := -1
 	for _, h := range hs {
 		li := g.lineIndex(h.Start)
@@ -819,11 +893,14 @@ func forecastSpec() genreSpec {
 				if n := g.metricLines(); n >= 3 {
 					g.add("structure", itoa(n)+" lines pair a measure with a figure", ramp(n-2, 1.0, 1.2, 1.4))
 				}
-				if n := len(g.c.hitsOf("money.cur")); n >= 2 && est > 0 {
+				if n := len(g.hits("money.cur")); n >= 2 && est > 0 {
 					g.add("format", "amounts with currency", 0.4)
 				}
 				if n := g.secrecy(); n > 0 {
 					g.add("context_term", itoa(n)+" secrecy terms (embargo, do not distribute)", ramp(n, 0.9, 1.2))
+				}
+				if n := g.distinct("g.unreleased"); n > 0 {
+					g.add("context_term", "the text says the figures are not yet public", ramp(n, 1.8, 2.2))
 				}
 				if g.forward() > 0 {
 					g.add("context_term", "wording that looks ahead", 0.5)
@@ -842,9 +919,15 @@ func researchSpec() genreSpec {
 				g.add("context_term", itoa(pro)+" terms of unpublished or protected work (unpublished, patent pending, lab notebook and so on)", ramp(pro, 1.2, 2.0, 2.6))
 			}
 			if n := g.distinct("g.res.method"); n > 0 && pro > 0 {
-				g.add("context_term", itoa(n)+" terms of experiment and results", ramp(n, 0.2, 0.5, 0.7, 1.0, 1.2, 1.4, 1.6, 1.8))
+				g.add("context_term", itoa(n)+" terms of experiment and results", ramp(n, 0.4, 0.8, 1.2, 1.5, 1.7, 1.9, 2.0, 2.1))
+			}
+			if pro >= 3 {
+				g.add("context_term", "three or more independent marks of protected or unpublished work", 0.6)
 			}
 			if pro > 0 {
+				if n := g.distinct("g.unreleased"); n > 0 {
+					g.add("context_term", "the text says the matter is not yet public", 0.8)
+				}
 				if n := g.headings("g.res.method"); n >= 3 {
 					g.add("structure", "section headings of a paper (abstract, methods, results)", 1.0)
 				}
@@ -881,7 +964,7 @@ func exportSpec() genreSpec {
 		eval: func(g *genreEval) {
 			reg := g.distinct("g.exp.regime")
 			ecc := 0
-			if reg > 0 || g.distinct("g.exp.restriction") > 0 {
+			if reg > 0 {
 				ecc = g.eccnTokens()
 			}
 			if reg > 0 {
@@ -890,7 +973,7 @@ func exportSpec() genreSpec {
 			if ecc > 0 {
 				// A bare 3A001 is also a part number; it counts fully only
 				// beside the wording of a control regime.
-				g.add("format", "a classification number in the ECCN layout", map[bool]float64{true: 2.0, false: 0.8}[reg > 0])
+				g.add("format", "a classification number in the ECCN layout", 2.0)
 			}
 			if n := g.distinct("g.exp.restriction"); n > 0 && reg+ecc > 0 {
 				g.add("context_term", itoa(n)+" restrictions on release or export", ramp(n, 1.0, 1.5))
@@ -916,13 +999,16 @@ func performanceSpec() genreSpec {
 				w := ramp(ti2, 0.9, 1.5, 2.4)
 				what := itoa(ti2) + " review or disciplinary terms in the text"
 				if g.lead("g.perf.title") > 0 {
-					w = max(w, 1.6)
+					w = max(w, 1.2)
 					what = "the text opens with the name of a review, appraisal or warning"
 				}
 				g.add("context_term", what, w)
 				ti = 1
 			}
-			if n := g.distinct("g.perf.assess"); n > 0 {
+			if n := g.distinct("g.perf.assess"); n < 2 && g.headings("g.perf.title") == 0 {
+				g.kinds = 0 // a title that only opens the text, with a single word of assessment, is a headline
+				return
+			} else if n > 0 {
 				g.add("context_term", itoa(n)+" terms of rating and assessment", ramp(n, 0.3, 0.8, 1.2, 1.4, 1.6, 1.8, 2.0))
 			}
 			if forms := g.formLines(); forms >= 3 {
@@ -957,7 +1043,7 @@ func (g *genreEval) formLines() int {
 }
 
 func healthDocSpec() genreSpec {
-	return genreSpec{class: "health.condition", id: "health.condition/document", title: "Clinical document", minBytes: 80, minKinds: 2, prior: -3.0,
+	return genreSpec{class: "health.condition", id: "health.condition/document", title: "Clinical document", minBytes: 80, minKinds: 2, prior: -3.9,
 		explain: "A clinical note, discharge summary or lab report: its section headings and the wording of care about a patient.",
 		eval: func(g *genreEval) {
 			h := g.distinct("g.health.heading")
@@ -999,7 +1085,7 @@ func (g *genreEval) healthFields() int {
 		if lab == "" || rest >= l.b-l.a {
 			continue
 		}
-		for _, h := range g.c.hitsOf("g.health.heading") {
+		for _, h := range g.hits("g.health.heading") {
 			if h.Start >= l.a && h.End <= l.a+len(lab)+1 {
 				n++
 				break

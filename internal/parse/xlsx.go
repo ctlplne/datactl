@@ -23,6 +23,8 @@ type sheetWriter struct {
 	part      string
 	state     int // 0 nothing yet, 1 first row pending, 2 streaming
 	first     []string
+	title     []string // a one-cell row above the table
+	titleRow  int
 	firstRow  int
 	keys      []string
 	headerRow int
@@ -52,33 +54,62 @@ func (w *sheetWriter) addRow(rowNum int, dense []string) error {
 		w.first, w.firstRow, w.state = dense, rowNum, 1
 		return nil
 	case 1:
+		if nonEmptyCells(w.first) == 1 && nonEmptyCells(dense) >= 3 {
+			// A title above the table: the next row may name the columns.
+			w.title, w.titleRow = w.first, w.firstRow
+			w.first, w.firstRow, w.state = dense, rowNum, 5
+			return nil
+		}
 		w.state = 2
-		if looksLikeHeader(w.first, dense) {
-			w.headerRow = w.firstRow
-			w.keys = make([]string, len(w.first))
-			seen := map[string]int{}
-			for i, h := range w.first {
-				k := normalizeKey(h)
-				if _, isData := fieldKey(h); isData || k == "" {
-					continue // keyFor names the column by its position
-				}
-				seen[k]++
-				if seen[k] > 1 {
-					k = fmt.Sprintf("%s_%d", k, seen[k])
-				}
-				w.keys[i] = k
-			}
-			for i, h := range w.first {
-				if strings.TrimSpace(h) == "" {
-					continue
-				}
-				if err := w.r.emit(Segment{Kind: KindHeader, Field: w.keyFor(i), Text: h, Loc: Location{Part: w.part, Row: 0}}); err != nil {
-					return err
-				}
-			}
-		} else if err := w.write(w.firstRow, w.first); err != nil {
+		return w.settle(dense, rowNum)
+	case 5:
+		w.state = 2
+		if err := w.write(w.titleRow, w.title); err != nil {
 			return err
 		}
+		return w.settle(dense, rowNum)
+	}
+	return w.write(rowNum, dense)
+}
+
+func nonEmptyCells(row []string) int {
+	n := 0
+	for _, c := range row {
+		if strings.TrimSpace(c) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// settle decides whether the pending first row names the columns, given the
+// row that follows it, and writes the rows accordingly.
+func (w *sheetWriter) settle(dense []string, rowNum int) error {
+	if looksLikeHeader(w.first, dense) {
+		w.headerRow = w.firstRow
+		w.keys = make([]string, len(w.first))
+		seen := map[string]int{}
+		for i, h := range w.first {
+			k := normalizeKey(h)
+			if _, isData := fieldKey(h); isData || k == "" {
+				continue // keyFor names the column by its position
+			}
+			seen[k]++
+			if seen[k] > 1 {
+				k = fmt.Sprintf("%s_%d", k, seen[k])
+			}
+			w.keys[i] = k
+		}
+		for i, h := range w.first {
+			if strings.TrimSpace(h) == "" {
+				continue
+			}
+			if err := w.r.emit(Segment{Kind: KindHeader, Field: w.keyFor(i), Text: h, Loc: Location{Part: w.part, Row: 0}}); err != nil {
+				return err
+			}
+		}
+	} else if err := w.write(w.firstRow, w.first); err != nil {
+		return err
 	}
 	return w.write(rowNum, dense)
 }
@@ -99,6 +130,13 @@ func (w *sheetWriter) write(rowNum int, dense []string) error {
 }
 
 func (w *sheetWriter) finish() error {
+	if w.state == 5 {
+		w.state = 2
+		if err := w.write(w.titleRow, w.title); err != nil {
+			return err
+		}
+		return w.write(w.firstRow, w.first)
+	}
 	if w.state == 1 {
 		w.state = 2
 		return w.write(w.firstRow, w.first)

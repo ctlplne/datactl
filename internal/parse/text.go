@@ -38,7 +38,11 @@ func (r *run) parseTextual(br *bufio.Reader, d detected) error {
 		err = r.parseRTF(tr)
 	case fmtCode:
 		r.prop("language", d.lang)
-		err = r.plainText(tr, KindCode)
+		if d.lang == "sql" {
+			err = r.parseSQL(tr)
+		} else {
+			err = r.plainText(tr, KindCode)
+		}
 	default:
 		err = r.plainText(tr, KindText)
 	}
@@ -241,41 +245,93 @@ func (r *run) parseCSV(rd io.Reader, delim rune) error {
 		}
 		return rec, line, err
 	}
-	first, fline, err := readRec()
-	if err != nil {
-		if !errors.Is(err, io.EOF) {
-			r.csvFailure(err)
+	type recd struct {
+		f    []string
+		line int
+	}
+	var pend []recd // records read ahead, in order
+	var rerr error
+	next := func() (recd, bool) {
+		if len(pend) > 0 {
+			x := pend[0]
+			pend = pend[1:]
+			return x, true
+		}
+		if rerr != nil {
+			return recd{}, false
+		}
+		rec, line, err := readRec()
+		if err != nil {
+			rerr = err
+			return recd{}, false
+		}
+		return recd{rec, line}, true
+	}
+	// Look ahead for title lines above the header: single-cell rows that
+	// precede a row of several cells.
+	var head []recd
+	for len(head) < 5 {
+		rec, line, err := readRec()
+		if err != nil {
+			rerr = err
+			break
+		}
+		head = append(head, recd{rec, line})
+	}
+	if len(head) == 0 {
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			r.csvFailure(rerr)
 		} else {
 			r.status = StatusEmpty
 		}
 		return nil
 	}
-	second, sline, err2 := readRec()
+	titles := 0
+	for titles < len(head)-2 && titles < 3 && nonEmptyCells(head[titles].f) == 1 {
+		titles++
+	}
+	if titles > 0 && nonEmptyCells(head[titles].f) < 3 {
+		titles = 0
+	}
 	w := &rowWriter{r: r, part: "body"}
 	var rowNo int64
-	hasHeader := err2 == nil && looksLikeHeader(first, second)
+	for k := 0; k < titles; k++ {
+		rowNo++
+		if err := w.writeRow(head[k].f, head[k].line, rowNo); err != nil {
+			return err
+		}
+	}
+	first := head[titles]
+	pend = head[titles+1:]
+	var second recd
+	hasSecond := false
+	if len(pend) > 0 {
+		second, hasSecond = pend[0], true
+		pend = pend[1:]
+	} else if rerr == nil {
+		second, hasSecond = next()
+	}
+	hasHeader := hasSecond && looksLikeHeader(first.f, second.f)
 	if hasHeader {
-		w.keys = uniqueKeys(first, "column")
+		w.keys = uniqueKeys(first.f, "column")
 		r.prop("header_row", "true")
-		if err := w.writeHeader(first, fline); err != nil {
+		if err := w.writeHeader(first.f, first.line); err != nil {
 			return err
 		}
 	} else {
 		rowNo++
-		if err := w.writeRow(first, fline, rowNo); err != nil {
+		if err := w.writeRow(first.f, first.line, rowNo); err != nil {
 			return err
 		}
 	}
-	rec, line, err := second, sline, err2
-	for err == nil {
+	for x, ok := second, hasSecond; ok; x, ok = next() {
 		rowNo++
-		if werr := w.writeRow(rec, line, rowNo); werr != nil {
+		if werr := w.writeRow(x.f, x.line, rowNo); werr != nil {
 			return werr
 		}
-		rec, line, err = readRec()
 	}
-	if !errors.Is(err, io.EOF) {
-		r.csvFailure(err)
+	if rerr != nil && !errors.Is(rerr, io.EOF) {
+		r.csvFailure(rerr)
 	}
 	r.prop("rows", strconv.FormatInt(rowNo, 10))
 	return nil

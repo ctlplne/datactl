@@ -158,8 +158,12 @@ func (c *ctx) stateContext(e *ev, start, end int) {
 		e.neg("state", "nearby wording says the data is anonymised", wTestContext)
 		e.setState(classify.StateAnonymized)
 	}
-	if c.near("mask.marker", start, end) {
+	if h, ok := c.nearHit("mask.marker", start, end); ok && (end-start < 9 || !endingMarker[c.s.Lower[h.Start:h.End]]) {
 		e.neg("state", "nearby wording says the value is masked", wNegContext)
 		e.setState(classify.StateMasked)
 	}
 }
+
+// endingMarker are the mask words that only say which digits are shown. A
+// value of nine characters or more that follows them is shown in full.
+var endingMarker = toSet("ending in", "ending with", "last four", "last 4")

@@ -365,6 +365,10 @@ func nameRun(c *ctx, emit func(classify.Match)) {
 			e.pos("format", "two or more words", 0.4)
 		}
 		c.fieldEv(e, class, false)
+		if (cd.record || c.in.Field != "") && c.productContext() {
+			e.neg("structure", "the table holds products (SKU, price, stock): a bare name is a product name", 3.8)
+			e.labelled = false
+		}
 		c.ctxEv(e, class, cd.start, cd.end)
 		if !e.labelled && !cd.title && !nd.first[strings.ToLower(words[0])] {
 			continue
@@ -513,4 +517,25 @@ func (c *ctx) nameDateRecords() []nameDateRec {
 		}
 	}
 	return out
+}
+
+// productNeighbors are column names that mark a table of goods.
+var productNeighbors = toSet("sku", "price", "unit_price", "stock", "qty", "quantity", "category", "brand", "ean", "upc", "gtin", "barcode", "inventory", "weight", "color", "colour", "size", "model", "uom", "in_stock", "stock_level", "discount", "vat", "tax_rate", "preis", "bestand", "artikelnummer", "prix", "stock", "precio", "existencias", "prezzo", "giacenza", "preço", "prijs", "voorraad", "cena", "pris", "価格", "在庫", "价格", "库存")
+
+// productContext reports that the table or file is about products: its name,
+// or at least two of the columns beside the value.
+func (c *ctx) productContext() bool {
+	if containsAny(c.in.Container, "product", "catalog", "catalogue", "inventory", "sku", "stock", "goods", "articles", "menu", "items") {
+		return true
+	}
+	n := 0
+	for _, nb := range c.in.Neighbors {
+		for _, seg := range strings.Split(nb, "_") {
+			if productNeighbors[seg] || productNeighbors[nb] {
+				n++
+				break
+			}
+		}
+	}
+	return n >= 2
 }
