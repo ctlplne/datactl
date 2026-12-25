@@ -169,6 +169,28 @@ func (c *Client) Must(method, path string, body, out any) {
 	}
 }
 
+// Download fetches a file and returns it with the headers of the answer.
+func (c *Client) Download(path string) (int, http.Header, []byte) {
+	c.t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.env.Server.URL+path, nil)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		c.t.Fatalf("GET %s ended early: %v", path, err)
+	}
+	return resp.StatusCode, resp.Header, b
+}
+
 type session struct {
 	CSRF         string `json:"csrf"`
 	SecondFactor string `json:"second_factor"`

@@ -6110,6 +6110,304 @@
         ],
         "type": "object"
       },
+      "LeavingChange": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "change": {
+            "type": "string"
+          },
+          "expired": {
+            "description": "The permission would have ended by itself meanwhile. Do not give it back.",
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "undo": {
+            "description": "The statement that gives it back",
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "title",
+          "source",
+          "source_id",
+          "what"
+        ],
+        "type": "object"
+      },
+      "LeavingConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "channel",
+              "token",
+              "worker",
+              "gateway",
+              "agent",
+              "application",
+              "integration",
+              "endpoint"
+            ],
+            "type": "string"
+          },
+          "what": {
+            "description": "What to do about it",
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "what"
+        ],
+        "type": "object"
+      },
+      "LeavingReport": {
+        "additionalProperties": false,
+        "properties": {
+          "changes_in_force": {
+            "description": "Permissions that datactl took away and that stay away, with the statement that brings each back",
+            "items": {
+              "$ref": "#/components/schemas/LeavingChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "connected": {
+            "description": "Credentials and connections at other systems that end with datactl",
+            "items": {
+              "$ref": "#/components/schemas/LeavingConnection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keep": {
+            "description": "What to keep for later proof",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "made_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "routes": {
+            "description": "Applications and agents that reach something through a gateway and have to be pointed at it directly",
+            "items": {
+              "$ref": "#/components/schemas/LeavingRoute"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sources": {
+            "description": "What to take away at each source",
+            "items": {
+              "$ref": "#/components/schemas/LeavingSource"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unfinished": {
+            "description": "Work that ends in the middle when datactl stops. Finish it first.",
+            "items": {
+              "$ref": "#/components/schemas/LeavingUnfinished"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "made_at",
+          "unfinished",
+          "changes_in_force",
+          "sources",
+          "routes",
+          "connected",
+          "keep"
+        ],
+        "type": "object"
+      },
+      "LeavingRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "credential": {
+            "description": "Where the gateway took the credential from. Clients need one of their own afterwards.",
+            "type": "string"
+          },
+          "enforced": {
+            "description": "A policy stands between the clients and this destination now. Nothing does afterwards.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "description": "What clients use now, below the address of the gateway",
+            "type": "string"
+          },
+          "upstream": {
+            "description": "Where they have to go instead",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path",
+          "upstream",
+          "agents",
+          "enforced"
+        ],
+        "type": "object"
+      },
+      "LeavingSource": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LeavingStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "status",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "LeavingStep": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "script": {
+            "description": "Statements or commands for an administrator of the source to read and run. datactl does not run them.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "where": {
+            "description": "Where to do it, and as whom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "LeavingUnfinished": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "change",
+              "case",
+              "exception",
+              "scan",
+              "task"
+            ],
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title",
+          "state"
+        ],
+        "type": "object"
+      },
       "LinkCaseRequest": {
         "additionalProperties": false,
         "properties": {
@@ -19533,6 +19831,164 @@
           "People and roles"
         ],
         "x-datactl-access": "public"
+      }
+    },
+    "/api/v1/leaving": {
+      "get": {
+        "description": "Lists unfinished work, permissions that datactl took away with the statement that brings each back, accounts and helpers at every source with the statements that remove them, applications that go through a gateway, and connections to other systems. datactl does not run any of these statements.",
+        "operationId": "get-leaving-report",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeavingReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show what datactl leaves behind at other systems and how to remove it",
+        "tags": [
+          "Leaving"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "tenant.export"
+      }
+    },
+    "/api/v1/leaving/export": {
+      "get": {
+        "description": "Streams a signed ZIP file with every table as JSON Lines, the audit trail and the leaving report, from one moment. Credentials and hashes of tokens stay out, and the file says so. It has names and texts in it, so it needs a person who confirms with a second factor. Check and read it with datactl-verify. A download that ends early has no manifest, and the check fails.",
+        "operationId": "download-complete-export",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Download everything datactl holds for this tenant",
+        "tags": [
+          "Leaving"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "tenant.export",
+        "x-datactl-step-up": true
       }
     },
     "/api/v1/me": {

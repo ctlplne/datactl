@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db/dbtest"
 )
@@ -269,5 +270,17 @@ func TestConfigRefusesUnsafeSettings(t *testing.T) {
 	}
 	if _, _, err := RootKey(key, false); err == nil {
 		t.Error("a root key that others can read was accepted")
+	}
+}
+
+// TestEverySourceCanBeLeft fails for a connector that does not say what to
+// remove at the source when datactl goes.
+func TestEverySourceCanBeLeft(t *testing.T) {
+	RegisterConnectors()
+	for _, d := range connector.Descriptors() {
+		c, _ := connector.Lookup(d.Kind)
+		if _, ok := c.(connector.Leaver); !ok {
+			t.Errorf("%s: implement connector.Leaver", d.Kind)
+		}
 	}
 }

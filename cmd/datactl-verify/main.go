@@ -7,6 +7,7 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -16,7 +17,10 @@ import (
 	"strings"
 )
 
-const usage = `Usage: datactl-verify <bundle.zip> --key <file or text> [--key ...] [--checkpoint <file>] [--json]
+const usage = `Usage: datactl-verify <file.zip> --key <file or text> [--key ...] [--checkpoint <file>] [--json]
+       datactl-verify <export.zip> --key <file or text> --table <name> [--csv]
+
+Checks an evidence bundle or a complete export of datactl.
 
   --key         The public key you received from the datactl operator over a separate
                 path. Text like ed25519:evidence-manifest:... or a file with one key
@@ -25,6 +29,9 @@ const usage = `Usage: datactl-verify <bundle.zip> --key <file or text> [--key ..
                 statement and its base64 signature). The chain must reach it and
                 match it. Repeatable.
   --json        Print the result as JSON.
+  --table       Print one table of a complete export after the check, one JSON object
+                per line. Nothing is printed when the check fails.
+  --csv         With --table: print it for a spreadsheet.
 
 Exit codes: 0 valid, 1 invalid, 2 valid with declared gaps, 3 could not check.
 `
@@ -34,7 +41,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func run(args []string, stdout, stderr io.Writer) int {
 	var path string
 	var keyArgs, cpArgs []string
-	asJSON := false
+	asJSON, asCSV, table := false, false, ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		name, val, hasVal := strings.Cut(a, "=")
@@ -76,6 +83,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 				asJSON = true
 				continue
 			}
+		case "csv":
+			if strings.HasPrefix(a, "-") {
+				asCSV = true
+				continue
+			}
+		case "table":
+			if !strings.HasPrefix(a, "-") {
+				break
+			}
+			v, ok := next()
+			if !ok {
+				fmt.Fprint(stderr, "--table needs the name of a table.\n\n"+usage)
+				return 3
+			}
+			table = v
+			continue
 		case "h", "help":
 			if strings.HasPrefix(a, "-") {
 				fmt.Fprint(stdout, usage)
@@ -106,6 +129,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		ext = append(ext, e)
 	}
+	if table != "" {
+		return showTable(path, keys, ext, table, asCSV, stdout, stderr)
+	}
 	rep := verify(path, keys, ext)
 	if asJSON {
 		enc := json.NewEncoder(stdout)
@@ -113,6 +139,38 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_ = enc.Encode(rep)
 	} else {
 		render(stdout, rep)
+	}
+	return rep.Exit
+}
+
+// showTable prints a table of an export that passed the check. Without a key
+// nobody vouches for it, and it says so on the error output.
+func showTable(path string, keys []publicKey, ext []external, table string, asCSV bool, stdout, stderr io.Writer) int {
+	rep := verify(path, keys, ext)
+	if rep.Exit == 1 || !rep.isExport {
+		if rep.isExport {
+			render(stderr, rep)
+		} else {
+			fmt.Fprintln(stderr, "This is not a complete export, so it has no tables. "+rep.Summary)
+		}
+		return max(rep.Exit, 1)
+	}
+	if rep.Exit == 3 {
+		fmt.Fprintln(stderr, rep.Summary+" Signer: "+rep.Signer+".")
+	}
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		fmt.Fprintln(stderr, "The file cannot be read again.")
+		return 3
+	}
+	defer func() { _ = zr.Close() }()
+	v := &verifier{rep: &report{}, zr: zr, export: true}
+	if !v.archive() {
+		return 1
+	}
+	if err := v.printTable(table, asCSV, stdout); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 3
 	}
 	return rep.Exit
 }
@@ -148,7 +206,9 @@ func render(w io.Writer, r *report) {
 	fmt.Fprintf(w, "%s\n\n%s\n\n", headline[r.Verdict], r.Summary)
 	fmt.Fprintf(w, "File:    %s\n", r.File)
 	fmt.Fprintf(w, "Signer:  %s\n", r.Signer)
-	if b := r.Bundle; b != nil {
+	if b := r.Bundle; b != nil && r.isExport {
+		fmt.Fprintf(w, "Export:  %v, everything of tenant %v, made %v by %v with %v\n", b["export"], b["tenant"], b["created_at"], b["requested_by"], b["product"])
+	} else if b != nil {
 		fmt.Fprintf(w, "Bundle:  export %v of tenant %v, made %v by %v with %v\n", b["export"], b["tenant"], b["created_at"], b["requested_by"], b["product"])
 		if b["restricted"] == true {
 			fmt.Fprintln(w, "         The requester could see only part of the data; the rest is declared as left out.")

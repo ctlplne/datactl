@@ -1,0 +1,155 @@
+package leaving
+
+import "github.com/ctlplne/datactl/internal/authz"
+
+// table says how the rows of a database table appear in an export. A test
+// compares this list with the real database: a table or a doubtful column that
+// nobody decided about fails the build.
+type table struct {
+	name  string // in the database and in the export
+	about string // what one row is
+	key   string // columns that identify a row, separated by commas
+	// ids gives the public prefix of columns that hold identifiers, where the
+	// usual meaning of the column name (see usual) is wrong or missing.
+	ids map[string]string
+	// by gives the prefix of an identifier that depends on another column.
+	by map[string]choice
+	// without lists columns that stay out, with the reason.
+	without map[string]string
+	where   string           // which rows belong into an export; empty means all
+	needs   authz.Permission // a permission beyond the right to export
+}
+
+// choice picks the prefix of an identifier by the value of another column.
+type choice struct {
+	column string
+	prefix map[string]string
+}
+
+const (
+	replaced = "A credential. Create a new one in the system that takes over."
+	chosen   = "The hash of what a person chose. They choose a new one in the system that takes over."
+	hashed   = "The hash of a token. It is of no use without the token."
+	internal = "datactl uses it to recognise a row. It means nothing elsewhere."
+	position = "The place where a reader stopped. Only datactl can go on from it."
+)
+
+// usual is the prefix that a column name stands for in every table.
+var usual = map[string]string{
+	"source_id": "src", "site_id": "sit", "object_id": "obj", "parent_id": "obj", "inherited_from": "obj", "finding_id": "fnd", "rule_id": "rul",
+	"principal_id": "prn", "member_id": "prn", "identity_id": "idn", "owner_steward": "stw",
+	"scan_id": "scn", "last_scan_id": "scn", "case_id": "cas", "change_id": "chg", "reverses": "chg",
+	"service_id": "svc", "gateway_id": "svc", "agent_id": "svc", "destination_id": "dst", "destinations": "dst", "set_id": "pol",
+	"channel_id": "ntc", "contact_id": "nct",
+	"user_id": "usr", "owner_user_id": "usr", "owner_id": "usr", "on_behalf_of": "usr", "recipient_id": "usr", "actor_id": "usr", "assignee": "usr", "exception_asked": "usr",
+	"created_by": "usr", "updated_by": "usr", "granted_by": "usr", "requested_by": "usr", "proposed_by": "usr", "decided_by": "usr", "executed_by": "usr", "closed_by": "usr",
+	"activated_by": "usr", "ended_by": "usr", "issued_by": "usr", "revoked_by": "usr", "started_by": "usr", "asked_by": "usr", "opened_by": "usr", "taken_by": "usr",
+	"fixed_by": "usr", "added_by": "usr", "identity_by": "usr", "exception_by": "usr",
+}
+
+// tables are in an export, in this order.
+var tables = []table{
+	// The organisation.
+	{name: "tenants", about: "Your organisation in datactl, one row", key: "id", ids: map[string]string{"id": "ten"}},
+	{name: "sites", about: "A place or legal entity with data and workers of its own", key: "id", ids: map[string]string{"id": "sit"}},
+	{name: "users", about: "A person who can sign in, or could", key: "id", ids: map[string]string{"id": "usr"},
+		without: map[string]string{"password_hash": chosen}},
+	{name: "groups", about: "A group of people that receives roles", key: "id", ids: map[string]string{"id": "grp"}},
+	{name: "group_members", about: "A person in a group", key: "group_id,user_id", ids: map[string]string{"group_id": "grp"}},
+	{name: "role_bindings", about: "A role that a person, group or service holds, where and until when", key: "id", ids: map[string]string{"id": "rbd"},
+		by: map[string]choice{
+			"principal_id": {"principal_type", map[string]string{"user": "usr", "service": "svc", "group": "grp"}},
+			"scope_id":     {"scope_type", map[string]string{"site": "sit", "source": "src"}},
+		}},
+	{name: "service_identities", about: "A worker, gateway, agent, application or integration with an identity of its own", key: "id", ids: map[string]string{"id": "svc"},
+		without: map[string]string{"token_hash": hashed}},
+	{name: "api_tokens", about: "A token that a person created for scripts", key: "id", ids: map[string]string{"id": "tok"}, without: map[string]string{"token_hash": hashed}},
+	{name: "invites", about: "An invitation to a person", key: "id", ids: map[string]string{"id": "inv"}, without: map[string]string{"token_hash": hashed}},
+
+	// Sources and what was found in them.
+	{name: "sources", about: "A connected database, store, file system or directory, with its settings", key: "id", ids: map[string]string{"id": "src"},
+		without: map[string]string{"delta_cursor": position}},
+	{name: "source_secrets", about: "Which credentials a source needs, and where they come from when they are references", key: "source_id,key", without: map[string]string{"sealed": replaced}},
+	{name: "scans", about: "One look at a source: when, how, what it counted and why it stopped", key: "id", ids: map[string]string{"id": "scn"}, without: map[string]string{"cursor": position}},
+	{name: "objects", about: "A table, file, bucket, folder or other object, with its place, state and highest level", key: "id", ids: map[string]string{"id": "obj"}},
+	{name: "object_fingerprints", about: "A keyed hash of the content of an object. Equal values mean equal content", key: "object_id,kind,value", where: "kind = 'exact'"},
+	{name: "findings", about: "A class of sensitive data in an object, with counts, confidence and reasons, never values", key: "id", ids: map[string]string{"id": "fnd"}},
+	{name: "finding_reviews", about: "What a person decided about a finding", key: "id", ids: map[string]string{"id": "rev"}},
+	{name: "custom_classes", about: "A class of data that your organisation defined", key: "class_id"},
+	{name: "classifier_rules", about: "A rule that your organisation added to the detectors", key: "id", ids: map[string]string{"id": "rul"},
+		without: map[string]string{"sealed": "Keyed hashes of exact values. Give the original list to the system that takes over."}},
+
+	// Who can reach what.
+	{name: "identities", about: "A person, service or agent behind one or more accounts", key: "id", ids: map[string]string{"id": "idn"}},
+	{name: "principals", about: "An account, group or role in a source", key: "id", ids: map[string]string{"id": "prn"}},
+	{name: "memberships", about: "An account or group in a group or role, with the time it was seen", key: "id", ids: map[string]string{"id": "mem", "group_id": "prn"}},
+	{name: "grants", about: "A permission of an account or group on an object, with the time it was seen", key: "id", ids: map[string]string{"id": "agr"}, without: map[string]string{"fingerprint": internal}},
+	{name: "access_approvals", about: "An access that somebody responsible wants, with a reason and an end", key: "id", ids: map[string]string{"id": "apa"}},
+	{name: "activity", about: "A use of data that a source reported", key: "at,id", ids: map[string]string{"id": ""}},
+
+	// Who is responsible, and what they did.
+	{name: "stewardships", about: "A person asked to be responsible for a source, object, agent or destination, and the answer", key: "id", ids: map[string]string{"id": "stw"},
+		by: map[string]choice{"target_id": {"target_type", map[string]string{"source": "src", "object": "obj", "agent": "svc", "destination": "dst"}}}},
+	{name: "cases", about: "A problem that somebody had to deal with", key: "id", ids: map[string]string{"id": "cas"},
+		by: map[string]choice{"target_id": {"target_type", caseTargets}}},
+	{name: "case_asked", about: "A person who was asked to deal with a case", key: "case_id,user_id,round"},
+	{name: "case_events", about: "One step in the history of a case", key: "id", ids: map[string]string{"id": ""}},
+	{name: "case_links", about: "A change, object, ticket or other thing that belongs to a case", key: "case_id,type,ref"},
+	{name: "case_plans", about: "Who is asked when nobody answers, by severity, with every version", key: "severity,version"},
+	{name: "case_rooms", about: "A shared channel that hears about cases", key: "channel_id"},
+	{name: "case_rules", about: "A rule for opening cases that your organisation changed", key: "rule"},
+
+	// Policy and enforcement.
+	{name: "destinations", about: "A model, tool, partner or person that data can go to", key: "id", ids: map[string]string{"id": "dst"}},
+	{name: "gateway_routes", about: "A way through the gateway to a destination", key: "id", ids: map[string]string{"id": "rte"}},
+	{name: "agents", about: "An AI agent: what it is for and which routes it may use", key: "service_id"},
+	{name: "task_grants", about: "A task that a person gave to an agent, for one resource and a limited time", key: "id", ids: map[string]string{"id": "gnt"}},
+	{name: "policy_sets", about: "A policy, with its name and who looks after it", key: "id", ids: map[string]string{"id": "pol"}},
+	{name: "policy_revisions", about: "One revision of a policy, its text, who wrote it and who approved it", key: "set_id,revision"},
+	{name: "gateway_groups", about: "A group of gateways and what it enforces", key: "name"},
+	{name: "gateway_group_members", about: "A gateway in a group", key: "gateway_id"},
+	{name: "policy_rollouts", about: "A policy revision going out to a group of gateways", key: "id", ids: map[string]string{"id": "rol"}},
+	{name: "gateway_status", about: "What a gateway last reported", key: "gateway_id"},
+	{name: "decisions", about: "One decision of a gateway: who, what, where to, which rule, never content", key: "at,id", ids: map[string]string{"id": "dec", "destination_id": "", "on_behalf_of": ""}},
+
+	// Changes at providers.
+	{name: "changes", about: "A reviewed change at a source: the plan, who proposed, approved and carried it out, and the result", key: "id", ids: map[string]string{"id": "chg"}},
+	{name: "change_items", about: "One step of a change, with the state before it and the statement that takes it back", key: "id", ids: map[string]string{"id": ""},
+		by: map[string]choice{"target_id": {"target_type", map[string]string{"membership": "mem", "grant": "agr"}}}},
+	{name: "change_events", about: "One step in the history of a change", key: "id", ids: map[string]string{"id": ""}},
+
+	// Messages.
+	{name: "notify_channels", about: "A mail server, webhook, chat room or paging service that datactl writes to", key: "id", ids: map[string]string{"id": "ntc"}},
+	{name: "notify_channel_secrets", about: "Which credentials a channel needs, and where they come from when they are references", key: "channel_id,key", without: map[string]string{"sealed": replaced}},
+	{name: "notify_contacts", about: "An address of a person and when they confirmed it", key: "id", ids: map[string]string{"id": "nct"},
+		without: map[string]string{"code_hash": "The hash of a one-time code.", "code_sealed": "A one-time code."}},
+	{name: "notify_deliveries", about: "One message to one receiver and what became of it", key: "id", ids: map[string]string{"id": "ntf"}},
+
+	{name: "evidence_exports", about: "An evidence bundle that somebody asked for. The bundles themselves are files you downloaded", key: "id", ids: map[string]string{"id": "evd"}},
+}
+
+var caseTargets = map[string]string{"source": "src", "object": "obj", "principal": "prn", "agent": "svc", "service": "svc", "destination": "dst", "change": "chg", "identity": "idn", "gateway": "svc", "case": "cas", "scan": "scn"}
+
+// absent are tables that are not in an export, with the reason.
+var absent = map[string]string{
+	"audit_events":      "In audit.jsonl, in the form that its signatures cover.",
+	"audit_checkpoints": "In checkpoints.jsonl.",
+	"audit_heads":       "The last line of audit.jsonl.",
+	"signing_keys":      "Private keys. Their public halves are in keys.json.",
+	"tenant_keys":       "Keys that protect stored credentials.",
+	"user_totp":         "Second factors. People set up a new one in the system that takes over.",
+	"user_totp_pending": "Second factors that were never finished.",
+	"recovery_codes":    "Hashes of recovery codes.",
+	"sessions":          "Browser sessions. Every sign-in is in audit.jsonl.",
+	"idempotency":       "Answers kept for a few hours so that a repeated request does nothing twice.",
+	"jobs":              "The work queue.",
+	"outbox":            "The queue between parts of datactl.",
+	"gateway_bundles":   "What gateways load: the policies, routes, destinations and rules of this export in compiled form.",
+	"evidence_chunks":   "The bytes of evidence bundles. Download those you need before you leave.",
+	"auth_throttle":     "Counters of failed sign-ins.",
+	"installation":      "The state of the server itself, for all organisations on it.",
+	"backup_runs":       "Backups of the server, for all organisations on it.",
+	"schema_migrations": "The version of the database.",
+	"activity_default":  "",
+	"decisions_default": "",
+}

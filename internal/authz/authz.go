@@ -65,6 +65,7 @@ const (
 	ReportsRead    Permission = "reports.read"
 	AuditRead      Permission = "audit.read"
 	EvidenceExport Permission = "evidence.export"
+	TenantExport   Permission = "tenant.export" // take a complete copy of everything away, and see what is left behind
 	AssistantUse   Permission = "assistant.use"
 )
 
@@ -94,7 +95,7 @@ var roles = []Role{
 	{ID: "tenant_admin", Name: "Tenant administrator", Privileged: true,
 		Description: "Manages people, roles, sources and services of one tenant. Cannot approve own changes or view content.",
 		Permissions: with(readBase, UsersRead, UsersManage, RolesManage, SettingsManage, ServicesRead, ServicesManage, SourcesManage, SourcesScan,
-			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth)},
+			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport)},
 	{ID: "security_analyst", Name: "Security analyst", Privileged: true,
 		Description: "Investigates exposure, reviews findings, proposes changes and policies, works cases.",
 		Permissions: with(readBase, UsersRead, SourcesScan, FindingsReview, ClassifiersManage, OwnershipManage, PoliciesAuthor, DecisionsRead,

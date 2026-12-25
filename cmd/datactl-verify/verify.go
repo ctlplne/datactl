@@ -81,6 +81,8 @@ type report struct {
 	Findings []finding      `json:"findings"`
 	Gaps     []declaredGap  `json:"declared_gaps"`
 	NotProof []string       `json:"does_not_prove"`
+
+	isExport bool
 }
 
 type manifestFile struct {
@@ -146,6 +148,8 @@ type verifier struct {
 	noted      map[string]bool
 	subjects   map[string]*subject // by the type of an audit target
 	restores   []restored
+	export     bool             // a complete export, not an evidence bundle
+	targets    map[string]int64 // what the audit records of an export are about, with the last record
 }
 
 // restored is a record that says that the installation came back from a backup.
@@ -172,7 +176,7 @@ func (v *verifier) fail(code, file, format string, args ...any) {
 // verify checks one bundle and returns the report.
 func verify(path string, keys []publicKey, ext []external) *report {
 	v := &verifier{rep: &report{File: path, Findings: []finding{}, Gaps: []declaredGap{}}, keys: keys, ext: ext,
-		keyRecs: map[string]*keyRecord{}, wanted: map[int64]bool{}, hashAt: map[int64]string{}, withheld: map[string]int64{}, policies: map[string]policyFile{}, noted: map[string]bool{}, subjects: newSubjects()}
+		keyRecs: map[string]*keyRecord{}, wanted: map[int64]bool{}, hashAt: map[int64]string{}, withheld: map[string]int64{}, policies: map[string]policyFile{}, noted: map[string]bool{}, subjects: newSubjects(), targets: map[string]int64{}}
 	v.rep.NotProof = notProven
 	v.run(path)
 	v.conclude()
@@ -190,12 +194,21 @@ func (v *verifier) run(path string) {
 	if !v.archive() {
 		return
 	}
-	if !v.readManifest() {
+	if !v.readManifest() || !v.withinLimits() {
 		return
 	}
 	v.checkFiles()
 	v.checkSignature()
 	v.checkKeys()
+	if v.export {
+		v.checkCheckpointsFile()
+		v.checkChain()
+		v.checkCheckpoints()
+		v.checkExternal()
+		v.checkTables()
+		v.checkGaps()
+		return
+	}
 	v.loadPolicies()
 	v.checkCheckpointsFile()
 	v.checkChangesFile()
@@ -223,12 +236,11 @@ func cleanErr(err error) string {
 // the archive cannot be processed at all.
 func (v *verifier) archive() bool {
 	v.entries = map[string]*zip.File{}
-	if len(v.zr.File) > maxEntries {
-		v.fail("archive.too_many_entries", "", "The archive has %d entries; the limit is %d.", len(v.zr.File), maxEntries)
+	if len(v.zr.File) > maxExportEntries {
+		v.fail("archive.too_many_entries", "", "The archive has %d entries; the limit is %d.", len(v.zr.File), maxExportEntries)
 		return false
 	}
 	seen := map[string]bool{}
-	var total uint64
 	ok := true
 	for _, f := range v.zr.File {
 		name := f.Name
@@ -266,14 +278,31 @@ func (v *verifier) archive() bool {
 				f.CompressedSize64, f.UncompressedSize64, maxRatio)
 			ok = false
 		}
-		total += f.UncompressedSize64
 		v.entries[name] = f
 	}
-	if total > maxTotalBytes {
-		v.fail("archive.too_large", "", "The archive would expand to %d bytes in total; the limit is %d.", total, uint64(maxTotalBytes))
-		ok = false
-	}
 	return ok
+}
+
+// withinLimits checks the number and the total size of the entries against the
+// limits of the format, before the content is read.
+func (v *verifier) withinLimits() bool {
+	entries, bytes := maxEntries, uint64(maxTotalBytes)
+	if v.export {
+		entries, bytes = maxExportEntries, uint64(maxExportBytes)
+	}
+	if len(v.zr.File) > entries {
+		v.fail("archive.too_many_entries", "", "The archive has %d entries; the limit is %d.", len(v.zr.File), entries)
+		return false
+	}
+	var total uint64
+	for _, f := range v.zr.File {
+		total += f.UncompressedSize64
+	}
+	if total > bytes {
+		v.fail("archive.too_large", "", "The archive would expand to %d bytes in total; the limit is %d.", total, bytes)
+		return false
+	}
+	return true
 }
 
 func printable(s string) string {
@@ -344,8 +373,10 @@ func (v *verifier) readManifest() bool {
 		v.fail("manifest.unreadable", "manifest.json", "The manifest is not valid JSON.")
 		return false
 	}
-	if probe.Schema != schemaEvidence {
-		v.add(sevUnchecked, "manifest.schema", "manifest.json", "The bundle uses the format %q; this program checks %s.", printable(probe.Schema), schemaEvidence)
+	v.export = probe.Schema == schemaExport
+	v.rep.isExport = v.export
+	if probe.Schema != schemaEvidence && !v.export {
+		v.add(sevUnchecked, "manifest.schema", "manifest.json", "The bundle uses the format %q; this program checks %s and %s.", printable(probe.Schema), schemaEvidence, schemaExport)
 		return false
 	}
 	if canon, err := canonicalize(raw); err != nil {
@@ -440,7 +471,11 @@ func (v *verifier) checkFiles() {
 			v.fail("archive.unexpected_file", n, "The archive contains a file that the manifest does not list.")
 		}
 	}
-	for _, n := range requiredFiles {
+	required := requiredFiles
+	if v.export {
+		required = exportFiles
+	}
+	for _, n := range required {
 		if !listed[n] {
 			v.fail("manifest.invalid", "manifest.json", "The manifest does not list the required file %s.", n)
 		}
@@ -481,14 +516,18 @@ func (v *verifier) eachLine(name string, fn func(n int64, line []byte) bool) {
 		return
 	}
 	defer closeFn()
+	limit := maxLine
+	if v.export {
+		limit = maxRow
+	}
 	br := bufio.NewReaderSize(r, 64<<10)
 	var n int64
 	var acc []byte
 	for {
 		part, err := br.ReadSlice('\n')
 		acc = append(acc, part...)
-		if len(acc) > maxLine+1 {
-			v.fail("file.format", name, "Line %d is longer than %d bytes.", n+1, maxLine)
+		if len(acc) > limit+1 {
+			v.fail("file.format", name, "Line %d is longer than %d bytes.", n+1, limit)
 			return
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
@@ -738,7 +777,11 @@ func (v *verifier) checkChain() {
 			}
 			sum := sha256.Sum256(line)
 			hash = hex.EncodeToString(sum[:])
-			v.checkEvent(n, probe.Target.Type, probe.Target.ID, probe.At)
+			if v.export {
+				v.targets[probe.Target.Type+" "+probe.Target.ID] = probe.Seq
+			} else {
+				v.checkEvent(n, probe.Target.Type, probe.Target.ID, probe.At)
+			}
 			if probe.Action == "installation.restore" && probe.Target.Type == "installation" {
 				v.noteRestore(n, line, probe.Seq, probe.At)
 			}

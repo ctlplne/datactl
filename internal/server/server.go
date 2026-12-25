@@ -38,6 +38,7 @@ import (
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/keys"
+	"github.com/ctlplne/datactl/internal/leaving"
 	"github.com/ctlplne/datactl/internal/messenger"
 	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/notify"
@@ -83,6 +84,7 @@ type App struct {
 	node     string        // stays the same across restarts of this data directory
 	claimed  chan struct{} // closed when the installation has an administrator
 	evidence *evidence.Service
+	leaving  *leaving.Service
 	backups  *backup.Service
 }
 
@@ -137,6 +139,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.cases = &cases.Service{DB: d, Exec: exec, Stewards: a.owners, Messenger: post, Log: log}
 	a.owners.Notify = post.Owner
 	a.notify.OnResult = post.Result(a.cases)
+	a.leaving = &leaving.Service{DB: d, Keys: km}
 	a.backups = &backup.Service{DB: d, Released: func(ctx context.Context, tx db.Tx, tenant ids.UUID, gap time.Duration) error {
 		if err := a.cases.Shift(ctx, tx, gap); err != nil {
 			return err
@@ -151,7 +154,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held,
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, a.backups, cls, &policies.Service{DB: d}, a.gwctl}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -191,7 +194,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		return nil, err
 	}
 	a.inst = inst.InstanceID
-	a.evidence.Instance = inst.InstanceID
+	a.evidence.Instance, a.leaving.Instance = inst.InstanceID, inst.InstanceID
 	return a, nil
 }
 

@@ -1212,6 +1212,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leaving": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what datactl leaves behind at other systems and how to remove it
+         * @description Lists unfinished work, permissions that datactl took away with the statement that brings each back, accounts and helpers at every source with the statements that remove them, applications that go through a gateway, and connections to other systems. datactl does not run any of these statements.
+         */
+        get: operations["get-leaving-report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leaving/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download everything datactl holds for this tenant
+         * @description Streams a signed ZIP file with every table as JSON Lines, the audit trail and the leaving report, from one moment. Credentials and hashes of tokens stay out, and the file says so. It has names and texts in it, so it needs a person who confirms with a second factor. Check and read it with datactl-verify. A download that ends early has no manifest, and the check fails.
+         */
+        get: operations["download-complete-export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -4268,6 +4308,82 @@ export interface components {
             email: string;
             name: string;
             roles: components["schemas"]["RoleGrant"][];
+        };
+        LeavingChange: {
+            /** Format: date-time */
+            at?: string;
+            change: string;
+            /** @description The permission would have ended by itself meanwhile. Do not give it back. */
+            expired?: boolean;
+            source: string;
+            source_id: string;
+            title: string;
+            /** @description The statement that gives it back */
+            undo?: string;
+            what: string;
+        };
+        LeavingConnection: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            type: "channel" | "token" | "worker" | "gateway" | "agent" | "application" | "integration" | "endpoint";
+            /** @description What to do about it */
+            what: string;
+            where?: string;
+        };
+        LeavingReport: {
+            /** @description Permissions that datactl took away and that stay away, with the statement that brings each back */
+            changes_in_force: components["schemas"]["LeavingChange"][];
+            /** @description Credentials and connections at other systems that end with datactl */
+            connected: components["schemas"]["LeavingConnection"][];
+            /** @description What to keep for later proof */
+            keep: string[];
+            /** Format: date-time */
+            made_at: string;
+            /** @description Applications and agents that reach something through a gateway and have to be pointed at it directly */
+            routes: components["schemas"]["LeavingRoute"][];
+            /** @description What to take away at each source */
+            sources: components["schemas"]["LeavingSource"][];
+            /** @description Work that ends in the middle when datactl stops. Finish it first. */
+            unfinished: components["schemas"]["LeavingUnfinished"][];
+        };
+        LeavingRoute: {
+            agents: string[];
+            /** @description Where the gateway took the credential from. Clients need one of their own afterwards. */
+            credential?: string;
+            /** @description A policy stands between the clients and this destination now. Nothing does afterwards. */
+            enforced: boolean;
+            id: string;
+            kind: string;
+            name: string;
+            /** @description What clients use now, below the address of the gateway */
+            path: string;
+            /** @description Where they have to go instead */
+            upstream: string;
+        };
+        LeavingSource: {
+            id: string;
+            kind: string;
+            name: string;
+            status: string;
+            steps: components["schemas"]["LeavingStep"][];
+        };
+        LeavingStep: {
+            note?: string;
+            /** @description Statements or commands for an administrator of the source to read and run. datactl does not run them. */
+            script?: string;
+            title: string;
+            /** @description Where to do it, and as whom */
+            where?: string;
+        };
+        LeavingUnfinished: {
+            id: string;
+            state: string;
+            title: string;
+            /** @enum {string} */
+            type: "change" | "case" | "exception" | "scan" | "task";
+            /** Format: date-time */
+            until?: string;
         };
         LinkCaseRequest: {
             note: string;
@@ -11461,6 +11577,134 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-leaving-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeavingReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "download-complete-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
