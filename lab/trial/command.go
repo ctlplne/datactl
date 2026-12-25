@@ -25,6 +25,7 @@ func Commands() []cli.Command {
 		Flags: func(fs *flag.FlagSet) {
 			fs.StringVar(&opt.Product, "product", "", "datactl binary under test; required")
 			fs.StringVar(&opt.Lab, "lab", "", "datactl-lab binary for the estate's processes (default: this binary)")
+			fs.StringVar(&opt.Verify, "verify", "", "datactl-verify binary (default: next to the product)")
 			fs.StringVar(&opt.PostgresBin, "postgres-bin", "", "directory with PostgreSQL programs (default: the archive next to datactl)")
 			fs.Uint64Var(&opt.Seed, "seed", 1, "dataset seed")
 			fs.StringVar(&opt.Work, "work", "", "working directory for this run; required, must be empty or new")

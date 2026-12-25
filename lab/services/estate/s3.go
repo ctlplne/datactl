@@ -151,3 +151,14 @@ func (c *s3Client) exists(ctx context.Context, bucket, key string) (bool, error)
 	resp.Body.Close()
 	return resp.StatusCode == http.StatusOK, nil
 }
+
+// Upload puts a file into a company's bucket the way a colleague would, after
+// the estate was built.
+func (e *Estate) Upload(ctx context.Context, ep *Endpoints, tenant, key, contentType string, body []byte) error {
+	t, ok := ep.Tenants[tenant]
+	if ep.Minio == nil || !ok || t.Bucket == "" {
+		return fmt.Errorf("the estate has no bucket for %s", tenant)
+	}
+	c := &s3Client{endpoint: ep.Minio.Endpoint, access: ep.Minio.RootUser, secret: ep.Minio.RootPassword, hc: &http.Client{Timeout: 60 * time.Second}}
+	return c.put(ctx, t.Bucket, key, contentType, "", body)
+}

@@ -46,7 +46,7 @@ type excess struct {
 }
 
 // governedAccess adds the steps to a journey that has connected the database.
-func governedAccess(ctx context.Context, t *Trial, k *task) {
+func governedAccess(ctx context.Context, t *Trial, k *task) *excess {
 	x := &excess{databases: map[string]string{}}
 	t.onStop = append(t.onStop, x.close)
 	need := []string{"scan-crash"}
@@ -60,6 +60,7 @@ func governedAccess(ctx context.Context, t *Trial, k *task) {
 	t.step("repair", "The excess permission goes through review, the agent loses payroll and nobody else does", []string{"change-account", "incident"}, func() error { return x.repair(ctx, t, k) })
 	t.step("restore", "The change is taken back exactly, and the problem returns with it", []string{"repair"}, func() error { return x.restore(ctx, t, k) })
 	t.step("final-repair", "The final repair closes the case, and the readers match the answer key", []string{"restore"}, func() error { return x.final(ctx, t, k) })
+	return x
 }
 
 func (x *excess) close() {

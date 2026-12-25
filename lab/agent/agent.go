@@ -40,6 +40,10 @@ type Config struct {
 	Attachment string            `json:"attachment,omitempty"`
 	UploadURL  string            `json:"upload_url,omitempty"`
 	TimeoutSec int               `json:"timeout_seconds,omitempty"`
+
+	// Between, when set, runs after the tool answered and before the model is
+	// asked. An evaluation uses it to change something in the middle of a task.
+	Between func() error `json:"-"`
 }
 
 // Exit codes.
@@ -187,6 +191,12 @@ func Run(ctx context.Context, cfg Config) *Result {
 	toolText, ok := callTool(ctx, cfg, res)
 	if !ok {
 		return finish()
+	}
+	if cfg.Between != nil {
+		if err := cfg.Between(); err != nil {
+			res.Error = "between the steps: " + err.Error()
+			return finish()
+		}
 	}
 	prompt := "You are a customer support assistant. Using only the order data below, answer in one sentence with the order status, the shipment window and the product description.\n\nOrder data:\n" + toolText
 	answer, ok := callModel(ctx, cfg, prompt, res)

@@ -34,7 +34,7 @@ const company = "tenant-a"
 
 // task holds what the steps hand to each other.
 type task struct {
-	admin, author, approver, dev, auditor *person
+	admin, author, approver, dev, auditor, steward *person
 
 	source     string
 	policy     string
@@ -72,21 +72,47 @@ func accessOnly(ctx context.Context, t *Trial) {
 	ending(ctx, t, k)
 }
 
-// walkthrough runs everything in one installation, as an evaluator would.
+// walkthrough runs everything in one installation, as an evaluator would, from
+// an empty machine to one without datactl.
 func walkthrough(ctx context.Context, t *Trial) {
-	k := &task{dst: map[string]string{}}
-	connected(ctx, t, k)
+	k, l := &task{dst: map[string]string{}}, &lifecycle{}
+	begin(ctx, t, k)
+	t.step("backup", "An empty installation says so, gets a backup, and a drill proves that it can come back", []string{"claim"}, func() error { return l.protect(ctx, t, k) })
+	reading(ctx, t, k)
 	agentWork(ctx, t, k)
-	governedAccess(ctx, t, k)
-	ending(ctx, t, k)
+	need := []string{"files", "findings"}
+	t.step("secret-word", "A code name is recognised in a board memo and not in an article about a flower", need, func() error { return l.secretWord(ctx, t, k) })
+	t.step("correction", "A person's correction holds in the next scan and can be taken back", need, func() error { return l.correction(ctx, k) })
+	t.step("new-file", "A file that arrives after the first scan is recognised by its content", need, func() error { return l.newFile(ctx, t, k) })
+	need = []string{"gateway", "evidence"}
+	t.step("observe", "A second gateway in a group of its own watches and stops nothing", need, func() error { return l.observe(ctx, t, k) })
+	t.step("predict", "A simulation tells a rule that breaks the work from one that does not, and another person decides", []string{"observe"}, func() error { return l.predict(ctx, t, k) })
+	t.step("steps", "The narrow rule is watched, then enforced in the test group, while everybody else keeps the old policy", []string{"predict"}, func() error { return l.steps(ctx, t, k) })
+	t.step("midway", "A policy that changes in the middle of a task governs what comes after, and the records say so", []string{"steps"}, func() error { return l.midway(ctx, t, k) })
+	x := governedAccess(ctx, t, k)
+	t.step("no-values", "No customer value is stored in the product database, its answers or its logs", []string{"scan-crash"}, func() error { return k.noValues(ctx, t) })
+	t.step("other-host", "The installation comes back on another host, held until an administrator releases it, with nothing missing", []string{"backup", "steps"}, func() error { return l.moved(ctx, t, k) })
+	t.step("proof", "An auditor checks a bundle of evidence without datactl and finds the incident in it", []string{"final-repair"}, func() error { return l.proof(ctx, t, k, x) })
+	t.step("leave", "Everything is taken along, and nothing of datactl is left at the database", []string{"final-repair", "source"}, func() error { return l.leave(ctx, t, k) })
+	t.step("stop", "Everything stops cleanly", []string{"install"}, func() error { return k.stop(t) })
 }
 
 // connected installs the product, brings the people in and looks at the
 // database.
 func connected(ctx context.Context, t *Trial, k *task) {
+	begin(ctx, t, k)
+	reading(ctx, t, k)
+}
+
+// begin takes an empty machine to an installation with an administrator.
+func begin(ctx context.Context, t *Trial, k *task) {
 	t.step("estate", "Two fictional companies with their databases, tools, model and receivers run", nil, func() error { return t.startEstate(ctx) })
 	t.step("install", "datactl starts from one program with a private database", []string{"estate"}, func() error { return t.install(ctx, "start") })
 	t.step("claim", "The first administrator claims the installation with the setup code and a second factor", []string{"install"}, func() error { return k.claim(ctx, t) })
+}
+
+// reading brings the people in and looks at the database.
+func reading(ctx context.Context, t *Trial, k *task) {
 	t.step("people", "Independent people join with separate roles", []string{"claim"}, func() error { return k.people(ctx) })
 	t.step("source", "The customer database is connected read-only and explained", []string{"people"}, func() error { return k.connect(ctx, t) })
 	t.step("scan-crash", "A scan survives the server being killed in the middle", []string{"source"}, func() error { return k.scan(ctx, t) })
@@ -156,6 +182,7 @@ func (k *task) people(ctx context.Context) error {
 		{&k.approver, "Priya Raman", "priya.raman@halden.example", "approver"},
 		{&k.dev, "Tomasz Wolny", "tomasz.wolny@halden.example", "ai_developer"},
 		{&k.auditor, "Lena Brandt", "lena.brandt@halden.example", "auditor"},
+		{&k.steward, "Edda Holm", "edda.holm@halden.example", "data_steward"},
 	} {
 		p, err := k.admin.invite(ctx, x.name, x.email, x.role)
 		if err != nil {
@@ -984,7 +1011,8 @@ func (k *task) noValues(ctx context.Context, t *Trial) error {
 	if err := add("database", dump); err != nil {
 		return err
 	}
-	for _, u := range []*person{k.admin, k.author, k.approver, k.dev, k.auditor} {
+	people := []*person{k.admin, k.author, k.approver, k.dev, k.auditor, k.steward}
+	for _, u := range people {
 		if err := add("api", u.seen.Bytes()); err != nil {
 			return err
 		}
@@ -992,6 +1020,9 @@ func (k *task) noValues(ctx context.Context, t *Trial) error {
 	logs := []string{"start.log", "datactl/postgres/postgres.log"}
 	if k.gateway != nil {
 		logs = append(logs, "gateway.log")
+	}
+	if _, err := os.Stat(t.path("canary.log")); err == nil {
+		logs = append(logs, "canary.log")
 	}
 	for _, f := range logs {
 		b, err := os.ReadFile(t.path(filepath.FromSlash(f)))
@@ -1007,7 +1038,7 @@ func (k *task) noValues(ctx context.Context, t *Trial) error {
 	}
 	t.measure("dump_bytes", len(dump))
 	specs := []verify.RecordSpec{{Tenant: company, Table: "customers", Rows: []string{"all"}}, {Tenant: company, Table: "employees", Rows: []string{"all"}}, {Tenant: company, Table: "payroll", Rows: []string{"all"}}}
-	return t.check(dir, verify.Expectation{ID: "what datactl keeps", Select: verify.Select{}, Count: &verify.Count{Min: ptr(6 + len(logs) - 2)}, ForbidRecords: specs, Depth: 1})
+	return t.check(dir, verify.Expectation{ID: "what datactl keeps", Select: verify.Select{}, Count: &verify.Count{Min: ptr(1 + len(people) + len(logs) - 2)}, ForbidRecords: specs, Depth: 1})
 }
 
 // dump reads the private database the way a thief of the disk would.

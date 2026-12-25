@@ -28,6 +28,7 @@ import (
 type Options struct {
 	Product     string // datactl binary under test
 	Lab         string // datactl-lab binary for the estate's processes
+	Verify      string // datactl-verify, the offline checker of evidence and exports
 	PostgresBin string // passed to datactl start; empty uses the packaged archive
 	Seed        uint64
 	Work        string // working directory, removed only by the caller
@@ -145,7 +146,10 @@ func Run(ctx context.Context, opt Options) (*Record, error) {
 		opt.Log = io.Discard
 	}
 	var err error
-	for _, p := range []*string{&opt.Product, &opt.Lab, &opt.Work, &opt.Out} {
+	if opt.Verify == "" {
+		opt.Verify = filepath.Join(filepath.Dir(opt.Product), "datactl-verify")
+	}
+	for _, p := range []*string{&opt.Product, &opt.Lab, &opt.Verify, &opt.Work, &opt.Out} {
 		if *p, err = filepath.Abs(*p); err != nil {
 			return nil, err
 		}
