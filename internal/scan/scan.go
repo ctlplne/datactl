@@ -100,6 +100,10 @@ type Counts struct {
 	BytesRead       int64            `json:"bytes_read"`
 	FindingsAdded   int64            `json:"findings_added"`
 	AccessSupported bool             `json:"access_supported"`
+	// AccessIncomplete is set when the connector read the access model but
+	// said it did not cover everything (connector.ErrIncomplete). Facts it
+	// did not report again stay open, because their absence proves nothing.
+	AccessIncomplete string `json:"access_incomplete,omitempty"`
 }
 
 type run struct {
@@ -430,10 +434,15 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 	}
 	r.counts.AccessSupported = true
 	_, err := r.collect(ctx, s)
+	if errors.Is(err, connector.ErrIncomplete) {
+		r.counts.AccessIncomplete = clip(err.Error(), 300) // keep going and report the gap
+		return nil
+	}
 	return err
 }
 
-// collect reads all permissions once.
+// collect reads all permissions once. An error that wraps ErrIncomplete means
+// that what was read is stored and that the rest is unknown.
 func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, error) {
 	ar, ok := s.(connector.AccessReader)
 	if !ok {
@@ -484,19 +493,29 @@ func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, erro
 		}
 		return nil
 	})
-	if err == nil {
-		err = flush()
+	incomplete := errors.Is(err, connector.ErrIncomplete)
+	if err == nil || incomplete {
+		if ferr := flush(); ferr != nil {
+			err, incomplete = ferr, false
+		}
 	}
-	if err == nil {
-		err = r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
-			if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, at); err != nil {
-				return err
+	if err == nil || incomplete {
+		ferr := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+			// An unread group is not an empty group. What an incomplete read did
+			// not see stays open.
+			if !incomplete {
+				if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, at); err != nil {
+					return err
+				}
 			}
 			if r.x.AfterAccess != nil {
 				return r.x.AfterAccess(ctx, tx, r.tenant, r.src.ID)
 			}
 			return nil
 		})
+		if ferr != nil {
+			err, incomplete = ferr, false
+		}
 	}
 	if errors.Is(err, inventory.ErrSuperseded) {
 		// Somebody who began later is done already. Their facts are newer.
@@ -504,10 +523,10 @@ func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, erro
 			return tx.QueryRow(ctx, "SELECT access_at FROM sources WHERE id = $1", r.src.ID.String()).Scan(&at)
 		})
 	}
-	if err != nil {
+	if err != nil && !incomplete {
 		return at, classifyError(err)
 	}
-	return at, nil
+	return at, err
 }
 
 // Clock reads the time of the database. Collections on different hosts are put
@@ -819,7 +838,7 @@ func (r *run) finish(ctx context.Context, j *jobs.Job, runErr error) error {
 	status, code, detail := "succeeded", "", ""
 	// Files that are encrypted, damaged or of an unknown kind are a result, and
 	// the counts name them. What somebody can still open makes it partial.
-	if runErr == nil && r.counts.Dangling+r.counts.Held+open > 0 {
+	if runErr == nil && (r.counts.Dangling+r.counts.Held+open > 0 || r.counts.AccessIncomplete != "") {
 		status, code = "partial", "incomplete_coverage"
 	}
 	retry := false

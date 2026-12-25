@@ -184,6 +184,12 @@ type DeltaReader interface {
 // ErrCursorExpired means the provider no longer accepts a delta cursor.
 var ErrCursorExpired = errors.New("connector: change cursor expired")
 
+// ErrIncomplete means a read emitted valid facts but could not cover everything
+// in scope, for example a group whose member list stopped at a server limit.
+// The caller keeps what was emitted, reports the gap, and must not conclude
+// from the absence of a fact that it no longer exists.
+var ErrIncomplete = errors.New("connector: collection incomplete")
+
 // ErrDenied wraps provider refusals so callers can tell a permission problem
 // from an empty result.
 var ErrDenied = errors.New("connector: permission denied")

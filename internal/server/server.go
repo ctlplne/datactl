@@ -23,6 +23,7 @@ import (
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/files"
+	"github.com/ctlplne/datactl/internal/connector/ldap"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/crypto"
@@ -47,6 +48,7 @@ import (
 // call once per process.
 var RegisterConnectors = sync.OnceFunc(func() {
 	files.Register()
+	ldap.Register()
 	postgres.Register()
 	s3.Register()
 })

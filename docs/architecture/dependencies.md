@@ -14,6 +14,8 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | `golang.org/x/text` | BSD-3-Clause | Decoding of legacy character sets and Unicode normalisation in scanned documents. |
 | `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits) and the file system connector (`openat`, `statx`, extended attributes, macOS ACLs). |
 | `github.com/aws/aws-sdk-go-v2/...` | Apache-2.0 | The S3 connector: request signing, retries, the S3 protocol, role assumption and policy simulation. Writing the signing and protocol code ourselves would be larger and riskier. |
+| `github.com/go-ldap/ldap/v3` | MIT | The directory connector: encoding of searches and paging. The connector opens every connection itself through `internal/netx` and hands it over. The standard library has no LDAP client. |
+| `github.com/go-asn1-ber/asn1-ber` | MIT | The encoding below LDAP, used directly for server controls that go-ldap does not know. |
 | `github.com/klauspost/compress` | BSD-3-Clause, Apache-2.0 and MIT | Zstandard and Snappy in scanned files. |
 | `github.com/ulikunitz/xz` | BSD-3-Clause | XZ in scanned files and the bundled PostgreSQL archive. |
 | `github.com/bodgit/sevenzip` | BSD-3-Clause | 7z archives in scanned files. Runs only inside the parser sandbox. |
@@ -23,6 +25,7 @@ Pulled in by the modules above:
 
 | Module | Licence | Needed by |
 |---|---|---|
+| `github.com/Azure/go-ntlmssp` | MIT | go-ldap (NTLM sign-in, which the connector does not use) |
 | `github.com/andybalholm/brotli` | MIT | parquet-go, sevenzip |
 | `github.com/aws/smithy-go` | Apache-2.0 | aws-sdk-go-v2 |
 | `github.com/bodgit/plumbing` | BSD-3-Clause | sevenzip |
