@@ -677,7 +677,7 @@ findings:
     expected: "Choosing what to read next costs the same however many objects were read"
     observed: "Every batch of 100 read and sorted all objects of the source, so the work grew with the square of the source"
     impact: "Long scans of large sources and load on the database"
-    fix: "7777777"
+    fix: "aeebbfa"
     regression: [internal/inventory.TestEveryObjectIsAskedForOnceAndReadingThemCostsAsMuchAsThereAre]
     capabilities: [sources.incremental, classify.parse]
   - id: F-0051
@@ -690,7 +690,7 @@ findings:
     expected: "Objects and the containers around them are looked up by their identifiers"
     observed: "The database joined the containers by reading every object of the source, for every 500 objects"
     impact: "Slower access explanations, impact previews and case evaluation on large sources"
-    fix: "7777777"
+    fix: "aeebbfa"
     regression: [internal/access.TestLoadingObjectsCostsAsMuchAsTheyAre]
     capabilities: [access.effective]
   - id: F-0052
@@ -703,7 +703,7 @@ findings:
     expected: "A batch that a gateway sends is stored together"
     observed: "One insert for every record, up to 500 in one transaction"
     impact: "Records arrived slowly when the database was busy or far away"
-    fix: "7777777"
+    fix: "aeebbfa"
     regression: [internal/gatewayctl.TestABatchOfRecordsIsStoredByOneStatement]
     capabilities: [ai.gateway.model]
   - id: F-0053
@@ -716,6 +716,6 @@ findings:
     expected: "Draining a backlog costs as much as the backlog"
     observed: "Once the file passed 4 MiB, every batch of 200 wrote all waiting records anew while new records waited"
     impact: "After the control plane had been away, decisions were delayed and the disk was busy; a 14 MB backlog wrote 640 MB"
-    fix: "7777777"
+    fix: "aeebbfa"
     regression: [internal/gateway.TestDrainingABacklogDoesNotRewriteItForEveryBatch, internal/gateway.TestAFullStoreHasRoomAfterAnUpload]
     capabilities: [ai.gateway.model]
