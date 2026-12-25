@@ -1,5 +1,13 @@
 package access
 
+import (
+	"maps"
+	"slices"
+)
+
+// RuleKinds names the kinds of sources that have rules of their own.
+func RuleKinds() []string { return slices.Sorted(maps.Keys(ruleSets)) }
+
 // Fixes exposes the proposals to tests that try them on a real server.
 func (e *Evaluator) Fixes(who *Principal) []Fix {
 	out, _ := e.fixes(who)

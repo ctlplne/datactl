@@ -27,6 +27,7 @@ import (
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/cloud"
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/atlassian"
 	"github.com/ctlplne/datactl/internal/connector/awsaccount"
 	"github.com/ctlplne/datactl/internal/connector/azureblob"
 	"github.com/ctlplne/datactl/internal/connector/azuresubscription"
@@ -91,6 +92,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	gcpproject.Register()
 	microsoft365.Register()
 	slack.Register()
+	atlassian.Register()
 	googleworkspace.Register()
 	snowflake.Register()
 	bigquery.Register()

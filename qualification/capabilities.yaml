@@ -1617,6 +1617,100 @@ capabilities:
         kind: stand_in
         run: ci-51858006516
     unproven: "Never run against a Slack workspace. Neither change can be taken back by datactl."
+  - id: sources.confluence
+    title: "Discover Confluence Cloud pages and who can read them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "an Atlassian Cloud site"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/atlassian.md]
+    proof:
+      - test: internal/connector/atlassian.TestListingAndReadingBothProducts
+        asserts: "objects are listed and their text, comments and attachments read"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestEffectiveReadersMatchTheDocumentation
+        asserts: "in 60 made-up sites the readers equal those of an evaluator written separately from the documentation"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestWhatCannotBeReadIsAGapNotNobody
+        asserts: "permissions that cannot be read are gaps and unknown members"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestScanningOnlyReadsAndReportsNoContent
+        asserts: "scanning sends only reads and reports no content"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestAMissingFieldThatReadersDependOnIsNeverSilent
+        asserts: "an answer without a field that readers or inheritance depend on ends in an error, a gap or an unread object"
+        kind: stand_in
+    unproven: "Never run against an Atlassian site. The connector's documentation lists response fields that the reference did not show."
+    support:
+      group: "source"
+      name: "Confluence Cloud"
+      tried: "A stand-in written here. Never a site."
+      works: "Spaces, pages, blog posts, comments, attachments, space permissions, view restrictions and change scans against the stand-in."
+      partial: "Pages restricted against the account are not seen. Deletions and permission changes wait for a full scan."
+      missing: "A real site. Public access links, product access, space roles and folder restrictions are not read."
+  - id: sources.jira
+    title: "Discover Jira Cloud issues and who can browse them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "an Atlassian Cloud site"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/atlassian.md]
+    proof:
+      - test: internal/connector/atlassian.TestListingAndReadingBothProducts
+        asserts: "objects are listed and their text, comments and attachments read"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestEffectiveReadersMatchTheDocumentation
+        asserts: "in 60 made-up sites the readers equal those of an evaluator written separately from the documentation"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestWhatCannotBeReadIsAGapNotNobody
+        asserts: "permissions that cannot be read are gaps and unknown members"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestScanningOnlyReadsAndReportsNoContent
+        asserts: "scanning sends only reads and reports no content"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestAChangedIssueHasItsSecurityLevelReadAgain
+        asserts: "a changed issue has its security level read again"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestAMissingFieldThatReadersDependOnIsNeverSilent
+        asserts: "an answer without a field that readers or inheritance depend on ends in an error, a gap or an unread object"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestARestrictedCommentIsReadOnlyByItsAudience
+        asserts: "a restricted comment is inspected apart and readable only by its audience"
+        kind: stand_in
+    unproven: "Never run against an Atlassian site. The connector's documentation lists response fields that the reference did not show."
+    support:
+      group: "source"
+      name: "Jira Cloud"
+      tried: "A stand-in written here. Never a site."
+      works: "Projects, issues with custom fields, comments, attachments, permission schemes, project roles, security levels and change scans against the stand-in."
+      partial: "Deleted issues and permission changes wait for a full scan."
+      missing: "A real site. Boards, filters and product licences are not read."
+  - id: sources.confluence.changes
+    title: "Remove a Confluence restriction exception or space permission after review"
+    section: "9"
+    stage: D2
+    roles: [data_engineer, approver]
+    status: implemented
+    evidence: none
+    counterpart: "an Atlassian Cloud site"
+    surfaces:
+      docs: [docs/operators/sources/atlassian.md]
+    proof:
+      - test: internal/connector/atlassian.TestFromScanToVerifiedChanges
+        asserts: "through the product: scan, classify, propose, approve, remove, observe and give back"
+        kind: stand_in
+      - test: internal/connector/atlassian.TestTheLastEntryStaysAndUnconfirmedIsNotDone
+        asserts: "the last entry of a restriction is never removed and an unconfirmed write is not called done"
+        kind: stand_in
+    unproven: "Never run against an Atlassian site."
   - id: sources.catalog.collaboration
     title: "Discover Box and Dropbox content and sharing"
     section: "6"
@@ -1632,7 +1726,7 @@ capabilities:
       partial: "Nothing"
       missing: "No connector for Box or Dropbox. Google Workspace and Slack have rows of their own, not run against a tenant."
   - id: sources.catalog.business_apps
-    title: "Discover Salesforce, ServiceNow, Jira and Confluence records and permissions"
+    title: "Discover Salesforce and ServiceNow records and permissions"
     section: "6"
     stage: D2
     roles: [data_engineer]
@@ -1640,11 +1734,11 @@ capabilities:
     evidence: none
     support:
       group: "source"
-      name: "Salesforce, ServiceNow, Jira, Confluence"
+      name: "Salesforce, ServiceNow"
       tried: "Nothing"
       works: "Nothing"
       partial: "Nothing"
-      missing: "No connector exists."
+      missing: "No connector for Salesforce or ServiceNow. Jira and Confluence have rows of their own, not run against a site."
   - id: sources.catalog.development
     title: "Discover repositories, Kubernetes, CI outputs, queues and event streams"
     section: "6"

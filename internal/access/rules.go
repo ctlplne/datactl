@@ -57,40 +57,33 @@ type need struct {
 // connector wrote on it stays open.
 func always(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Condition }
 
+// ruleSets are the rules of each kind of source. A kind without an entry has
+// genericRules.
+var ruleSets = map[string]*rules{
+	"aws_account":        &awsAccountRules,
+	"azure_subscription": &azureSubscriptionRules,
+	"azureblob":          &azureRules,
+	"bigquery":           &bigqueryRules,
+	"confluence":         &confluenceRules,
+	"files":              &filesRules,
+	"gcp_project":        &gcpProjectRules,
+	"gcs":                &gcsRules,
+	"googleworkspace":    &googleWorkspaceRules,
+	"jira":               &jiraRules,
+	"mariadb":            &mysqlRules,
+	"microsoft365":       &microsoft365Rules,
+	"mongodb":            &mongoRules,
+	"mysql":              &mysqlRules,
+	"postgres":           &postgresRules,
+	"redshift":           &redshiftRules,
+	"s3":                 &s3Rules,
+	"slack":              &slackRules,
+	"snowflake":          &snowflakeRules,
+}
+
 func rulesFor(kind string) *rules {
-	switch kind {
-	case "postgres":
-		return &postgresRules
-	case "s3":
-		return &s3Rules
-	case "aws_account":
-		return &awsAccountRules
-	case "azure_subscription":
-		return &azureSubscriptionRules
-	case "gcp_project":
-		return &gcpProjectRules
-	case "azureblob":
-		return &azureRules
-	case "gcs":
-		return &gcsRules
-	case "googleworkspace":
-		return &googleWorkspaceRules
-	case "files":
-		return &filesRules
-	case "mysql", "mariadb":
-		return &mysqlRules
-	case "mongodb":
-		return &mongoRules
-	case "microsoft365":
-		return &microsoft365Rules
-	case "slack":
-		return &slackRules
-	case "snowflake":
-		return &snowflakeRules
-	case "bigquery":
-		return &bigqueryRules
-	case "redshift":
-		return &redshiftRules
+	if r, ok := ruleSets[kind]; ok {
+		return r
 	}
 	return &genericRules
 }
@@ -682,4 +675,49 @@ var redshiftRules = rules{
 		return out
 	},
 	missing: "Grants that the user that reads cannot see are shown as gaps. IAM and Lake Formation permissions, views and procedures that run with their owner's rights, and the logic of policies are not evaluated.",
+}
+
+// Confluence and Jira ---------------------------------------------------------
+
+// Rights add up and pass down the tree. A view restriction or an issue security
+// level then asks for one thing more on every page or issue that has one, around
+// the object as well as on it: the identity must be among those it names.
+func treeCovers(g *Grant, on, o *Object, action string) (bool, string) {
+	if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+		return false, ""
+	}
+	return true, g.Condition
+}
+
+var confluenceRules = rules{
+	edge:   always,
+	covers: treeCovers,
+	needs: func(o *Object, _ string) []need {
+		var out []need
+		for _, c := range o.chain() {
+			if c.Protection["view_restriction"] != "" {
+				out = append(out, need{what: "a place in the view restriction of " + c.Name, on: c, ok: func(g *Grant) bool { return g.Native == "view restriction" }})
+			}
+		}
+		return out
+	},
+	missing: "Product access, rights of space and site administrators over restricted pages, space roles, public access links and restrictions of folders are not read.",
+}
+
+var jiraRules = rules{
+	edge:   always,
+	covers: treeCovers,
+	needs: func(o *Object, _ string) []need {
+		var out []need
+		for _, c := range o.chain() {
+			if v := c.Protection["comment_visibility"]; v != "" {
+				out = append(out, need{what: "a place in the audience of " + c.Name, on: c, ok: func(g *Grant) bool { return g.Native == "comment visibility "+v }})
+			}
+			if level := c.Protection["security_level"]; level != "" {
+				out = append(out, need{what: "a place in the security level of " + c.Name, on: c, ok: func(g *Grant) bool { return g.Native == "security level "+level }})
+			}
+		}
+		return out
+	},
+	missing: "Product licences, attachments of restricted comments, and what filters, boards and dashboards are shared with are not evaluated.",
 }

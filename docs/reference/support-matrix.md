@@ -39,8 +39,10 @@ What datactl does with each data source and channel, and what that has been trie
 | Snowflake, BigQuery, Redshift, Databricks | planned | none | Nothing |
 | Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | stand-in | A stand-in written here. Never a tenant. |
 | Slack | implemented | stand-in | A stand-in written here. Never a workspace. |
+| Confluence Cloud | implemented | none | A stand-in written here. Never a site. |
+| Jira Cloud | implemented | none | A stand-in written here. Never a site. |
 | Box, Dropbox | planned | none | Nothing |
-| Salesforce, ServiceNow, Jira, Confluence | planned | none | Nothing |
+| Salesforce, ServiceNow | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |
 | Entra ID, Okta, cloud IAM, SaaS identities | planned | none | Nothing |
 | AI services and vector stores | planned | none | Nothing |
@@ -284,6 +286,26 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real workspace. Apps and their scopes, the Discovery API, reactions and calls are not read. |
 | Ledger row | `sources.slack` |
 | Read | [slack.md](../operators/sources/slack.md) |
+
+### Confluence Cloud
+
+| | |
+|---|---|
+| Works | Spaces, pages, blog posts, comments, attachments, space permissions, view restrictions and change scans against the stand-in. |
+| Partial | Pages restricted against the account are not seen. Deletions and permission changes wait for a full scan. |
+| Missing or unproven | A real site. Public access links, product access, space roles and folder restrictions are not read. |
+| Ledger row | `sources.confluence` |
+| Read | [atlassian.md](../operators/sources/atlassian.md) |
+
+### Jira Cloud
+
+| | |
+|---|---|
+| Works | Projects, issues with custom fields, comments, attachments, permission schemes, project roles, security levels and change scans against the stand-in. |
+| Partial | Deleted issues and permission changes wait for a full scan. |
+| Missing or unproven | A real site. Boards, filters and product licences are not read. |
+| Ledger row | `sources.jira` |
+| Read | [atlassian.md](../operators/sources/atlassian.md) |
 
 ## Channels
 

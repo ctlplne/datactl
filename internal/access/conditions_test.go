@@ -39,13 +39,22 @@ var shapes = map[string]shape{
 	"microsoft365":    {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"mongodb":         {down: map[string]string{}, memberConditions: true, objectGrantConditions: true},
 	"slack":           {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
-	"redshift":        {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE"}, memberConditions: true, objectGrantConditions: true},
-	"bigquery":        {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
-	"snowflake":       {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE", "USAGE"}, steps: true, memberConditions: true, objectGrantConditions: true},
+	// A grant on the account reaches the kinds of store that it names.
+	"aws_account":        {down: map[string]string{"store_types": "bucket database"}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
+	"azure_subscription": {down: map[string]string{"store_types": "bucket database"}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
+	"gcp_project":        {down: map[string]string{"store_types": "bucket database"}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
+	// Without a restriction, a security level or a private comment. What those
+	// ask for is tested with the connector.
+	"confluence": {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
+	"jira":       {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
+	"redshift":   {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE"}, memberConditions: true, objectGrantConditions: true},
+	"bigquery":   {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
+	"snowflake":  {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE", "USAGE"}, steps: true, memberConditions: true, objectGrantConditions: true},
 	// What MySQL and PostgreSQL write on a membership describes it and does not
 	// restrict it. What PostgreSQL writes on a grant on a table is the text of
 	// its row policies, which limits rows and is tested with the connector.
 	"mysql":    {down: map[string]string{"level": "global"}, steps: true, objectGrantConditions: true, noSchemaGrants: true},
+	"mariadb":  {down: map[string]string{"level": "global"}, steps: true, objectGrantConditions: true, noSchemaGrants: true},
 	"postgres": {needs: []string{"USAGE", "CONNECT"}},
 }
 
@@ -156,7 +165,7 @@ func (a account) ask(kind string, s shape) access.State {
 	}
 	db := &access.Object{ID: ids.New(), Kind: "database", Name: "d", Path: "d", Attributes: map[string]string{}}
 	schema := &access.Object{ID: ids.New(), Kind: "schema", Name: "s", Path: "d/s", Attributes: map[string]string{}, Within: []*access.Object{db}}
-	table := &access.Object{ID: ids.New(), Kind: "table", Name: "t", Path: "d/s/t", Attributes: map[string]string{}, Within: []*access.Object{schema, db}}
+	table := &access.Object{ID: ids.New(), Kind: "table", Name: "t", Path: "d/s/t", Attributes: map[string]string{"store_type": "database"}, Within: []*access.Object{schema, db}}
 	at := []ids.UUID{table.ID, schema.ID, db.ID}
 	var gs []*access.Grant
 	for _, r := range a.rights {
@@ -176,6 +185,15 @@ func (a account) ask(kind string, s shape) access.State {
 	}
 	graph := access.NewGraph(ids.New(), kind, time.Now(), ps, es)
 	return access.NewEvaluator(graph, table, "read", gs).For(graph.Principal(ps[0].ID)).State
+}
+
+// A source that gets rules of its own is compared too.
+func TestEveryRuleSetHasAShape(t *testing.T) {
+	for _, kind := range access.RuleKinds() {
+		if _, ok := shapes[kind]; !ok {
+			t.Errorf("%s has rules and no shape in this test", kind)
+		}
+	}
 }
 
 func TestNoRuleSetIsCertainAboutARightThatRestsOnACondition(t *testing.T) {
