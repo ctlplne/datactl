@@ -1,0 +1,207 @@
+// Package apitest runs the API against a real database for tests of every
+// domain package.
+package apitest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/api"
+	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/db/dbtest"
+	"github.com/ctlplne/datactl/internal/keys"
+)
+
+// Password satisfies the password policy.
+const Password = "copper kettle 9 swims"
+
+// Env is a running API.
+type Env struct {
+	dbtest.Env
+	Server *httptest.Server
+	Keys   *keys.Manager
+	Authn  *authn.Service
+	API    *api.API
+	Log    *bytes.Buffer
+}
+
+// New starts an API. The build function may add extensions.
+func New(t testing.TB, build func(e *Env) []api.Extension) *Env {
+	t.Helper()
+	e := &Env{Env: dbtest.New(t), Log: &bytes.Buffer{}}
+	root, _ := crypto.GenerateKey()
+	km, err := keys.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Keys = km
+	e.Authn = authn.New(e.DB, km, authn.DefaultConfig(), nil)
+	log := slog.New(slog.NewTextHandler(&lockedWriter{b: e.Log}, nil))
+	mux := http.NewServeMux()
+	var ext []api.Extension
+	if build != nil {
+		ext = build(e)
+	}
+	e.API = api.New(mux, api.Deps{DB: e.DB, Keys: km, Authn: e.Authn, Log: log, Extensions: ext})
+	e.Server = httptest.NewServer(api.WithRemote(nil, api.Middleware(log, false, mux)))
+	t.Cleanup(e.Server.Close)
+	return e
+}
+
+type lockedWriter struct{ b *bytes.Buffer }
+
+func (l *lockedWriter) Write(p []byte) (int, error) { return l.b.Write(p) }
+
+// Client is one signed-in browser or token.
+type Client struct {
+	t      testing.TB
+	env    *Env
+	http   *http.Client
+	CSRF   string
+	Token  string // bearer token instead of cookies
+	Secret string // authenticator secret when enrolled
+	Email  string
+}
+
+// Anonymous returns a client without a session.
+func (e *Env) Anonymous(t testing.TB) *Client {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Client{t: t, env: e, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+}
+
+// Bearer returns a client that sends a token.
+func (e *Env) Bearer(t testing.TB, token string) *Client {
+	return &Client{t: t, env: e, http: &http.Client{Timeout: 30 * time.Second}, Token: token}
+}
+
+// Do sends a request and decodes a JSON answer into out when it is not nil. It
+// returns the status and the problem code for error answers.
+func (c *Client) Do(method, path string, body, out any) (int, string) {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(context.Background(), method, c.env.Server.URL+path, rd)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.CSRF != "" {
+		req.Header.Set("X-CSRF-Token", c.CSRF)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if resp.StatusCode >= 400 {
+		var p struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(raw, &p); err != nil || p.Code == "" {
+			c.t.Fatalf("%s %s: status %d without a problem code: %s", method, path, resp.StatusCode, raw)
+		}
+		if out != nil {
+			_ = json.Unmarshal(raw, out)
+		}
+		return resp.StatusCode, p.Code
+	}
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			c.t.Fatalf("%s %s: %v: %s", method, path, err, raw)
+		}
+	}
+	return resp.StatusCode, ""
+}
+
+// Must fails the test unless the status is below 400.
+func (c *Client) Must(method, path string, body, out any) {
+	c.t.Helper()
+	if status, code := c.Do(method, path, body, out); status >= 400 {
+		c.t.Fatalf("%s %s: status %d code %s", method, path, status, code)
+	}
+}
+
+type session struct {
+	CSRF         string `json:"csrf"`
+	SecondFactor string `json:"second_factor"`
+}
+
+// Admin claims the installation and returns its administrator, fully signed in
+// with a fresh second factor.
+func (e *Env) Admin(t testing.TB) *Client {
+	t.Helper()
+	code, err := e.Authn.OpenClaim(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Anonymous(t)
+	c.Email = "mira@halden.example"
+	var s session
+	c.Must("POST", "/api/v1/installation/claim", map[string]any{"code": code, "company": "Halden Outfitters", "name": "Mira Voss", "email": c.Email, "password": Password}, &s)
+	c.CSRF = s.CSRF
+	c.Enroll()
+	return c
+}
+
+// Enroll sets up an authenticator.
+func (c *Client) Enroll() {
+	c.t.Helper()
+	var en authn.Enrollment
+	c.Must("POST", "/api/v1/session/factor/enroll", map[string]any{}, &en)
+	code, err := crypto.TOTPCode(en.Secret, time.Now())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	c.Must("POST", "/api/v1/session/factor/confirm", map[string]any{"code": code}, nil)
+	c.Secret = en.Secret
+}
+
+// Join invites a person with roles and returns their signed-in client. Roles
+// may carry a scope as "role@source:src_…" or "role@site:sit_…".
+func (c *Client) Join(email string, roles ...authn.RoleGrant) *Client {
+	c.t.Helper()
+	var inv authn.Invited
+	if roles == nil {
+		roles = []authn.RoleGrant{}
+	}
+	c.Must("POST", "/api/v1/users", map[string]any{"email": email, "name": "Person " + email, "roles": roles}, &inv)
+	n := c.env.Anonymous(c.t)
+	n.Email = email
+	var s session
+	n.Must("POST", "/api/v1/invites/accept", map[string]any{"token": inv.Token, "password": Password}, &s)
+	n.CSRF = s.CSRF
+	if s.SecondFactor == "enrollment_required" {
+		n.Enroll()
+	}
+	return n
+}
+
+// Role is shorthand for a tenant-wide role.
+func Role(id string) authn.RoleGrant { return authn.RoleGrant{Role: id, ScopeType: "tenant"} }

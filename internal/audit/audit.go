@@ -214,8 +214,8 @@ func checkValue(v any, list bool) error {
 	}
 }
 
-// Problem describes one break in a chain.
-type Problem struct {
+// Break describes one break in a chain.
+type Break struct {
 	Seq    int64  `json:"seq"`
 	Reason string `json:"reason"`
 }
@@ -223,7 +223,7 @@ type Problem struct {
 // Verify walks the chain in the database and reports every break. An empty
 // result means the stored records are unchanged since they were written; it
 // says nothing about events that were never recorded.
-func Verify(ctx context.Context, tx db.Tx, from, to int64) (checked int64, problems []Problem, err error) {
+func Verify(ctx context.Context, tx db.Tx, from, to int64) (checked int64, problems []Break, err error) {
 	rows, err := tx.Query(ctx, `SELECT seq, canonical, prev_hash, hash FROM audit_events WHERE seq >= $1 AND ($2 = 0 OR seq <= $2) ORDER BY seq`, from, to)
 	if err != nil {
 		return 0, nil, err
@@ -240,17 +240,17 @@ func Verify(ctx context.Context, tx db.Tx, from, to int64) (checked int64, probl
 		}
 		checked++
 		if seq != expect {
-			problems = append(problems, Problem{Seq: expect, Reason: fmt.Sprintf("records %d to %d are missing", expect, seq-1)})
+			problems = append(problems, Break{Seq: expect, Reason: fmt.Sprintf("records %d to %d are missing", expect, seq-1)})
 		}
 		expect = seq + 1
 		if !crypto.EqualHash(crypto.HashBytes([]byte(canonical)), hash) {
-			problems = append(problems, Problem{Seq: seq, Reason: "content does not match its hash"})
+			problems = append(problems, Break{Seq: seq, Reason: "content does not match its hash"})
 		}
 		if last != nil && !crypto.EqualHash(last, prev) {
-			problems = append(problems, Problem{Seq: seq, Reason: "record does not follow the previous record"})
+			problems = append(problems, Break{Seq: seq, Reason: "record does not follow the previous record"})
 		}
 		if seq == 1 && !crypto.EqualHash(prev, genesis) {
-			problems = append(problems, Problem{Seq: seq, Reason: "first record does not start the chain"})
+			problems = append(problems, Break{Seq: seq, Reason: "first record does not start the chain"})
 		}
 		last = hash
 	}

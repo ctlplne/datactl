@@ -37,8 +37,8 @@ func TestChainDetectsEveryKindOfTampering(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	verify := func() []audit.Problem {
-		var problems []audit.Problem
+	verify := func() []audit.Break {
+		var problems []audit.Break
 		var n int64
 		err := e.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) (err error) {
 			n, problems, err = audit.Verify(ctx, tx, 1, 0)
