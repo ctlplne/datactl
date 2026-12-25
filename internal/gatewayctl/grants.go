@@ -143,7 +143,8 @@ func (s *Service) IssueGrant(ctx context.Context, p *authn.Principal, in GrantIn
 			Detail: map[string]any{"agent": in.AgentID, "purpose": in.Purpose, "resource_type": in.ResourceType, "actions": in.Actions, "destinations": in.Destinations, "minutes": in.Minutes, "case_ref": in.CaseRef}}); err != nil {
 			return err
 		}
-		// A new grant key must reach the gateways before the first token does.
+		// Every bundle carries the key for grants. A key that was replaced a
+		// moment ago still has to reach the gateways.
 		var known bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM gateway_bundles WHERE payload LIKE '%' || $1 || '%')", signer.Public().Text()).Scan(&known); err != nil {
 			return err

@@ -527,6 +527,11 @@ func (s *Service) rebuild(ctx context.Context, tx db.Tx, tenant ids.UUID, group,
 	if b.Agents, err = bundleAgents(ctx, tx); err != nil {
 		return err
 	}
+	// The key exists before the first grant does. An agent that gets a grant
+	// uses it at once, and no gateway could learn a new key that fast.
+	if _, err := s.Keys.Signer(ctx, tx, tenant, crypto.PurposeGrant); err != nil {
+		return err
+	}
 	ks, err := keys.PublicKeys(ctx, tx, crypto.PurposeGrant)
 	if err != nil {
 		return err

@@ -228,7 +228,7 @@ func runCheckGateway(base, ca, gw string, copies int) error {
 	defer cancel()
 	gw = strings.TrimRight(gw, "/")
 	// The documented test number of a card scheme, never a real card.
-	secret := "Please refund card 4111 1111 1111 1111 for order 1001."
+	withCard := "Please refund card 4111 1111 1111 1111 for order 1001."
 	send := func(text string) (int, string, error) {
 		body := mustJSON(map[string]any{"model": "rehearsal", "messages": []map[string]string{{"role": "user", "content": text}}})
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, gw+"/model/"+routeName+"/v1/chat/completions", strings.NewReader(body))
@@ -255,7 +255,7 @@ func runCheckGateway(base, ca, gw string, copies int) error {
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the ordinary request was not delivered: %d %s %v", status, firstLine([]byte(answer)), err)
+			return errors.Join(fmt.Errorf("the ordinary request was not delivered: %d %s", status, firstLine([]byte(answer))), err)
 		}
 		time.Sleep(3 * time.Second)
 	}
@@ -268,7 +268,7 @@ func runCheckGateway(base, ca, gw string, copies int) error {
 		return fmt.Errorf("the answer is not the receiver's: %d %s", status, firstLine([]byte(answer)))
 	}
 	fmt.Printf("ok   an ordinary request was allowed and reached the receiver, which answered %q\n", reply.Choices[0].Message.Content)
-	status, answer, err = send(secret)
+	status, answer, err = send(withCard)
 	if err != nil {
 		return err
 	}
