@@ -20,7 +20,9 @@ import (
 	"github.com/ctlplne/datactl/internal/classifiers"
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/explorer"
@@ -42,7 +44,9 @@ import (
 // RegisterConnectors makes every built-in connector available. It is safe to
 // call once per process.
 var RegisterConnectors = sync.OnceFunc(func() {
+	files.Register()
 	postgres.Register()
+	s3.Register()
 })
 
 // App is the assembled product.

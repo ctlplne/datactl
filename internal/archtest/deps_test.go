@@ -51,6 +51,11 @@ func TestDependenciesAreRecorded(t *testing.T) {
 	}
 	for path, dir := range linked {
 		stated, ok := recorded[path]
+		for row, licence := range recorded { // a row ending in /... covers a family of modules
+			if family, isFamily := strings.CutSuffix(row, "/..."); isFamily && strings.HasPrefix(path+"/", family+"/") {
+				stated, ok = licence, true
+			}
+		}
 		if !ok {
 			t.Errorf("%s is linked into the product but missing in docs/architecture/dependencies.md", path)
 			continue

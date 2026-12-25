@@ -12,7 +12,8 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | `golang.org/x/crypto` | BSD-3-Clause | Argon2id and scrypt through `internal/crypto`. Not in the standard library. |
 | `golang.org/x/net` | BSD-3-Clause | HTML tokenizer for scanned documents, and idle time handling for HTTP. |
 | `golang.org/x/text` | BSD-3-Clause | Decoding of legacy character sets and Unicode normalisation in scanned documents. |
-| `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits). |
+| `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits) and the file system connector (`openat`, `statx`, extended attributes, macOS ACLs). |
+| `github.com/aws/aws-sdk-go-v2/...` | Apache-2.0 | The S3 connector: request signing, retries, the S3 protocol, role assumption and policy simulation. Writing the signing and protocol code ourselves would be larger and riskier. |
 | `github.com/klauspost/compress` | BSD-3-Clause, Apache-2.0 and MIT | Zstandard and Snappy in scanned files. |
 | `github.com/ulikunitz/xz` | BSD-3-Clause | XZ in scanned files and the bundled PostgreSQL archive. |
 | `github.com/bodgit/sevenzip` | BSD-3-Clause | 7z archives in scanned files. Runs only inside the parser sandbox. |
@@ -23,6 +24,7 @@ Pulled in by the modules above:
 | Module | Licence | Needed by |
 |---|---|---|
 | `github.com/andybalholm/brotli` | MIT | parquet-go, sevenzip |
+| `github.com/aws/smithy-go` | Apache-2.0 | aws-sdk-go-v2 |
 | `github.com/bodgit/plumbing` | BSD-3-Clause | sevenzip |
 | `github.com/bodgit/windows` | BSD-3-Clause | sevenzip |
 | `github.com/google/uuid` | BSD-3-Clause | parquet-go |
