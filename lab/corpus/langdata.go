@@ -1,0 +1,789 @@
+package corpus
+
+// Language banks. Each language has labels for the field names a person would
+// write next to a value, sentence frames that place a labelled value in
+// prose, and short sentences for classes that are text rather than a token.
+// Sentences name invented people through {n}, companies through {o} and {o2},
+// and project code words through {c}; {h} is a random hex string.
+var langSource = map[string]string{
+	"en": `
+[labels]
+natid=national ID number|ID number
+taxid=tax ID|tax identification number
+passport=passport number|passport no.
+license=driver's licence number|DL number
+card=card number|credit card
+cvv=CVV|security code
+expiry=expiry date|valid thru
+iban=IBAN|bank account (IBAN)
+bic=BIC|SWIFT code
+routing=routing number|ABA number
+bank=account number|bank account
+wallet=wallet address|crypto address
+email=email|email address
+phone=phone|mobile number
+addr=address|home address
+dob=date of birth|DOB
+age=age
+ip=IP address|client IP
+host=host|server name
+user=username|login
+device=device ID|IMEI
+geo=last known location|coordinates
+salary=salary|annual pay
+empid=employee ID|staff number
+pw=password|passwd
+key=API key|access key
+token=token|bearer token
+conn=connection string|DSN
+mrn=MRN|medical record number
+member=member ID|insurance ID
+medid=provider number|registration number
+icd=diagnosis code|ICD-10
+name=name|full name
+secret=secret|client secret
+order=order number|order
+tracking=tracking number|parcel ID
+version=version|build
+ref=reference|case number
+sku=SKU|part number
+serial=serial number|asset tag
+ext=ext.|extension
+date=invoice date|released on
+isbn=ISBN
+[misc]
+greet=Hello,|Hi,
+close=Best regards,|Thanks,
+dear=Dear {n},
+filler=Thank you for your patience.|We will get back to you within two working days.|Please let us know if anything else is unclear.
+cust=Customer
+agent=Agent
+frame={l}: {v}|{l} = {v}|Please confirm {l} {v} before Friday.|As discussed, the {l} is {v}.|On file: {l} {v}, thanks.
+[sem]
+religion={n} observes Ramadan and asked for flexible hours because {n} is a devout Muslim.|{n} is a practising Catholic and cannot work on Sundays.
+political=It is known that {n} is an active member of the Labour Party and stood for the local council.|{n} volunteers for the Conservative campaign and talks about it at work.
+orientation={n} told HR that he is gay and asked for his husband to be listed as next of kin.|{n} disclosed that she is a lesbian and will bring her wife to the dinner.
+condition={n} was diagnosed with type 2 diabetes and takes metformin twice daily.|{n} is undergoing chemotherapy for breast cancer and will be on sick leave.
+performance={n} received a rating of needs improvement in the annual review and is on a performance improvement plan.|{n} was given a written warning for repeated lateness and the disciplinary file is attached.
+nationality=The applicant, {n}, is a Turkish citizen of Kurdish ethnic origin.|{n} is of Nigerian nationality and Igbo ethnicity.
+biometric=Fingerprint template FP-{h} was enrolled for {n} at the main turnstile.|Voiceprint VP-{h} is stored for {n} for call centre authentication.
+privileged=PRIVILEGED AND CONFIDENTIAL attorney-client communication: counsel advises that our exposure in the dispute with {o} is material and recommends settlement before discovery.
+merger=Project {c}: the board will approve the acquisition of {o} for 310 million and announce it on Monday before the market opens.
+forecast=Unreleased: fourth quarter revenue is forecast at 48.2 million, six percent above guidance, ahead of the earnings release.
+research=Unpublished research: a titanium alloy with 3 percent niobium raises fatigue life by 40 percent; the patent application has not been filed.
+export=Export controlled technical data, ECCN 9A610, subject to ITAR; do not share with foreign persons without a licence.
+confidential=CONFIDENTIAL - INTERNAL USE ONLY|STRICTLY CONFIDENTIAL - DO NOT DISTRIBUTE
+contract=This Services Agreement is made between {o} and {o2}; the Supplier delivers the services in Schedule 1 and the Customer pays each invoice within thirty days.
+transaction=Transfer of 1,250.00 EUR from account holder {n} to account ending 4471 on 2025-03-02, reference INV-3381.
+[neg]
+religion=The parish hall opens at nine and the choir rehearses on Thursday evenings.|The museum has a new exhibition on the history of world religions.
+political=The council meeting agenda is published on the town website every Friday.|Election day is a public holiday in this region.
+orientation=The pride parade route closes Main Street between ten and two.|The archive holds a lecture series on the history of marriage law.
+condition=Diabetes awareness month starts in November and leaflets are in the lobby.|The pharmacy stocks metformin and other common medicines.
+performance=Annual reviews are held in March and the template is on the intranet.|The performance of the new database index improved query time by half.
+nationality=The conference welcomes delegates of every nationality and ethnic background.|Citizenship applications are processed at the town hall on weekdays.
+biometric=The turnstile supports fingerprint enrolment; ask reception for the guide.|Voice recognition features are described in the product manual.
+`,
+	"de": `
+[labels]
+natid=Ausweisnummer|Personalausweisnummer
+taxid=Steuer-ID|steuerliche Identifikationsnummer
+passport=Reisepassnummer|Passnummer
+license=Führerscheinnummer
+card=Kartennummer|Kreditkarte
+cvv=CVV|Prüfziffer
+expiry=Ablaufdatum|gültig bis
+iban=IBAN|Bankverbindung
+bic=BIC|SWIFT-Code
+routing=Routing-Nummer|ABA-Nummer
+bank=Kontonummer|Bankkonto
+wallet=Wallet-Adresse|Krypto-Adresse
+email=E-Mail|E-Mail-Adresse
+phone=Telefon|Handynummer
+addr=Adresse|Anschrift
+dob=Geburtsdatum|geboren am
+age=Alter
+ip=IP-Adresse|Client-IP
+host=Host|Servername
+user=Benutzername|Login
+device=Geräte-ID|IMEI
+geo=letzter Standort|Koordinaten
+salary=Gehalt|Jahresgehalt
+empid=Personalnummer|Mitarbeiter-ID
+pw=Passwort|Kennwort
+key=API-Schlüssel|Zugriffsschlüssel
+token=Token|Zugriffstoken
+conn=Verbindungszeichenfolge|DSN
+mrn=Patientennummer|Krankenaktennummer
+member=Versichertennummer|Mitgliedsnummer
+medid=Leistungserbringernummer|Zulassungsnummer
+icd=Diagnoseschlüssel|ICD-10
+name=Name|vollständiger Name
+secret=Geheimnis|Client-Secret
+order=Bestellnummer|Auftrag
+tracking=Sendungsnummer|Paketnummer
+version=Version|Build
+ref=Aktenzeichen|Vorgangsnummer
+sku=Artikelnummer|Teilenummer
+serial=Seriennummer|Inventarnummer
+ext=Durchwahl|Nebenstelle
+date=Rechnungsdatum|veröffentlicht am
+isbn=ISBN
+[misc]
+greet=Guten Tag,|Hallo,
+close=Mit freundlichen Grüßen|Viele Grüße
+dear=Sehr geehrte Damen und Herren, zu {n}:
+filler=Vielen Dank für Ihre Geduld.|Wir melden uns innerhalb von zwei Werktagen.|Bitte sagen Sie uns, falls noch etwas unklar ist.
+cust=Kunde
+agent=Berater
+frame={l}: {v}|{l} = {v}|Bitte bestätigen Sie {l} {v} bis Freitag.|Wie besprochen: {l} ist {v}.|Laut Akte: {l} {v}, danke.
+[sem]
+religion={n} hält den Ramadan ein und bat um flexible Arbeitszeiten, da {n} gläubige Muslimin bzw. gläubiger Muslim ist.|{n} ist praktizierender Katholik und kann sonntags nicht arbeiten.
+political={n} ist aktives Mitglied der Grünen und kandidierte für den Gemeinderat.
+orientation={n} hat der Personalabteilung mitgeteilt, schwul zu sein, und bat darum, den Ehemann als Notfallkontakt einzutragen.
+condition={n} wurde mit Diabetes Typ 2 diagnostiziert und nimmt zweimal täglich Metformin.|{n} befindet sich wegen Brustkrebs in Chemotherapie und ist krankgeschrieben.
+performance={n} erhielt in der Jahresbeurteilung die Note verbesserungswürdig und ist in einem Förderplan.
+nationality={n} ist türkischer Staatsangehöriger kurdischer Herkunft.
+biometric=Fingerabdruck-Template FP-{h} wurde für {n} am Haupteingang erfasst.
+privileged=VERTRAULICH, anwaltliche Korrespondenz: Die Kanzlei rät, dass unser Risiko im Streit mit {o} erheblich ist und empfiehlt einen Vergleich vor der Beweisaufnahme.
+merger=Projekt {c}: Der Aufsichtsrat genehmigt die Übernahme von {o} für 310 Millionen und gibt sie am Montag vor Börsenbeginn bekannt.
+forecast=Unveröffentlicht: Der Umsatz im vierten Quartal wird auf 48,2 Millionen prognostiziert, sechs Prozent über der Prognose, vor der Ergebnisveröffentlichung.
+research=Unveröffentlichte Forschung: Eine Titanlegierung mit 3 Prozent Niob erhöht die Lebensdauer um 40 Prozent; das Patent ist noch nicht angemeldet.
+export=Exportkontrollierte technische Daten, ECCN 9A610, unterliegen ITAR; ohne Genehmigung nicht an Ausländer weitergeben.
+confidential=VERTRAULICH - NUR FÜR DEN INTERNEN GEBRAUCH
+contract=Dieser Dienstleistungsvertrag wird zwischen {o} und {o2} geschlossen; der Auftragnehmer erbringt die Leistungen laut Anlage 1 und der Auftraggeber zahlt jede Rechnung innerhalb von dreißig Tagen.
+transaction=Überweisung von 1.250,00 EUR vom Kontoinhaber {n} auf das Konto mit der Endung 4471 am 02.03.2025, Referenz RE-3381.
+[neg]
+religion=Das Pfarrheim öffnet um neun Uhr und der Chor probt donnerstagabends.
+political=Die Tagesordnung der Gemeinderatssitzung steht freitags auf der Website der Stadt.
+orientation=Die Route der Pride-Parade sperrt die Hauptstraße von zehn bis vierzehn Uhr.
+condition=Der Diabetes-Aktionsmonat beginnt im November und Flyer liegen im Foyer aus.
+performance=Jahresgespräche finden im März statt, die Vorlage liegt im Intranet.
+nationality=Die Konferenz heißt Teilnehmende jeder Nationalität und Herkunft willkommen.
+biometric=Das Drehkreuz unterstützt die Fingerabdruck-Anmeldung; die Anleitung gibt es am Empfang.
+`,
+	"fr": `
+[labels]
+natid=numéro de pièce d'identité|numéro d'identité
+taxid=numéro fiscal|identifiant fiscal
+passport=numéro de passeport
+license=numéro de permis de conduire
+card=numéro de carte|carte bancaire
+cvv=CVV|cryptogramme
+expiry=date d'expiration|valable jusqu'au
+iban=IBAN|coordonnées bancaires
+bic=BIC|code SWIFT
+routing=numéro de routage|numéro ABA
+bank=numéro de compte|compte bancaire
+wallet=adresse de portefeuille|adresse crypto
+email=e-mail|adresse e-mail
+phone=téléphone|numéro de mobile
+addr=adresse|adresse postale
+dob=date de naissance|né le
+age=âge
+ip=adresse IP|IP client
+host=hôte|nom du serveur
+user=nom d'utilisateur|identifiant
+device=identifiant d'appareil|IMEI
+geo=dernière position|coordonnées
+salary=salaire|rémunération annuelle
+empid=matricule|numéro d'employé
+pw=mot de passe
+key=clé API|clé d'accès
+token=jeton|jeton d'accès
+conn=chaîne de connexion|DSN
+mrn=numéro de dossier médical|numéro de patient
+member=numéro d'adhérent|numéro d'assuré
+medid=numéro de prestataire|numéro d'enregistrement
+icd=code de diagnostic|CIM-10
+name=nom|nom complet
+secret=secret|secret client
+order=numéro de commande|commande
+tracking=numéro de suivi|numéro de colis
+version=version|build
+ref=référence|numéro de dossier
+sku=référence article|numéro de pièce
+serial=numéro de série|numéro d'inventaire
+ext=poste|extension
+date=date de facture|publié le
+isbn=ISBN
+[misc]
+greet=Bonjour,|Bonsoir,
+close=Cordialement,|Bien à vous,
+dear=Madame, Monsieur, concernant {n} :
+filler=Merci de votre patience.|Nous reviendrons vers vous sous deux jours ouvrés.|Dites-nous si un point reste flou.
+cust=Client
+agent=Conseiller
+frame={l} : {v}|{l} = {v}|Merci de confirmer {l} {v} avant vendredi.|Comme convenu : {l} est {v}.|Au dossier : {l} {v}, merci.
+[sem]
+religion={n} fait le ramadan et a demandé des horaires flexibles car {n} est musulman pratiquant.|{n} est catholique pratiquant et ne peut pas travailler le dimanche.
+political={n} est un membre actif du Parti socialiste et s'est présenté aux élections municipales.
+orientation={n} a indiqué aux RH qu'il est homosexuel et a demandé que son mari soit désigné comme contact d'urgence.
+condition={n} a reçu un diagnostic de diabète de type 2 et prend de la metformine deux fois par jour.|{n} suit une chimiothérapie pour un cancer du sein et sera en arrêt maladie.
+performance={n} a obtenu la note à améliorer lors de l'entretien annuel et suit un plan d'amélioration des performances.
+nationality={n} est de nationalité turque et d'origine ethnique kurde.
+biometric=Le gabarit d'empreinte FP-{h} a été enregistré pour {n} au portique principal.
+privileged=CONFIDENTIEL, correspondance avocat-client : le conseil estime que notre exposition dans le litige avec {o} est importante et recommande une transaction avant la procédure.
+merger=Projet {c} : le conseil approuvera le rachat de {o} pour 310 millions et l'annoncera lundi avant l'ouverture des marchés.
+forecast=Non publié : le chiffre d'affaires du quatrième trimestre est estimé à 48,2 millions, six pour cent au-dessus des prévisions, avant la publication des résultats.
+research=Recherche non publiée : un alliage de titane avec 3 pour cent de niobium augmente la durée de vie en fatigue de 40 pour cent ; le brevet n'est pas encore déposé.
+export=Données techniques soumises au contrôle des exportations, ECCN 9A610, régies par l'ITAR ; ne pas partager sans licence.
+confidential=CONFIDENTIEL - USAGE INTERNE UNIQUEMENT
+contract=Le présent contrat de services est conclu entre {o} et {o2} ; le prestataire fournit les services de l'annexe 1 et le client règle chaque facture sous trente jours.
+transaction=Virement de 1 250,00 EUR du titulaire {n} vers le compte se terminant par 4471 le 02/03/2025, référence FAC-3381.
+[neg]
+religion=La salle paroissiale ouvre à neuf heures et la chorale répète le jeudi soir.
+political=L'ordre du jour du conseil municipal est publié chaque vendredi sur le site de la ville.
+orientation=Le défilé de la Marche des fiertés ferme la rue principale de dix à quatorze heures.
+condition=Le mois de sensibilisation au diabète commence en novembre et des brochures sont à l'accueil.
+performance=Les entretiens annuels ont lieu en mars et le modèle est sur l'intranet.
+nationality=La conférence accueille des participants de toutes nationalités et origines.
+biometric=Le portique accepte l'enregistrement d'empreintes ; demandez le guide à l'accueil.
+`,
+	"es": `
+[labels]
+natid=número de documento de identidad|número de identificación
+taxid=identificación fiscal|NIF
+passport=número de pasaporte
+license=número de licencia de conducir|número de carnet de conducir
+card=número de tarjeta|tarjeta de crédito
+cvv=CVV|código de seguridad
+expiry=fecha de caducidad|válida hasta
+iban=IBAN|cuenta bancaria (IBAN)
+bic=BIC|código SWIFT
+routing=número de ruta|número ABA
+bank=número de cuenta|cuenta bancaria
+wallet=dirección de la cartera|dirección cripto
+email=correo electrónico|dirección de correo
+phone=teléfono|número de móvil
+addr=dirección|domicilio
+dob=fecha de nacimiento|nacido el
+age=edad
+ip=dirección IP|IP del cliente
+host=host|nombre del servidor
+user=nombre de usuario|usuario
+device=ID de dispositivo|IMEI
+geo=última ubicación|coordenadas
+salary=salario|sueldo anual
+empid=número de empleado|ID de empleado
+pw=contraseña
+key=clave de API|clave de acceso
+token=token|token de acceso
+conn=cadena de conexión|DSN
+mrn=número de historia clínica|número de paciente
+member=número de afiliado|ID de asegurado
+medid=número de proveedor|número de registro
+icd=código de diagnóstico|CIE-10
+name=nombre|nombre completo
+secret=secreto|secreto de cliente
+order=número de pedido|pedido
+tracking=número de seguimiento|número de paquete
+version=versión|compilación
+ref=referencia|número de caso
+sku=SKU|número de pieza
+serial=número de serie|etiqueta de activo
+ext=ext.|extensión
+date=fecha de factura|publicado el
+isbn=ISBN
+[misc]
+greet=Hola,|Buenos días,
+close=Saludos cordiales,|Gracias,
+dear=Estimados señores, sobre {n}:
+filler=Gracias por su paciencia.|Le responderemos en dos días laborables.|Díganos si algo no queda claro.
+cust=Cliente
+agent=Agente
+frame={l}: {v}|{l} = {v}|Por favor confirme {l} {v} antes del viernes.|Como acordamos: {l} es {v}.|En el expediente: {l} {v}, gracias.
+[sem]
+religion={n} cumple el Ramadán y pidió un horario flexible porque {n} es musulmán practicante.|{n} es católico practicante y no puede trabajar los domingos.
+political={n} es miembro activo del Partido Socialista y se presentó a las elecciones municipales.
+orientation={n} comunicó a Recursos Humanos que es gay y pidió que su marido figure como contacto de emergencia.
+condition={n} fue diagnosticado con diabetes tipo 2 y toma metformina dos veces al día.|{n} recibe quimioterapia por cáncer de mama y estará de baja.
+performance={n} obtuvo la calificación necesita mejorar en la evaluación anual y sigue un plan de mejora del desempeño.
+nationality={n} es de nacionalidad turca y origen étnico kurdo.
+biometric=La plantilla de huella FP-{h} se registró para {n} en el torniquete principal.
+privileged=CONFIDENCIAL, comunicación abogado-cliente: el letrado indica que nuestra exposición en la disputa con {o} es importante y recomienda un acuerdo antes del juicio.
+merger=Proyecto {c}: el consejo aprobará la adquisición de {o} por 310 millones y la anunciará el lunes antes de la apertura del mercado.
+forecast=No publicado: los ingresos del cuarto trimestre se estiman en 48,2 millones, un seis por ciento por encima de las previsiones, antes de la publicación de resultados.
+research=Investigación inédita: una aleación de titanio con 3 por ciento de niobio aumenta la vida a fatiga un 40 por ciento; la patente aún no está presentada.
+export=Datos técnicos sujetos a control de exportación, ECCN 9A610, bajo ITAR; no compartir sin licencia.
+confidential=CONFIDENCIAL - SOLO USO INTERNO
+contract=El presente contrato de servicios se celebra entre {o} y {o2}; el proveedor presta los servicios del anexo 1 y el cliente paga cada factura en treinta días.
+transaction=Transferencia de 1.250,00 EUR del titular {n} a la cuenta terminada en 4471 el 02/03/2025, referencia FAC-3381.
+[neg]
+religion=El salón parroquial abre a las nueve y el coro ensaya los jueves por la tarde.
+political=El orden del día del pleno municipal se publica cada viernes en la web del ayuntamiento.
+orientation=El desfile del Orgullo cierra la calle Mayor de diez a catorce horas.
+condition=El mes de concienciación sobre la diabetes empieza en noviembre y hay folletos en el vestíbulo.
+performance=Las evaluaciones anuales se hacen en marzo y la plantilla está en la intranet.
+nationality=La conferencia recibe a delegados de todas las nacionalidades y orígenes.
+biometric=El torniquete admite el registro de huellas; pida la guía en recepción.
+`,
+	"it": `
+[labels]
+natid=numero del documento d'identità|numero di identificazione
+taxid=codice fiscale|numero di identificazione fiscale
+passport=numero di passaporto
+license=numero di patente
+card=numero di carta|carta di credito
+cvv=CVV|codice di sicurezza
+expiry=data di scadenza|valida fino al
+iban=IBAN|coordinate bancarie
+bic=BIC|codice SWIFT
+routing=numero di instradamento|numero ABA
+bank=numero di conto|conto bancario
+wallet=indirizzo del portafoglio|indirizzo cripto
+email=email|indirizzo email
+phone=telefono|numero di cellulare
+addr=indirizzo|indirizzo di residenza
+dob=data di nascita|nato il
+age=età
+ip=indirizzo IP|IP del client
+host=host|nome del server
+user=nome utente|login
+device=ID dispositivo|IMEI
+geo=ultima posizione|coordinate
+salary=stipendio|retribuzione annua
+empid=matricola|numero dipendente
+pw=password|parola d'ordine
+key=chiave API|chiave di accesso
+token=token|token di accesso
+conn=stringa di connessione|DSN
+mrn=numero di cartella clinica|numero paziente
+member=numero di iscritto|ID assicurato
+medid=numero fornitore|numero di registrazione
+icd=codice diagnosi|ICD-10
+name=nome|nome completo
+secret=segreto|segreto del client
+order=numero d'ordine|ordine
+tracking=numero di tracciamento|numero pacco
+version=versione|build
+ref=riferimento|numero pratica
+sku=SKU|codice articolo
+serial=numero di serie|matricola bene
+ext=int.|interno
+date=data fattura|pubblicato il
+isbn=ISBN
+[misc]
+greet=Buongiorno,|Salve,
+close=Cordiali saluti,|Grazie,
+dear=Gentili signori, riguardo a {n}:
+filler=Grazie per la pazienza.|Risponderemo entro due giorni lavorativi.|Ci dica se qualcosa non è chiaro.
+cust=Cliente
+agent=Operatore
+frame={l}: {v}|{l} = {v}|Si prega di confermare {l} {v} entro venerdì.|Come concordato: {l} è {v}.|In archivio: {l} {v}, grazie.
+[sem]
+religion={n} osserva il Ramadan e ha chiesto orari flessibili perché {n} è musulmano praticante.|{n} è cattolico praticante e non può lavorare la domenica.
+political={n} è un membro attivo del Partito Democratico e si è candidato al consiglio comunale.
+orientation={n} ha detto alle risorse umane di essere gay e ha chiesto di indicare il marito come contatto di emergenza.
+condition={n} ha ricevuto una diagnosi di diabete di tipo 2 e prende metformina due volte al giorno.|{n} è in chemioterapia per un tumore al seno e sarà in malattia.
+performance={n} ha ricevuto la valutazione da migliorare nella revisione annuale ed è in un piano di miglioramento.
+nationality={n} è di nazionalità turca e di origine etnica curda.
+biometric=Il template di impronta FP-{h} è stato registrato per {n} al tornello principale.
+privileged=RISERVATO, comunicazione avvocato-cliente: il legale ritiene che la nostra esposizione nella controversia con {o} sia rilevante e consiglia una transazione prima del giudizio.
+merger=Progetto {c}: il consiglio approverà l'acquisizione di {o} per 310 milioni e la annuncerà lunedì prima dell'apertura dei mercati.
+forecast=Non pubblicato: il fatturato del quarto trimestre è stimato in 48,2 milioni, sei per cento sopra le attese, prima della pubblicazione dei risultati.
+research=Ricerca inedita: una lega di titanio con il 3 per cento di niobio aumenta la vita a fatica del 40 per cento; il brevetto non è ancora depositato.
+export=Dati tecnici soggetti a controllo delle esportazioni, ECCN 9A610, ITAR; non condividere senza licenza.
+confidential=RISERVATO - SOLO USO INTERNO
+contract=Il presente contratto di servizi è concluso tra {o} e {o2}; il fornitore eroga i servizi dell'allegato 1 e il cliente paga ogni fattura entro trenta giorni.
+transaction=Bonifico di 1.250,00 EUR dal titolare {n} al conto che termina con 4471 il 02/03/2025, riferimento FT-3381.
+[neg]
+religion=Il salone parrocchiale apre alle nove e il coro prova il giovedì sera.
+political=L'ordine del giorno del consiglio comunale è pubblicato ogni venerdì sul sito del comune.
+orientation=Il corteo del Pride chiude la via principale dalle dieci alle quattordici.
+condition=Il mese di sensibilizzazione sul diabete inizia a novembre e i volantini sono all'ingresso.
+performance=Le valutazioni annuali si svolgono a marzo e il modello è sull'intranet.
+nationality=La conferenza accoglie delegati di ogni nazionalità e origine.
+biometric=Il tornello supporta la registrazione delle impronte; chieda la guida alla reception.
+`,
+	"pt": `
+[labels]
+natid=número do documento de identidade|número de identificação
+taxid=número de identificação fiscal|NIF
+passport=número do passaporte
+license=número da carta de condução|número da CNH
+card=número do cartão|cartão de crédito
+cvv=CVV|código de segurança
+expiry=data de validade|válido até
+iban=IBAN|conta bancária (IBAN)
+bic=BIC|código SWIFT
+routing=número de roteamento|número ABA
+bank=número da conta|conta bancária
+wallet=endereço da carteira|endereço cripto
+email=e-mail|endereço de e-mail
+phone=telefone|número de telemóvel
+addr=morada|endereço residencial
+dob=data de nascimento|nascido em
+age=idade
+ip=endereço IP|IP do cliente
+host=host|nome do servidor
+user=nome de utilizador|login
+device=ID do dispositivo|IMEI
+geo=última localização|coordenadas
+salary=salário|remuneração anual
+empid=número de funcionário|ID de colaborador
+pw=palavra-passe|senha
+key=chave de API|chave de acesso
+token=token|token de acesso
+conn=cadeia de ligação|DSN
+mrn=número do prontuário|número de paciente
+member=número de beneficiário|ID de segurado
+medid=número do prestador|número de registo
+icd=código de diagnóstico|CID-10
+name=nome|nome completo
+secret=segredo|segredo do cliente
+order=número do pedido|pedido
+tracking=número de rastreio|número da encomenda
+version=versão|compilação
+ref=referência|número do processo
+sku=SKU|número da peça
+serial=número de série|etiqueta de ativo
+ext=ext.|extensão
+date=data da fatura|publicado em
+isbn=ISBN
+[misc]
+greet=Olá,|Bom dia,
+close=Com os melhores cumprimentos,|Obrigado,
+dear=Exmos. Senhores, sobre {n}:
+filler=Obrigado pela paciência.|Responderemos em dois dias úteis.|Diga-nos se algo não estiver claro.
+cust=Cliente
+agent=Atendente
+frame={l}: {v}|{l} = {v}|Por favor confirme {l} {v} até sexta-feira.|Conforme combinado: {l} é {v}.|No cadastro: {l} {v}, obrigado.
+[sem]
+religion={n} cumpre o Ramadão e pediu horário flexível porque {n} é muçulmano praticante.|{n} é católico praticante e não pode trabalhar aos domingos.
+political={n} é membro ativo do Partido Socialista e candidatou-se à câmara municipal.
+orientation={n} disse aos recursos humanos que é gay e pediu que o marido conste como contacto de emergência.
+condition={n} foi diagnosticado com diabetes tipo 2 e toma metformina duas vezes por dia.|{n} faz quimioterapia por cancro da mama e ficará de baixa.
+performance={n} recebeu a classificação precisa melhorar na avaliação anual e segue um plano de melhoria de desempenho.
+nationality={n} tem nacionalidade turca e origem étnica curda.
+biometric=O modelo de impressão digital FP-{h} foi registado para {n} na cancela principal.
+privileged=CONFIDENCIAL, comunicação advogado-cliente: o advogado indica que a nossa exposição no litígio com {o} é relevante e recomenda um acordo antes do julgamento.
+merger=Projeto {c}: o conselho aprovará a aquisição de {o} por 310 milhões e anunciá-la-á na segunda-feira antes da abertura do mercado.
+forecast=Não publicado: a receita do quarto trimestre está estimada em 48,2 milhões, seis por cento acima das previsões, antes da divulgação de resultados.
+research=Investigação inédita: uma liga de titânio com 3 por cento de nióbio aumenta a vida à fadiga em 40 por cento; a patente ainda não foi pedida.
+export=Dados técnicos sujeitos a controlo de exportação, ECCN 9A610, ITAR; não partilhar sem licença.
+confidential=CONFIDENCIAL - APENAS USO INTERNO
+contract=O presente contrato de serviços é celebrado entre {o} e {o2}; o fornecedor presta os serviços do anexo 1 e o cliente paga cada fatura em trinta dias.
+transaction=Transferência de 1.250,00 EUR do titular {n} para a conta terminada em 4471 em 02/03/2025, referência FT-3381.
+[neg]
+religion=O salão paroquial abre às nove e o coro ensaia às quintas à noite.
+political=A ordem de trabalhos da assembleia municipal é publicada às sextas no site da câmara.
+orientation=O desfile do Orgulho fecha a rua principal das dez às catorze horas.
+condition=O mês de sensibilização para a diabetes começa em novembro e há folhetos na entrada.
+performance=As avaliações anuais realizam-se em março e o modelo está na intranet.
+nationality=A conferência recebe delegados de todas as nacionalidades e origens.
+biometric=A cancela suporta registo de impressões digitais; peça o guia na receção.
+`,
+	"nl": `
+[labels]
+natid=identiteitsbewijsnummer|identificatienummer
+taxid=belastingnummer|fiscaal nummer
+passport=paspoortnummer
+license=rijbewijsnummer
+card=kaartnummer|creditcard
+cvv=CVV|beveiligingscode
+expiry=vervaldatum|geldig tot
+iban=IBAN|bankrekening (IBAN)
+bic=BIC|SWIFT-code
+routing=routingnummer|ABA-nummer
+bank=rekeningnummer|bankrekening
+wallet=walletadres|cryptoadres
+email=e-mail|e-mailadres
+phone=telefoon|mobiel nummer
+addr=adres|woonadres
+dob=geboortedatum|geboren op
+age=leeftijd
+ip=IP-adres|client-IP
+host=host|servernaam
+user=gebruikersnaam|login
+device=apparaat-ID|IMEI
+geo=laatste locatie|coördinaten
+salary=salaris|jaarsalaris
+empid=personeelsnummer|medewerker-ID
+pw=wachtwoord
+key=API-sleutel|toegangssleutel
+token=token|toegangstoken
+conn=verbindingsreeks|DSN
+mrn=patiëntnummer|dossiernummer
+member=lidnummer|verzekerdennummer
+medid=zorgverlenersnummer|registratienummer
+icd=diagnosecode|ICD-10
+name=naam|volledige naam
+secret=geheim|client secret
+order=bestelnummer|bestelling
+tracking=trackingnummer|pakketnummer
+version=versie|build
+ref=referentie|dossiernummer
+sku=SKU|artikelnummer
+serial=serienummer|inventarisnummer
+ext=toestel|extensie
+date=factuurdatum|gepubliceerd op
+isbn=ISBN
+[misc]
+greet=Goedendag,|Hallo,
+close=Met vriendelijke groet,|Bedankt,
+dear=Geachte heer/mevrouw, betreft {n}:
+filler=Bedankt voor uw geduld.|We reageren binnen twee werkdagen.|Laat het weten als iets onduidelijk is.
+cust=Klant
+agent=Medewerker
+frame={l}: {v}|{l} = {v}|Bevestig a.u.b. {l} {v} vóór vrijdag.|Zoals afgesproken: {l} is {v}.|In het dossier: {l} {v}, bedankt.
+[sem]
+religion={n} viert de ramadan en vroeg om flexibele uren omdat {n} een praktiserende moslim is.|{n} is praktiserend katholiek en kan op zondag niet werken.
+political={n} is actief lid van de PvdA en stond op de lijst voor de gemeenteraad.
+orientation={n} vertelde HR homoseksueel te zijn en vroeg om de echtgenoot als noodcontact op te nemen.
+condition={n} kreeg de diagnose diabetes type 2 en gebruikt twee keer per dag metformine.|{n} krijgt chemotherapie voor borstkanker en is ziek gemeld.
+performance={n} kreeg bij de jaarlijkse beoordeling het oordeel onvoldoende en volgt een verbeterplan.
+nationality={n} heeft de Turkse nationaliteit en is van Koerdische afkomst.
+biometric=Vingerafdruksjabloon FP-{h} is voor {n} vastgelegd bij de hoofdingang.
+privileged=VERTROUWELIJK, correspondentie advocaat-cliënt: de advocaat acht ons risico in het geschil met {o} aanzienlijk en adviseert een schikking voor de zitting.
+merger=Project {c}: de raad keurt de overname van {o} goed voor 310 miljoen en maakt die maandag voor beursopening bekend.
+forecast=Niet gepubliceerd: de omzet in het vierde kwartaal wordt geraamd op 48,2 miljoen, zes procent boven de verwachting, vóór de resultatenpublicatie.
+research=Niet gepubliceerd onderzoek: een titaniumlegering met 3 procent niobium verhoogt de vermoeiingslevensduur met 40 procent; het octrooi is nog niet aangevraagd.
+export=Technische gegevens onder exportcontrole, ECCN 9A610, ITAR; niet delen zonder vergunning.
+confidential=VERTROUWELIJK - ALLEEN INTERN GEBRUIK
+contract=Deze dienstverleningsovereenkomst wordt gesloten tussen {o} en {o2}; de leverancier levert de diensten uit bijlage 1 en de klant betaalt elke factuur binnen dertig dagen.
+transaction=Overboeking van 1.250,00 EUR van rekeninghouder {n} naar rekening eindigend op 4471 op 02-03-2025, kenmerk FA-3381.
+[neg]
+religion=De parochiezaal opent om negen uur en het koor repeteert op donderdagavond.
+political=De agenda van de gemeenteraad staat elke vrijdag op de website van de gemeente.
+orientation=De route van de Pride-optocht sluit de hoofdstraat van tien tot veertien uur af.
+condition=De diabetesmaand begint in november en folders liggen in de hal.
+performance=Jaargesprekken vinden plaats in maart en het sjabloon staat op het intranet.
+nationality=De conferentie verwelkomt deelnemers van elke nationaliteit en afkomst.
+biometric=Het poortje ondersteunt vingerafdrukregistratie; vraag de handleiding bij de receptie.
+`,
+	"ja": `
+[labels]
+natid=身分証明書番号|ID番号
+taxid=納税者番号|税務ID
+passport=パスポート番号
+license=運転免許証番号
+card=カード番号|クレジットカード
+cvv=CVV|セキュリティコード
+expiry=有効期限
+iban=IBAN|銀行口座(IBAN)
+bic=BIC|SWIFTコード
+routing=ルーティング番号|ABA番号
+bank=口座番号|銀行口座
+wallet=ウォレットアドレス|暗号資産アドレス
+email=メールアドレス|Eメール
+phone=電話番号|携帯番号
+addr=住所|自宅住所
+dob=生年月日
+age=年齢
+ip=IPアドレス|クライアントIP
+host=ホスト名|サーバー名
+user=ユーザー名|ログインID
+device=端末ID|IMEI
+geo=最終位置|座標
+salary=給与|年収
+empid=社員番号|従業員ID
+pw=パスワード
+key=APIキー|アクセスキー
+token=トークン|アクセストークン
+conn=接続文字列|DSN
+mrn=診療録番号|患者番号
+member=被保険者番号|会員ID
+medid=医療機関番号|登録番号
+icd=診断コード|ICD-10
+name=氏名|名前
+secret=シークレット|クライアントシークレット
+order=注文番号|注文
+tracking=追跡番号|荷物番号
+version=バージョン|ビルド
+ref=参照番号|案件番号
+sku=品番|SKU
+serial=シリアル番号|資産タグ
+ext=内線
+date=請求日|公開日
+isbn=ISBN
+[misc]
+greet=お世話になっております。|こんにちは。
+close=よろしくお願いいたします。|以上です。
+dear=ご担当者様、{n}様の件です。
+filler=お待たせして申し訳ありません。|二営業日以内にご連絡いたします。|ご不明な点があればお知らせください。
+cust=お客様
+agent=担当者
+frame={l}：{v}|{l} = {v}|金曜日までに{l}「{v}」をご確認ください。|ご相談の通り、{l}は{v}です。|登録内容：{l} {v}、よろしくお願いします。
+[sem]
+religion={n}さんはラマダンを守っており、敬虔なイスラム教徒のため柔軟な勤務時間を希望しました。|{n}さんは熱心なカトリック信者で、日曜日は勤務できません。
+political={n}さんは社民党の活動的な党員で、市議会選挙に立候補しました。
+orientation={n}さんは人事部に自分が同性愛者であると伝え、夫を緊急連絡先にするよう求めました。
+condition={n}さんは2型糖尿病と診断され、一日二回メトホルミンを服用しています。|{n}さんは乳がんの化学療法を受けており、病気休暇に入ります。
+performance={n}さんは年次評価で要改善と評価され、業績改善計画の対象になっています。
+nationality={n}さんはトルコ国籍でクルド系の民族的出自を持ちます。
+biometric=指紋テンプレートFP-{h}を正面ゲートで{n}さんについて登録しました。
+privileged=秘匿特権・機密、弁護士と依頼者の通信：弁護士は{o}との紛争における当社のリスクは大きく、証拠開示の前に和解することを勧めています。
+merger=プロジェクト{c}：取締役会は{o}を3億1000万で買収する案を承認し、月曜日の市場開始前に発表します。
+forecast=未公表：第4四半期の売上高は4,820万と予想され、見通しを6パーセント上回る見込みで、決算発表前の情報です。
+research=未発表の研究：ニオブ3パーセントのチタン合金は疲労寿命を40パーセント延ばしますが、特許はまだ出願していません。
+export=輸出管理対象の技術データ、ECCN 9A610、ITAR対象。許可なく共有しないでください。
+confidential=社外秘 - 社内限り
+contract=本業務委託契約は{o}と{o2}の間で締結され、受託者は別紙1のサービスを提供し、委託者は各請求書を30日以内に支払います。
+transaction={n}さん名義の口座から末尾4471の口座へ1,250.00 EURを2025年3月2日に送金、参照番号INV-3381。
+[neg]
+religion=教区会館は九時に開き、聖歌隊は木曜の夜に練習します。
+political=市議会の議事日程は毎週金曜日に市のウェブサイトで公開されます。
+orientation=プライドパレードのため、十時から十四時まで大通りが通行止めになります。
+condition=糖尿病啓発月間は十一月に始まり、ロビーにパンフレットがあります。
+performance=年次評価は三月に行われ、様式はイントラネットにあります。
+nationality=会議はあらゆる国籍や背景の参加者を歓迎します。
+biometric=ゲートは指紋登録に対応しています。ガイドは受付でお尋ねください。
+`,
+	"zh": `
+[labels]
+natid=身份证明号码|证件号码
+taxid=纳税人识别号|税号
+passport=护照号码
+license=驾驶证号码
+card=银行卡号|信用卡号
+cvv=CVV|安全码
+expiry=有效期|到期日
+iban=IBAN|银行账户(IBAN)
+bic=BIC|SWIFT代码
+routing=路由号码|ABA号码
+bank=账号|银行账户
+wallet=钱包地址|加密货币地址
+email=电子邮箱|邮箱地址
+phone=电话|手机号码
+addr=地址|家庭住址
+dob=出生日期|生日
+age=年龄
+ip=IP地址|客户端IP
+host=主机名|服务器名称
+user=用户名|登录名
+device=设备ID|IMEI
+geo=最后位置|坐标
+salary=工资|年薪
+empid=工号|员工编号
+pw=密码
+key=API密钥|访问密钥
+token=令牌|访问令牌
+conn=连接字符串|DSN
+mrn=病历号|病案号
+member=会员编号|参保号
+medid=医疗机构编号|注册编号
+icd=诊断编码|ICD-10
+name=姓名|全名
+secret=密钥|客户端密钥
+order=订单号|订单
+tracking=快递单号|运单号
+version=版本|构建号
+ref=参考编号|案件编号
+sku=货号|SKU
+serial=序列号|资产编号
+ext=分机|分机号
+date=发票日期|发布日期
+isbn=ISBN
+[misc]
+greet=您好，|你好，
+close=此致敬礼|谢谢
+dear=尊敬的客服，关于{n}：
+filler=感谢您的耐心等待。|我们会在两个工作日内回复。|如有不清楚之处请告知。
+cust=客户
+agent=客服
+frame={l}：{v}|{l} = {v}|请在周五前确认{l} {v}。|按照约定，{l}为{v}。|档案记录：{l} {v}，谢谢。
+[sem]
+religion={n}遵守斋月，因为{n}是虔诚的穆斯林，所以请求弹性工作时间。|{n}是虔诚的天主教徒，星期日不能上班。
+political={n}是民进党的活跃成员，并参加了市议会选举。
+orientation={n}向人力资源部说明自己是同性恋，并要求把丈夫登记为紧急联系人。
+condition={n}被诊断为2型糖尿病，每天服用两次二甲双胍。|{n}正在接受乳腺癌化疗，将请病假。
+performance={n}在年度考核中被评为需要改进，目前处于绩效改进计划中。
+nationality={n}具有土耳其国籍，民族出身为库尔德人。
+biometric=已在主门闸为{n}登记指纹模板FP-{h}。
+privileged=保密，律师与客户通信：律师认为我们在与{o}的纠纷中风险较大，建议在证据开示之前和解。
+merger=项目{c}：董事会将批准以3.1亿收购{o}，并于周一开市前公布。
+forecast=未公布：第四季度收入预计为4820万，比指引高六个百分点，尚未发布财报。
+research=未发表研究：含3%铌的钛合金可将疲劳寿命提高40%；专利尚未申请。
+export=受出口管制的技术数据，ECCN 9A610，适用ITAR；未经许可不得共享。
+confidential=机密 - 仅限内部使用
+contract=本服务合同由{o}与{o2}订立；供应商提供附表1所列服务，客户在三十日内支付每张发票。
+transaction=账户持有人{n}于2025年3月2日向尾号4471的账户转账1,250.00欧元，参考号INV-3381。
+[neg]
+religion=教区礼堂九点开门，合唱团每周四晚上排练。
+political=市议会议程每周五在市政网站上公布。
+orientation=骑行游行期间，主街十点至十四点封闭。
+condition=糖尿病宣传月从十一月开始，大厅里有宣传册。
+performance=年度考核在三月进行，模板在内网上。
+nationality=会议欢迎各国籍和背景的代表参加。
+biometric=闸机支持指纹登记，请向前台索取指南。
+`,
+	"hi": `
+[labels]
+natid=पहचान पत्र संख्या|आईडी नंबर
+taxid=कर पहचान संख्या|टैक्स आईडी
+passport=पासपोर्ट नंबर
+license=ड्राइविंग लाइसेंस नंबर
+card=कार्ड नंबर|क्रेडिट कार्ड
+cvv=CVV|सुरक्षा कोड
+expiry=समाप्ति तिथि|वैधता
+iban=IBAN|बैंक खाता (IBAN)
+bic=BIC|SWIFT कोड
+routing=राउटिंग नंबर|ABA नंबर
+bank=खाता संख्या|बैंक खाता
+wallet=वॉलेट पता|क्रिप्टो पता
+email=ईमेल|ईमेल पता
+phone=फ़ोन|मोबाइल नंबर
+addr=पता|घर का पता
+dob=जन्म तिथि|जन्मदिन
+age=आयु
+ip=आईपी पता|क्लाइंट आईपी
+host=होस्ट|सर्वर नाम
+user=उपयोगकर्ता नाम|लॉगिन
+device=डिवाइस आईडी|IMEI
+geo=अंतिम स्थान|निर्देशांक
+salary=वेतन|वार्षिक वेतन
+empid=कर्मचारी आईडी|स्टाफ नंबर
+pw=पासवर्ड
+key=एपीआई कुंजी|एक्सेस कुंजी
+token=टोकन|एक्सेस टोकन
+conn=कनेक्शन स्ट्रिंग|DSN
+mrn=मेडिकल रिकॉर्ड नंबर|रोगी संख्या
+member=सदस्य आईडी|बीमा आईडी
+medid=प्रदाता संख्या|पंजीकरण संख्या
+icd=निदान कोड|ICD-10
+name=नाम|पूरा नाम
+secret=गुप्त कुंजी|क्लाइंट सीक्रेट
+order=ऑर्डर नंबर|ऑर्डर
+tracking=ट्रैकिंग नंबर|पार्सल आईडी
+version=संस्करण|बिल्ड
+ref=संदर्भ|केस नंबर
+sku=SKU|पार्ट नंबर
+serial=सीरियल नंबर|एसेट टैग
+ext=एक्सटेंशन
+date=चालान तिथि|प्रकाशित तिथि
+isbn=ISBN
+[misc]
+greet=नमस्ते,|सादर नमस्कार,
+close=सादर,|धन्यवाद,
+dear=महोदय, {n} के संबंध में:
+filler=आपके धैर्य के लिए धन्यवाद।|हम दो कार्य दिवसों में उत्तर देंगे।|कुछ अस्पष्ट हो तो हमें बताइए।
+cust=ग्राहक
+agent=एजेंट
+frame={l}: {v}|{l} = {v}|कृपया शुक्रवार से पहले {l} {v} की पुष्टि करें।|जैसा तय हुआ था, {l} {v} है।|रिकॉर्ड में: {l} {v}, धन्यवाद।
+[sem]
+religion={n} रमज़ान का पालन करते हैं और लचीले घंटे माँगे क्योंकि {n} धर्मनिष्ठ मुसलमान हैं।|{n} आस्थावान हिंदू हैं और नवरात्रि में नौ दिन उपवास रखते हैं।
+political={n} भारतीय जनता पार्टी के सक्रिय सदस्य हैं और नगर परिषद का चुनाव लड़ चुके हैं।
+orientation={n} ने मानव संसाधन विभाग को बताया कि वे समलैंगिक हैं और अपने पति को आपातकालीन संपर्क के रूप में दर्ज कराना चाहते हैं।
+condition={n} को टाइप 2 मधुमेह का निदान हुआ है और वे दिन में दो बार मेटफॉर्मिन लेते हैं।|{n} स्तन कैंसर की कीमोथेरेपी करा रही हैं और बीमारी की छुट्टी पर रहेंगी।
+performance={n} को वार्षिक समीक्षा में सुधार आवश्यक की रेटिंग मिली और वे प्रदर्शन सुधार योजना में हैं।
+nationality={n} तुर्की नागरिक हैं और उनकी जातीय पृष्ठभूमि कुर्द है।
+biometric={n} के लिए मुख्य टर्नस्टाइल पर फ़िंगरप्रिंट टेम्पलेट FP-{h} दर्ज किया गया।
+privileged=गोपनीय, वकील-मुवक्किल संवाद: वकील का मत है कि {o} के साथ विवाद में हमारा जोखिम बड़ा है और सुनवाई से पहले समझौता करने की सलाह है।
+merger=प्रोजेक्ट {c}: बोर्ड {o} के अधिग्रहण को 31 करोड़ में मंज़ूरी देगा और सोमवार को बाज़ार खुलने से पहले घोषणा करेगा।
+forecast=अप्रकाशित: चौथी तिमाही का राजस्व 4.82 करोड़ अनुमानित है, जो मार्गदर्शन से छह प्रतिशत अधिक है और परिणाम जारी होने से पहले की जानकारी है।
+research=अप्रकाशित शोध: तीन प्रतिशत नियोबियम वाला टाइटेनियम मिश्र धातु थकान आयु को चालीस प्रतिशत बढ़ाता है; पेटेंट अभी दाखिल नहीं हुआ है।
+export=निर्यात नियंत्रित तकनीकी डेटा, ECCN 9A610, ITAR के अधीन; लाइसेंस के बिना साझा न करें।
+confidential=गोपनीय - केवल आंतरिक उपयोग के लिए
+contract=यह सेवा अनुबंध {o} और {o2} के बीच किया गया है; आपूर्तिकर्ता अनुसूची 1 की सेवाएँ देगा और ग्राहक प्रत्येक चालान का भुगतान तीस दिनों में करेगा।
+transaction=खाताधारक {n} से 4471 पर समाप्त होने वाले खाते में 2025-03-02 को 1,250.00 EUR का हस्तांतरण, संदर्भ INV-3381।
+[neg]
+religion=पैरिश हॉल नौ बजे खुलता है और गायक मंडली गुरुवार शाम को अभ्यास करती है।
+political=नगर परिषद की कार्यसूची हर शुक्रवार को नगर की वेबसाइट पर प्रकाशित होती है।
+orientation=प्राइड परेड के कारण मुख्य सड़क दस से दो बजे तक बंद रहेगी।
+condition=मधुमेह जागरूकता माह नवंबर में शुरू होता है और लॉबी में पर्चे रखे हैं।
+performance=वार्षिक समीक्षाएँ मार्च में होती हैं और टेम्पलेट इंट्रानेट पर है।
+nationality=सम्मेलन में हर राष्ट्रीयता और पृष्ठभूमि के प्रतिनिधियों का स्वागत है।
+biometric=टर्नस्टाइल फ़िंगरप्रिंट पंजीकरण का समर्थन करता है; गाइड रिसेप्शन से माँगें।
+`,
+}

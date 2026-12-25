@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // Clock is the instant stamped into every zip entry and document.
@@ -37,7 +36,9 @@ func Zip(entries ...Entry) []byte {
 		if err != nil {
 			panic(err) // an in-memory zip writer fails only on programmer error
 		}
-		f.Write(e.Data)
+		if _, err := f.Write(e.Data); err != nil {
+			panic(err)
+		}
 	}
 	if err := w.Close(); err != nil {
 		panic(err)
@@ -47,7 +48,9 @@ func Zip(entries ...Entry) []byte {
 
 func esc(s string) string {
 	var b bytes.Buffer
-	xml.EscapeText(&b, []byte(strings.ToValidUTF8(s, "?")))
+	if err := xml.EscapeText(&b, []byte(strings.ToValidUTF8(s, "?"))); err != nil {
+		panic(err) // writing to a bytes.Buffer cannot fail
+	}
 	return b.String()
 }
 
@@ -211,6 +214,3 @@ func Truncate(data []byte, n int) []byte {
 	}
 	return append([]byte(nil), data[:n]...)
 }
-
-// ValidUTF8 reports whether b is valid UTF-8, used by tests of text exports.
-func ValidUTF8(b []byte) bool { return utf8.Valid(b) }

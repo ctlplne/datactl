@@ -111,7 +111,7 @@ func JWT(r *Rand) string {
 // GCPServiceAccount returns a service account key file as JSON.
 func GCPServiceAccount(r *Rand, project string) string {
 	acct := "svc-" + r.Chars(6, Lower)
-	b, _ := json.MarshalIndent(map[string]string{
+	b, _ := json.MarshalIndent(map[string]string{ //nolint:gosec // every value is random and generated at run time
 		"type":           "service_account",
 		"project_id":     project,
 		"private_key_id": r.Chars(40, Hex),

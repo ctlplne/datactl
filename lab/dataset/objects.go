@@ -42,7 +42,9 @@ func text(lines ...string) []byte { return []byte(strings.Join(lines, "\n") + "\
 func csvBytes(rows [][]string) []byte {
 	var b bytes.Buffer
 	w := csv.NewWriter(&b)
-	w.WriteAll(rows)
+	if err := w.WriteAll(rows); err != nil {
+		panic(err) // writing to a bytes.Buffer cannot fail
+	}
 	return b.Bytes()
 }
 

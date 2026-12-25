@@ -26,7 +26,6 @@ type cell struct {
 func c(v string) cell          { return cell{v: v} }
 func ck(v, class string) cell  { return cell{v: v, class: class} }
 func null() cell               { return cell{v: pgNull} }
-func ckn(v, class string) cell { return cell{v: v, class: class} }
 func itoa(n int) string        { return fmt.Sprint(n) }
 func sqlQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 func copyEscape(s string) string {

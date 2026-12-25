@@ -166,9 +166,7 @@ func iamGraph(i IAM) graph {
 		for _, m := range grp.Groups {
 			n.member = append(n.member, edge{to: m})
 		}
-		for _, p := range grp.Prefixes {
-			n.grants = append(n.grants, p)
-		}
+		n.grants = append(n.grants, grp.Prefixes...)
 	}
 	return g
 }

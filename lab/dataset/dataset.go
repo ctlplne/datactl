@@ -89,10 +89,10 @@ func checkDirs(out, oracle string) error {
 
 func write(root, rel string, data []byte) error {
 	p := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { //nolint:gosec // the estate is read by loaders running as other users
 		return err
 	}
-	if err := os.WriteFile(p, data, 0o644); err != nil {
+	if err := os.WriteFile(p, data, 0o644); err != nil { //nolint:gosec // the estate is read by loaders running as other users
 		return err
 	}
 	return os.Chtimes(p, docfmt.Clock, docfmt.Clock)
