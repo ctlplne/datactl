@@ -2,8 +2,8 @@ package awsaccount
 
 import (
 	"context"
-	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -111,6 +111,12 @@ func TestAccessThroughIdentityAndResourcePolicies(t *testing.T) {
 		{"aws:anonymous", "arn:aws:s3:::public-site", "read", access.Allowed, ""},
 		{"aws:anonymous", arn("sns", "alerts"), "write", access.Allowed, ""},
 		{"aws:account:" + other, arn("dynamodb", "table/customers"), "read", access.Possible, "identity policy in account " + other},
+		// Images and serverless stores.
+		{"aws:account:" + other, arn("ec2", "image/ami-1"), "read", access.Allowed, ""},
+		{"aws:arn:arn:aws:organizations::" + acct + ":organization/o-abc", arn("ec2", "image/ami-1"), "read", access.Allowed, ""},
+		{"aws:arn:" + userARN("ana"), arn("aoss", "collection/c1"), "read", access.Possible, "aoss:APIAccessAll"},
+		{"aws:arn:" + userARN("ana"), arn("aoss", "collection/c1"), "write", access.None, ""},
+		{"aws:account:" + other, arn("redshift-serverless", "snapshot/s1"), "read", access.Allowed, ""},
 		// Snapshots that others were given, and the default file system policy.
 		{"aws:account:" + other, arn("redshift", "snapshot:warehouse/warehouse-copy"), "read", access.Allowed, ""},
 		{"aws:anonymous", arn("ec2", "snapshot/snap-1"), "read", access.Possible, "needs an AWS account"},
@@ -144,30 +150,102 @@ func openNotes(a access.Access) string {
 	return strings.Join(out, "; ")
 }
 
-func TestUnreadIdentitiesAndPoliciesMakeTheCollectionIncomplete(t *testing.T) {
-	for name, set := range map[string]func(*fakeAWS){
-		"identities denied":      func(f *fakeAWS) { f.deny["*/*/iam:GetAccountAuthorizationDetails"] = true },
-		"resource policy denied": func(f *fakeAWS) { f.deny["*/*/secretsmanager:GetResourcePolicy"] = true },
-		"bucket policy denied":   func(f *fakeAWS) { f.deny["*/*/s3:policy"] = true },
-		"policy that cannot be parsed": func(f *fakeAWS) {
+// gapsOf collects the permissions and returns what was reported as unread.
+// The read itself has to succeed, so that what was removed elsewhere ends.
+func gapsOf(t *testing.T, s *session) (objects, groups []string) {
+	t.Helper()
+	facts, err := collect(t, s)
+	if err != nil {
+		t.Fatalf("the read broke off: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, f := range facts {
+		if p := f.Principal; p != nil {
+			seen[p.Ref.ID] = true
+		}
+		g := f.Gap
+		if g == nil {
+			continue
+		}
+		if strings.Contains(g.Reason, leakMarker) || strings.Contains(g.Reason, testSecret) || g.Reason == "" {
+			t.Errorf("reason %q", g.Reason)
+		}
+		if g.Object != "" {
+			objects = append(objects, g.Object)
+		} else {
+			if !seen[g.Group] {
+				t.Errorf("the group %s of a gap was not reported before it", g.Group)
+			}
+			groups = append(groups, g.Group)
+		}
+	}
+	slices.Sort(objects)
+	slices.Sort(groups)
+	return slices.Compact(objects), slices.Compact(groups)
+}
+
+func TestWhatCannotBeReadIsAGapOfItsContainer(t *testing.T) {
+	secret := arn("secretsmanager", "secret:db-password-AbCdEf")
+	for name, c := range map[string]struct {
+		set             func(*fakeAWS)
+		objects, groups []string
+	}{
+		"nothing refused":          {set: func(*fakeAWS) {}},
+		"a refused service":        {set: func(f *fakeAWS) { f.deny["*/*/rds:DescribeDBInstances"] = true }, objects: []string{"aws:" + acct + ":eu-west-1:rds"}},
+		"identities denied":        {set: func(f *fakeAWS) { f.deny["*/*/iam:GetAccountAuthorizationDetails"] = true }, objects: []string{accountNode(acct)}},
+		"a resource policy denied": {set: func(f *fakeAWS) { f.deny["*/*/secretsmanager:GetResourcePolicy"] = true }, objects: []string{secret}},
+		"a bucket policy denied":   {set: func(f *fakeAWS) { f.deny["*/*/s3:policy"] = true }, objects: []string{"arn:aws:s3:::private-data", "arn:aws:s3:::public-site"}},
+		"a policy that cannot be parsed": {set: func(f *fakeAWS) {
 			f.ops["iam:GetAccountAuthorizationDetails"] = func(call) reply {
 				return queryOK("GetAccountAuthorizationDetails", x("UserDetailList", x("member", text("UserName", "u"), text("Arn", userARN("u")),
 					inline("UserPolicyList", "p", "{broken")))+text("IsTruncated", "false"))
 			}
-		},
+		}, objects: []string{accountNode(acct)}},
+		"a trust policy that cannot be parsed": {set: func(f *fakeAWS) {
+			f.ops["iam:GetAccountAuthorizationDetails"] = func(call) reply {
+				return queryOK("GetAccountAuthorizationDetails", x("RoleDetailList", x("member", text("RoleName", "r"), text("Arn", roleARN("r")),
+					text("AssumeRolePolicyDocument", enc("{broken"))))+text("IsTruncated", "false"))
+			}
+		}, groups: []string{"aws:arn:" + roleARN("r")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := world(t)
 			identitiesPage(f)
-			set(f)
+			c.set(f)
 			s, _ := openFake(t, f, acct, nil)
-			_, err := collect(t, s)
-			if !errors.Is(err, connector.ErrIncomplete) {
-				t.Errorf("error = %v, want incomplete", err)
-			}
-			if err != nil && (strings.Contains(err.Error(), leakMarker) || strings.Contains(err.Error(), testSecret)) {
-				t.Errorf("the error leaks: %v", err)
+			objects, groups := gapsOf(t, s)
+			if !slices.Equal(objects, c.objects) || !slices.Equal(groups, c.groups) {
+				t.Errorf("gaps on %v and %v, want %v and %v", objects, groups, c.objects, c.groups)
 			}
 		})
+	}
+}
+
+// A Deny or NotPrincipal in a trust policy is not something that could not be
+// read: it keeps the membership open and is no gap.
+func TestATrustPolicyThatDeniesIsNotAGap(t *testing.T) {
+	f := world(t)
+	trust := doc(`{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}`,
+		`{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::`+other+`:root"},"Action":"sts:AssumeRole"}`)
+	f.ops["iam:GetAccountAuthorizationDetails"] = func(call) reply {
+		return queryOK("GetAccountAuthorizationDetails", x("RoleDetailList", x("member", text("RoleName", "r"), text("Arn", roleARN("r")),
+			text("AssumeRolePolicyDocument", enc(trust))))+text("IsTruncated", "false"))
+	}
+	s, _ := openFake(t, f, acct, nil)
+	facts, err := collect(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conditions := 0
+	for _, x := range facts {
+		if x.Gap != nil {
+			t.Errorf("gap %+v", x.Gap)
+		}
+		if m := x.Membership; m != nil && strings.Contains(m.Condition, "Deny statement") {
+			conditions++
+		}
+	}
+	if conditions != 1 {
+		t.Errorf("%d memberships name the Deny statement", conditions)
 	}
 }

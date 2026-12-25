@@ -74,13 +74,13 @@ func listS3(ctx context.Context, l *lister) error {
 		}
 		if !regionPattern.MatchString(b.region) || len(l.s.set.regions) > 0 && !slices.Contains(l.s.set.regions, b.region) && b.region != listRegion {
 			st.Miss("its settings were not read: the region " + b.region + " is not in the configured regions")
-			if err := l.store(st); err != nil {
+			if err := l.store(ctx, st); err != nil {
 				return err
 			}
 			continue
 		}
 		policy := l.bucketSettings(ctx, &st, b.region, account)
-		if err := l.store(st, policy); err != nil {
+		if err := l.store(ctx, st, policy); err != nil {
 			return err
 		}
 	}
@@ -183,9 +183,9 @@ func (l *lister) bucketSettings(ctx context.Context, st *cloudstore.Store, regio
 	rep, err := c.GetBucketReplication(ctx, &awss3.GetBucketReplicationInput{Bucket: name})
 	switch {
 	case hasCode(err, "ReplicationConfigurationNotFoundError"):
-		st.Backup, st.BackupNote = cloudstore.No, "not replicated; AWS Backup plans are not read"
+		st.Backup, st.BackupNote = cloudstore.No, "not replicated; AWS Backup holds no recovery point of it"
 		if versioned {
-			st.Backup, st.BackupNote = cloudstore.Unknown, "versioned but not replicated; AWS Backup plans are not read"
+			st.Backup, st.BackupNote = cloudstore.Unknown, "versioned but not replicated; AWS Backup holds no recovery point of it"
 		}
 	case err != nil:
 		miss("s3:GetReplicationConfiguration", err)

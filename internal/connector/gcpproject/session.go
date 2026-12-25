@@ -15,6 +15,7 @@ import (
 
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/cloudhttp"
+	"github.com/ctlplne/datactl/internal/connector/cloudstore"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
 	"github.com/ctlplne/datactl/internal/netx"
 )
@@ -41,7 +42,7 @@ type session struct {
 	denials  map[string]bool
 	found    []found
 	complete bool
-	unlisted []string
+	unlisted cloudstore.Gaps
 	projects []project
 }
 

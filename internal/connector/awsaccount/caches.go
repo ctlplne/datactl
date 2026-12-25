@@ -51,7 +51,7 @@ func listOpenSearch(ctx context.Context, l *lister) error {
 			} else if st.Public == "" {
 				st.Public = cloudstore.No
 			}
-			if err := l.store(st, policy); err != nil {
+			if err := l.store(ctx, st, policy); err != nil {
 				return err
 			}
 		}
@@ -213,7 +213,7 @@ func listElastiCache(ctx context.Context, l *lister) error {
 		later = append(later, l.s.failed("elasticache:DescribeSnapshots", err))
 	}
 	for _, st := range stores {
-		if err := l.store(*st); err != nil {
+		if err := l.store(ctx, *st); err != nil {
 			return err
 		}
 	}
@@ -275,7 +275,7 @@ func listMemoryDB(ctx context.Context, l *lister) error {
 	})
 	snapshotErr := l.s.failed("memorydb:DescribeSnapshots", err)
 	for _, st := range stores {
-		if err := l.store(*st); err != nil {
+		if err := l.store(ctx, *st); err != nil {
 			return err
 		}
 	}

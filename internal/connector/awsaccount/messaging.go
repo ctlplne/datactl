@@ -60,7 +60,7 @@ func listSQS(ctx context.Context, l *lister) error {
 			policy = r.Attributes["Policy"]
 			resourcePolicy(&st, policy)
 		}
-		if err := l.store(st, policy); err != nil {
+		if err := l.store(ctx, st, policy); err != nil {
 			return err
 		}
 	}
@@ -107,7 +107,7 @@ func listSNS(ctx context.Context, l *lister) error {
 			policy = r.Attributes["Policy"]
 			resourcePolicy(&st, policy)
 		}
-		if err := l.store(st, policy); err != nil {
+		if err := l.store(ctx, st, policy); err != nil {
 			return err
 		}
 	}
@@ -161,7 +161,7 @@ func listKinesis(ctx context.Context, l *lister) error {
 				resourcePolicy(&st, policy)
 			}
 		}
-		if err := l.store(st, policy); err != nil {
+		if err := l.store(ctx, st, policy); err != nil {
 			return err
 		}
 	}
@@ -213,7 +213,7 @@ func listMSK(ctx context.Context, l *lister) error {
 				resourcePolicy(&st, policy)
 				st.Public = private
 			}
-			if err := l.store(st, policy); err != nil {
+			if err := l.store(ctx, st, policy); err != nil {
 				return nil, err
 			}
 		}
@@ -254,7 +254,7 @@ func listSecrets(ctx context.Context, l *lister) error {
 				policy = aws.ToString(p.ResourcePolicy)
 				resourcePolicy(&st, policy)
 			}
-			if err := l.store(st, policy); err != nil {
+			if err := l.store(ctx, st, policy); err != nil {
 				return nil, err
 			}
 		}
@@ -300,7 +300,7 @@ func listKnowledgeBases(ctx context.Context, l *lister) error {
 			}
 			slices.Sort(from)
 			st.Extra["reads_from"] = strings.Join(slices.Compact(from), " ")
-			if err := l.store(st); err != nil {
+			if err := l.store(ctx, st); err != nil {
 				return nil, err
 			}
 		}
@@ -331,7 +331,7 @@ func listNotebooks(ctx context.Context, l *lister) error {
 				st.Size = int64(aws.ToInt32(d.VolumeSizeInGB)) << 30
 				st.Extra["direct_internet_access"] = string(d.DirectInternetAccess)
 			}
-			if err := l.store(st); err != nil {
+			if err := l.store(ctx, st); err != nil {
 				return nil, err
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/cloudstore"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 )
 
@@ -28,7 +29,8 @@ type identity struct {
 	groups          []string // ARNs of the groups of a user
 	boundary        string
 	trust           []s3.Statement
-	problem         string // a policy that could not be read
+	problem         string // a policy of the identity that could not be read
+	trustUnread     bool
 }
 
 // identities reads the users, groups and roles of an account with their
@@ -115,7 +117,11 @@ func (s *session) identities(ctx context.Context, a *account) ([]identity, error
 		if b := r.PermissionsBoundary; b != nil {
 			id.boundary = aws.ToString(b.PermissionsBoundaryArn)
 		}
-		id.trust = read(&id, aws.ToString(r.AssumeRolePolicyDocument))
+		// What a trust policy that cannot be read hides is who may take the
+		// role, not what the role may do.
+		var trust identity
+		id.trust = read(&trust, aws.ToString(r.AssumeRolePolicyDocument))
+		id.trustUnread = trust.problem != ""
 		out = append(out, id)
 	}
 	slices.SortFunc(out, func(a, b identity) int { return strings.Compare(a.arn, b.arn) })
@@ -134,13 +140,8 @@ type collector struct {
 	emit   func(connector.AccessFact) error
 	seen   map[string]bool
 	grants int
-	gaps   []string
-}
-
-func (c *collector) gap(format string, args ...any) {
-	if g := fmt.Sprintf(format, args...); len(c.gaps) < 20 && !slices.Contains(c.gaps, g) {
-		c.gaps = append(c.gaps, g)
-	}
+	gaps   cloudstore.Gaps
+	rules  map[string]guardrails // by account
 }
 
 func (c *collector) principal(id, kind, name string, attrs map[string]string) error {
@@ -185,8 +186,11 @@ func condition(notes []string) string {
 func (c *collector) policyOf(id identity, account string, stores []found) error {
 	principal := "aws:arn:" + id.arn
 	var boundary []string
+	if note := c.rules[account].identity; note != "" {
+		boundary = append(boundary, note)
+	}
 	if id.boundary != "" {
-		boundary = []string{"the permission boundary " + id.boundary + " may not allow this"}
+		boundary = append(boundary, "the permission boundary "+id.boundary+" may not allow this")
 	}
 	for i, st := range id.statements {
 		effect := lower(st.Effect)
@@ -209,21 +213,22 @@ func (c *collector) policyOf(id identity, account string, stores []found) error 
 		// Stores of the own account under one grant on the account, grouped by
 		// what the statement gives on their kind.
 		byClasses := map[string][]string{}
-		kinds := map[string]bool{}
+		if everywhere {
+			// Every kind of store, not only the kinds that were just listed: a
+			// list that was refused must not take the permission away from
+			// what was seen there before.
+			any := st
+			any.Resources = []string{"*"}
+			for _, kind := range storeKinds() {
+				for _, r := range evaluate(any, account, found{id: "arn:aws:x:x:" + account + ":x", kind: kind, account: account, region: "x"}) {
+					k := strings.Join(r.classes, " ") + "|" + limits(r.notes)
+					byClasses[k] = append(byClasses[k], kind)
+				}
+			}
+		}
 		for _, f := range stores {
 			own := f.account == account
 			if everywhere && own {
-				if kinds[f.kind] {
-					continue
-				}
-				kinds[f.kind] = true
-				// Judged once for the kind, as if the store were any store.
-				any := st
-				any.Resources = []string{"*"}
-				for _, r := range evaluate(any, account, found{id: "arn:aws:x:" + f.region + ":" + account + ":x", kind: f.kind, account: account, region: f.region}) {
-					k := strings.Join(r.classes, " ") + "|" + limits(r.notes)
-					byClasses[k] = append(byClasses[k], f.kind)
-				}
 				continue
 			}
 			// Everything in another account needs a permission there. Without
@@ -255,29 +260,34 @@ func (c *collector) policyOf(id identity, account string, stores []found) error 
 	return nil
 }
 
-// trusts records who may take a role.
+// trusts records who may take a role. A Deny keeps the memberships of the
+// policy open. What cannot be read at all is a gap of the role.
 func (c *collector) trusts(id identity, account string) error {
 	role := "aws:arn:" + id.arn
+	if id.trustUnread {
+		c.gaps.Group(role, "the trust policy could not be read")
+	}
+	denies := slices.ContainsFunc(id.trust, func(st s3.Statement) bool { return st.Effect != "Allow" })
 	for _, st := range id.trust {
-		if st.Effect != "Allow" {
-			c.gap("role %s: a Deny statement in its trust policy is not evaluated", id.name)
-			continue
-		}
-		if len(st.NotPrincipal) > 0 {
-			c.gap("role %s: its trust policy uses NotPrincipal", id.name)
+		if st.Effect != "Allow" || len(st.NotPrincipal) > 0 {
 			continue
 		}
 		ps, err := s3.PolicyPrincipals(st.Principal)
 		if err != nil {
-			c.gap("role %s: a principal of its trust policy is not understood", id.name)
+			c.gaps.Group(role, "a principal of the trust policy is not understood")
 			continue
+		}
+		notes := []string{st.Condition}
+		if denies {
+			notes = append(notes, "a Deny statement of the trust policy may take this away")
 		}
 		for _, p := range ps {
 			member, err := c.named(p, account)
 			if err != nil {
 				return err
 			}
-			if err := c.emit(connector.AccessFact{Membership: &connector.Membership{Member: member, Group: role, Inherits: false, Condition: st.Condition}}); err != nil {
+			notes := slices.DeleteFunc(slices.Clone(notes), func(n string) bool { return n == "" })
+			if err := c.emit(connector.AccessFact{Membership: &connector.Membership{Member: member, Group: role, Inherits: false, Condition: condition(notes)}}); err != nil {
 				return err
 			}
 		}
@@ -289,7 +299,7 @@ func (c *collector) trusts(id identity, account string) error {
 func (c *collector) resourceGrants(f found, text string) error {
 	statements, err := s3.ParseStatements(text)
 	if err != nil {
-		c.gap("%s %s: its resource policy could not be parsed", f.kind, f.name)
+		c.gaps.Object(f.id, "its resource policy could not be parsed")
 		return nil //nolint:nilerr // the gap says it
 	}
 	for i, st := range statements {
@@ -313,7 +323,7 @@ func (c *collector) resourceGrants(f found, text string) error {
 			ps = []s3.PolicyPrincipal{{ID: "s3:anonymous", Kind: "anonymous", Name: "Anyone, including unauthenticated callers"}}
 			notes = append(notes, "except the principals that NotPrincipal names")
 		} else if ps, err = s3.PolicyPrincipals(st.Principal); err != nil || len(ps) == 0 {
-			c.gap("%s %s: a principal of its resource policy is not understood", f.kind, f.name)
+			c.gaps.Object(f.id, "a principal of its resource policy is not understood")
 			continue
 		}
 		handle := st.Sid
@@ -327,6 +337,9 @@ func (c *collector) resourceGrants(f found, text string) error {
 					return err
 				}
 				own := append(slices.Clone(r.notes), notes...)
+				if note := c.rules[f.account].resource; note != "" && st.Effect == "Allow" {
+					own = append(own, note)
+				}
 				if a := p.Attributes["account"]; a != "" && a != f.account && st.Effect == "Allow" {
 					own = append(own, "the identity policy in account "+a+" has to allow this too")
 				}
@@ -367,7 +380,7 @@ func (s *session) bucketAccess(ctx context.Context, c *collector, a *account, f 
 		return err
 	}
 	if err != nil {
-		c.gap("bucket %s: some of its access settings could not be read", f.name)
+		c.gaps.Object(f.id, "some of its access settings could not be read")
 	}
 	return nil
 }
@@ -390,25 +403,40 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	}
 	s.mu.Lock()
 	stores := slices.Clone(s.found)
-	gaps := slices.Clone(s.unlisted)
+	c := &collector{emit: emit, seen: map[string]bool{}, gaps: s.unlisted.Clone()}
 	s.mu.Unlock()
 	slices.SortFunc(stores, func(a, b found) int { return strings.Compare(a.id, b.id) })
-	c := &collector{emit: emit, seen: map[string]bool{}, gaps: gaps}
 	err = s.collectAccess(ctx, c, scope, accounts, stores)
 	if errors.Is(err, errGrantLimit) {
-		c.gap("there are more than %d permission facts; the rest was not collected", maxGrants)
-		err = nil
+		// The read broke off: nothing may end.
+		return fmt.Errorf("%w: there are more than %d permission facts", connector.ErrIncomplete, maxGrants)
 	}
 	if err != nil {
 		return err
 	}
-	if len(c.gaps) > 0 {
-		return fmt.Errorf("%w: %s", connector.ErrIncomplete, strings.Join(c.gaps, "; "))
-	}
-	return nil
+	return c.gaps.Emit(emit)
 }
 
 func (s *session) collectAccess(ctx context.Context, c *collector, scope connector.Scope, accounts []*account, stores []found) error {
+	if s.set.org {
+		// The control policies of all accounts come first: a resource policy
+		// of one account can name the resources of another.
+		c.rules = map[string]guardrails{}
+		targets := map[string][2][]string{}
+		for _, a := range accounts {
+			if !scope.MayContain(a.id) {
+				continue
+			}
+			g, err := s.guardrails(ctx, a.id, targets)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return err
+				}
+				g = guardrails{identity: unlistedRules, resource: unlistedRules}
+			}
+			c.rules[a.id] = g
+		}
+	}
 	for _, a := range accounts {
 		if !scope.MayContain(a.id) || a.state != "" && a.state != "ACTIVE" {
 			continue
@@ -418,7 +446,7 @@ func (s *session) collectAccess(ctx context.Context, c *collector, scope connect
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
-			c.gap("account %s: its users and roles were not read (%s)", a.id, reason(err))
+			c.gaps.Object(accountNode(a.id), "its users and roles were not read ("+reason(err)+")")
 		}
 		// All principals come first, so that memberships and grants find them.
 		for _, id := range ids {
@@ -427,11 +455,15 @@ func (s *session) collectAccess(ctx context.Context, c *collector, scope connect
 			if id.boundary != "" {
 				attrs["permission_boundary"] = id.boundary
 			}
+			// Who is meant by everybody except some is not known.
+			if slices.ContainsFunc(id.trust, func(st s3.Statement) bool { return st.Effect == "Allow" && len(st.NotPrincipal) > 0 }) {
+				attrs["members"] = connector.MembersUnknown
+			}
 			if err := c.principal("aws:arn:"+id.arn, kind, id.name, attrs); err != nil {
 				return err
 			}
 			if id.problem != "" {
-				c.gap("%s %s: %s", id.kind, id.name, id.problem)
+				c.gaps.Object(accountNode(a.id), id.problem+" of the "+id.kind+" "+id.name)
 			}
 		}
 		for _, id := range ids {
@@ -458,7 +490,10 @@ func (s *session) collectAccess(ctx context.Context, c *collector, scope connect
 				continue
 			}
 			if f.denied {
-				c.gap("%s %s: its resource policy could not be read", f.kind, f.name)
+				c.gaps.Object(f.id, "its resource policy could not be read")
+			}
+			if err := c.dataAccess(f); err != nil {
+				return err
 			}
 			for _, p := range f.policies {
 				if err := c.resourceGrants(f, p); err != nil {
@@ -489,17 +524,79 @@ func (c *collector) sharing(f found) error {
 		}
 	}
 	for _, a := range f.sharedWith {
-		if !strings.HasSuffix(f.kind, "snapshot") {
+		if !strings.HasSuffix(f.kind, "snapshot") && f.kind != "ami" {
 			break
 		}
-		if err := give("aws:account:"+a, "group", "AWS account "+a, map[string]string{"account": a, "outside": "true", "members": connector.MembersUnknown},
-			[]string{"read"}, "snapshot shared with the account", ""); err != nil {
+		// An account, or the ARN of an organisation or a part of it.
+		id, name := "aws:account:"+a, "AWS account "+a
+		if !isAccountID(a) {
+			id, name = "aws:arn:"+a, a
+		}
+		if err := give(id, "group", name, map[string]string{"outside": "true", "members": connector.MembersUnknown},
+			[]string{"read"}, "snapshot or image shared with it", ""); err != nil {
 			return err
 		}
 	}
 	if f.openInNetwork {
 		return give("aws:anonymous", "anonymous", "Anyone, including unauthenticated callers", nil, []string{"read", "write"},
 			"default file system policy", "only clients that reach a mount target in the virtual network")
+	}
+	return nil
+}
+
+// dataAccess records the data access policies of a serverless collection. The
+// identity also needs aoss:APIAccessAll, which is named on every grant.
+func (c *collector) dataAccess(f found) error {
+	for _, g := range f.data {
+		var classes []string
+		for _, p := range g.permissions {
+			switch {
+			case p == "aoss:*":
+				classes = append(classes, "read", "write", "delete", "admin", "list")
+			case p == "aoss:ReadDocument":
+				classes = append(classes, "read")
+			case p == "aoss:WriteDocument":
+				classes = append(classes, "write")
+			case strings.HasPrefix(p, "aoss:Delete"):
+				classes = append(classes, "delete")
+			case strings.HasPrefix(p, "aoss:Describe"):
+				classes = append(classes, "list")
+			default:
+				classes = append(classes, "admin")
+			}
+		}
+		slices.Sort(classes)
+		if classes = slices.Compact(classes); len(classes) == 0 {
+			continue
+		}
+		for _, arn := range g.principals {
+			id, kind := "aws:arn:"+arn, "user"
+			attrs := map[string]string{"arn": arn}
+			switch {
+			case strings.Contains(arn, ":role/"):
+				kind = "role"
+			case strings.HasPrefix(arn, "saml/"):
+				// SAML users and groups are written "saml/account/provider/…".
+				id, kind = "aws:"+arn, "external"
+			}
+			if a := arnAccount(arn); a != "" {
+				attrs["account"] = a
+				if a != f.account {
+					attrs["outside"] = "true"
+				}
+			}
+			if err := c.principal(id, kind, arn, attrs); err != nil {
+				return err
+			}
+			cond := "the identity also needs the IAM permission aoss:APIAccessAll"
+			if !strings.Contains(g.scope, "collection/") {
+				cond += "; only for the indices " + g.scope
+			}
+			if err := c.grant(connector.Grant{Resource: f.id, Principal: id, Actions: classes, Native: strings.Join(g.permissions, ","), Effect: "allow",
+				Condition: cond, Attributes: map[string]string{"source": "data_access_policy"}}); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

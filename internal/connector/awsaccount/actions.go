@@ -1,5 +1,7 @@
 package awsaccount
 
+import "slices"
+
 // The IAM actions that reach the data of each kind of store or change its
 // protection, with what they amount to. The names are those of the service
 // authorization reference
@@ -57,6 +59,25 @@ var storeActions = map[string]actionList{
 		"share", "redshift:AuthorizeSnapshotAccess",
 		"delete", "redshift:DeleteClusterSnapshot",
 		"list", "redshift:DescribeClusterSnapshots"),
+	"redshift_serverless": actions(
+		"read write", "redshift-serverless:GetCredentials redshift-data:ExecuteStatement redshift-data:BatchExecuteStatement",
+		"admin", "redshift-serverless:UpdateNamespace redshift-serverless:UpdateWorkgroup redshift-serverless:CreateSnapshot",
+		"delete", "redshift-serverless:DeleteNamespace redshift-serverless:DeleteWorkgroup",
+		"list", "redshift-serverless:GetNamespace redshift-serverless:ListNamespaces"),
+	"redshift_serverless_snapshot": actions(
+		"read", "redshift-serverless:RestoreFromSnapshot",
+		"share", "redshift-serverless:PutResourcePolicy",
+		"delete", "redshift-serverless:DeleteSnapshot",
+		"list", "redshift-serverless:ListSnapshots"),
+	"opensearch_collection": actions(
+		"admin", "aoss:UpdateCollection aoss:CreateAccessPolicy aoss:UpdateAccessPolicy aoss:UpdateSecurityPolicy",
+		"delete", "aoss:DeleteCollection",
+		"list", "aoss:BatchGetCollection aoss:ListCollections"),
+	"backup_vault": actions(
+		"read", "backup:StartRestoreJob backup:StartCopyJob",
+		"delete", "backup:DeleteRecoveryPoint backup:DeleteBackupVault",
+		"admin", "backup:PutBackupVaultAccessPolicy backup:DeleteBackupVaultAccessPolicy",
+		"list", "backup:DescribeBackupVault backup:ListBackupVaults"),
 	"dynamodb_table": actions(
 		"read", "dynamodb:GetItem dynamodb:BatchGetItem dynamodb:Query dynamodb:Scan dynamodb:PartiQLSelect dynamodb:GetRecords dynamodb:ExportTableToPointInTime dynamodb:ConditionCheckItem",
 		"write", "dynamodb:PutItem dynamodb:UpdateItem dynamodb:BatchWriteItem dynamodb:PartiQLInsert dynamodb:PartiQLUpdate",
@@ -150,6 +171,17 @@ var storeActions = map[string]actionList{
 		"admin", "sagemaker:UpdateNotebookInstance sagemaker:StartNotebookInstance",
 		"delete", "sagemaker:DeleteNotebookInstance",
 		"list", "sagemaker:DescribeNotebookInstance sagemaker:ListNotebookInstances"),
+}
+
+// storeKinds are all kinds of store that a statement can be about, in a
+// stable order.
+func storeKinds() []string {
+	out := []string{"s3_bucket"}
+	for k := range storeActions {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // otherResources are the services whose actions name resources that are not

@@ -11,7 +11,7 @@ import (
 func (*conn) Leaving(cfg connector.Config, identity string) []connector.LeavingStep {
 	get := func(k string) string { return cfg.Setting(descriptor, k) }
 	var out []connector.LeavingStep
-	if get("scope") == ScopeOrganization {
+	if get("scope") != ScopeAccount {
 		role := get("member_role_name")
 		if !roleName.MatchString(role) {
 			role = "<role name>"

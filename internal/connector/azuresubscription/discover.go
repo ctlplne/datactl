@@ -113,19 +113,11 @@ func (s *session) parallel() int {
 	return defaultParallel
 }
 
-func (s *session) gap(what string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.unlisted) < 20 {
-		s.unlisted = append(s.unlisted, what)
-	}
-}
-
 // Discover implements connector.Session: the subscriptions, then for each
 // service of each subscription the node of its list and the stores in it.
 func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor string, emit func(connector.Object) error, checkpoint func(string) error) error {
 	s.mu.Lock()
-	s.found, s.complete, s.unlisted = nil, false, nil
+	s.found, s.complete, s.unlisted = nil, false, cloudstore.Gaps{}
 	s.mu.Unlock()
 	// A credential that is refused fails the scan before anything is stored.
 	if _, err := s.token.Token(ctx); err != nil {
@@ -170,10 +162,12 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 			return r.Err
 		}
 		state, note := outcome(r.Err)
-		if r.Err != nil {
-			s.gap(u.Key() + " was not listed completely")
-		}
 		node := "azure:" + u.Account + ":" + u.Service
+		if r.Err != nil {
+			s.mu.Lock()
+			s.unlisted.Object(node, note)
+			s.mu.Unlock()
+		}
 		if err := emit(connector.Object{Ref: connector.Ref{Account: u.Account, ID: node, Path: u.Key(), Namespace: u.Account}, Parent: accountNode(u.Account),
 			Kind: cloudstore.KindService, Name: u.Service, State: state, StateNote: note, Attributes: map[string]string{cloudstore.AttrProvider: "azure"}}); err != nil {
 			return err

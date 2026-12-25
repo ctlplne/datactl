@@ -26,6 +26,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 h1:6w1/IgCQ1c1Z6MqCd8
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20/go.mod h1:A1jumYEo8ceKoQlC9WXX4lBGSJHrjEUthYGZDhDSOeg=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 h1:zXQAwhRiycHJYRk70aDVq5+1aAa07GFW6MMByNKOmfY=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20/go.mod h1:qKCDzTCKRN+i50+Z0TlvmgaQ/VMEWwFVIn/NpkTRB50=
+github.com/aws/aws-sdk-go-v2/service/backup v1.74.3 h1:XRPbRmX0yr1ooXblv/PS4QLnc+Hdm3DIAjTFth6iUDg=
+github.com/aws/aws-sdk-go-v2/service/backup v1.74.3/go.mod h1:nQKiyCgLnE81f87hI2/8787eNYp0/fniIhuQ9MBs/J0=
 github.com/aws/aws-sdk-go-v2/service/bedrockagent v1.73.3 h1:E9WViKJSHLU5Hh6DgfzXFTPi5we8eQqjRF5oPhfJHEM=
 github.com/aws/aws-sdk-go-v2/service/bedrockagent v1.73.3/go.mod h1:CFOdCB7s6mVg1bvx+IeEEY6NBx5XTJI+b+gtzDeU57o=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3 h1:x27Mbc5YBxkoLnhLGB5427NuRyRG5uAP0dR54554y4Q=
@@ -58,6 +60,8 @@ github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.3 h1:w8ttseKOSP1SspBckhBbNRo
 github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.3/go.mod h1:0IiW8g4sX96H0qj+Tot0Z9MktvAkUSt0QCyOulIgnnE=
 github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.3 h1:/xuqwuL1PmCCZf+k+l6oMoKTVW8KMH0ZjUu4H0J2+k8=
 github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.3/go.mod h1:hX15Htf/ASoxCjtUgJ9Kj43qHsZmQg33wYoclx0vVdA=
+github.com/aws/aws-sdk-go-v2/service/opensearchserverless v1.43.3 h1:RnjM+HWNh7l9rOjo+GNYtqanjlQHsDzXXrZ83glFD5g=
+github.com/aws/aws-sdk-go-v2/service/opensearchserverless v1.43.3/go.mod h1:LrJuM2O3/IQYfKBrWyaZdD6yn0UU8WvDgEflC20mj1g=
 github.com/aws/aws-sdk-go-v2/service/organizations v1.66.3 h1:ZvLtTw2xWInRUrC017LrQo1X+uJxQUzWppAhVYERJvI=
 github.com/aws/aws-sdk-go-v2/service/organizations v1.66.3/go.mod h1:2iYAN8UrWhQAH05V3fucc45AZTVuTJFP50JqHoIsHo0=
 github.com/aws/aws-sdk-go-v2/service/rds v1.139.2 h1:/5RraYKOYVaabgAJFdy0jAEYM9lEO3ORT7i9z1nV2co=
@@ -66,6 +70,8 @@ github.com/aws/aws-sdk-go-v2/service/redshift v1.75.3 h1:BrrdlfyAeM72rzE8E5SBCiF
 github.com/aws/aws-sdk-go-v2/service/redshift v1.75.3/go.mod h1:mL+w/VEiVnYHIcRpvCj/RLlMRlrjFEB0ZXxYHEeWMUA=
 github.com/aws/aws-sdk-go-v2/service/redshiftdata v1.54.3 h1:/3cBEYSz/o1KiDAQ3TJMiHGxGVdaYmnrsq8PwqGtCuU=
 github.com/aws/aws-sdk-go-v2/service/redshiftdata v1.54.3/go.mod h1:hiKqlH+mTZ7IxYAzxR9ZOSUOdN6fvvCGnk8ZBRULOQI=
+github.com/aws/aws-sdk-go-v2/service/redshiftserverless v1.50.3 h1:lYGvz1hejO68PEQBNo1h3hdRhR7phggi3O2q2dWIQiM=
+github.com/aws/aws-sdk-go-v2/service/redshiftserverless v1.50.3/go.mod h1:39X/LZLGPAwS4PlxWPxiiSprpTa1BN1x/R8eEYNL4Ho=
 github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3 h1:WpAurLw13ea7H9uSlwnzR6Xw/HchDaKJFMt38mWmEXs=
 github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3/go.mod h1:0TMkwHwoY6WohgS/DXmesvCxo/G0g5JjwAl8kN3YoFQ=
 github.com/aws/aws-sdk-go-v2/service/s3control v1.84.3 h1:dZF3PAqvOE5Q803+6/toyzE0KbWT9JS5DcitYMQKwsM=

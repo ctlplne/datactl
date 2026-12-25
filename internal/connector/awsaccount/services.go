@@ -37,6 +37,9 @@ func init() {
 		{name: "secretsmanager", list: listSecrets},
 		{name: "bedrock", list: listKnowledgeBases},
 		{name: "sagemaker", list: listNotebooks},
+		{name: "redshift-serverless", list: listRedshiftServerless},
+		{name: "opensearch-serverless", list: listOpenSearchServerless},
+		{name: "backup", list: listBackupVaults},
 	}
 }
 
@@ -62,7 +65,7 @@ func yesNo(v bool) cloudstore.Answer {
 func backupDays(st *cloudstore.Store, days int32) {
 	st.Backup = yesNo(days > 0)
 	if days == 0 {
-		st.BackupNote = "no automated backups are kept; AWS Backup plans are not read"
+		st.BackupNote = "no automated backups are kept; AWS Backup holds no recovery point of it"
 	}
 }
 

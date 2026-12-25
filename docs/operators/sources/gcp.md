@@ -11,7 +11,10 @@ Connector kind: `gcp_project`. It finds the data stores of one Google Cloud proj
 | BigQuery | Datasets | The access list lets anyone in |
 | Pub/Sub | Topics, subscriptions | The topic's policy gives anyone a role |
 | Compute Engine | Persistent disks of all zones, snapshots | A snapshot's policy gives anyone a role |
-| Spanner, Firestore, Bigtable, Filestore, Vertex AI | Databases, instances, datasets | Never |
+| Spanner, Bigtable | Databases, instances | An IAM policy gives anyone a role |
+| Memorystore for Redis, Redis Cluster and Valkey | Instances, clusters | Never |
+| AlloyDB | Clusters with the addresses of their instances | A public address accepts 0.0.0.0/0 or a network as large as a /8 |
+| Firestore, Filestore, Vertex AI | Databases, instances, datasets | Never |
 
 Google encrypts all stored customer content, so `encrypted` is `yes`. `backup` is `yes` for a Cloud SQL instance with automated backups, a Firestore database with point-in-time recovery and a disk with a snapshot; it is `no` for an instance without backups and a disk without a snapshot, and `unknown` elsewhere.
 
@@ -22,7 +25,7 @@ Vertex AI has no list over all regions. Name the regions in `vertex_regions`; wi
 ## What is not found
 
 - Databases on virtual machines or Kubernetes.
-- Services that the table does not name, for example Memorystore, AlloyDB, Secret Manager, Artifact Registry, Looker and Dataproc.
+- Services that the table does not name, for example Secret Manager, Artifact Registry, Looker and Dataproc.
 - Cloud SQL backups and Spanner, Firestore and Bigtable backups.
 - Cloud Asset Inventory is not used: its data can be hours old, IAM data days old, and its API has to be enabled. The list of each service is what counts.
 
@@ -30,7 +33,9 @@ Vertex AI has no list over all regions. Name the regions in `vertex_regions`; wi
 
 datactl reads the IAM policies of the organisation, the folders above each project and the project, the policies of buckets, topics and snapshots, and the access lists of datasets. It looks up the permissions of each role that they name. A binding on a project or above is recorded on the project for the kinds of store it has.
 
-Not evaluated, and named with every answer: the members of groups and domains, organisation policies, VPC Service Controls, bucket and object access control lists, Cloud SQL users, resource policies of Spanner, Bigtable and disks. IAM conditions are kept as text and keep the answer open. **Deny policies are not evaluated**: where one is attached to a project or above it, every permission under it is kept open.
+When a part cannot be read (a refused service or region, a policy, the policy of a project), the collection records a gap there. What was known under it stays, every answer that rests on it says since when it could not be confirmed, and permissions that were removed anywhere else end as usual.
+
+Not evaluated, and named with every answer: the members of groups and domains, organisation policies, VPC Service Controls, bucket and object access control lists, Cloud SQL users, resource policies of Bigtable tables and of disks. IAM conditions are kept as text and keep the answer open. **Deny policies are not evaluated**: where one is attached to a project or above it, every permission under it is kept open.
 
 ## Set it up
 
@@ -60,6 +65,14 @@ includedPermissions:
 - compute.snapshots.list
 - compute.snapshots.getIamPolicy
 - aiplatform.datasets.list
+- spanner.instances.getIamPolicy
+- spanner.databases.getIamPolicy
+- bigtable.instances.getIamPolicy
+- redis.instances.list
+- redis.clusters.list
+- memorystore.instances.list
+- alloydb.clusters.list
+- alloydb.instances.list
 - resourcemanager.projects.getIamPolicy
 - resourcemanager.folders.getIamPolicy
 - resourcemanager.organizations.getIamPolicy
@@ -110,6 +123,14 @@ resource "google_project_iam_custom_role" "datactl" {
     "compute.snapshots.list",
     "compute.snapshots.getIamPolicy",
     "aiplatform.datasets.list",
+    "spanner.instances.getIamPolicy",
+    "spanner.databases.getIamPolicy",
+    "bigtable.instances.getIamPolicy",
+    "redis.instances.list",
+    "redis.clusters.list",
+    "memorystore.instances.list",
+    "alloydb.clusters.list",
+    "alloydb.instances.list",
     "resourcemanager.projects.getIamPolicy",
     "resourcemanager.folders.getIamPolicy",
     "resourcemanager.organizations.getIamPolicy",

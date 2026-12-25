@@ -19,6 +19,9 @@ Only the commercial AWS partition is supported. China and GovCloud regions are r
 | SQS, SNS, Kinesis, MSK | Queues, topics, streams, clusters | A resource policy is for everyone, or MSK has public access and an open security group |
 | Secrets Manager | Names of secrets | A resource policy is for everyone |
 | Bedrock, SageMaker | Knowledge bases with where they read from, notebook instances | Never |
+| Redshift Serverless | Namespaces with the addresses of their workgroups, snapshots | A workgroup has a public address and a security group open to the internet |
+| OpenSearch Serverless | Collections | A network policy lets the public reach the collection (signing in is still needed) |
+| AWS Backup | Vaults, with the number of recovery points | The vault's access policy is for everyone |
 
 For every store: stable ARN, account, region, tags where the call returns them, encryption at rest, backup or snapshot, engine and version, endpoints, size where the API gives it, and accounts that received a copy or access.
 
@@ -31,15 +34,17 @@ A list of one service in one region that AWS refuses is kept as `denied`, one th
 ## What is not found
 
 - Databases that run on EC2, ECS or EKS.
-- Services that the table does not name, for example Timestream, Keyspaces, OpenSearch Serverless, Redshift Serverless, ECR, CloudWatch Logs, Glue and Athena.
-- AWS Backup vaults. A backup plan there is not seen, so "no backup" means no backup by the service itself.
+- Services that the table does not name, for example Timestream, Keyspaces, ECR, CloudWatch Logs, Glue and Athena.
+- The recovery points of AWS Backup are not listed one by one: the vault is the store. A store with a completed recovery point is reported as backed up. When the vaults cannot be read, "no backup" becomes `unknown`.
 - AWS Resource Explorer and AWS Config are not read. The lists of each service are what counts.
-- Disabled images, and the accounts that have launch permission for an image.
+- Disabled images.
 - Automated snapshots of RDS and Redshift are counted as the backup and are not listed one by one.
 
 ## Who can reach a store
 
 datactl reads the users, groups and roles of each account with their identity policies and trust policies (`iam:GetAccountAuthorizationDetails`), and the resource policies of S3 (also ACLs and access points), DynamoDB, OpenSearch, EFS, SQS, SNS, Kinesis, MSK and Secrets Manager. A grant for every resource is recorded on the account, other grants on each store.
+
+When a part cannot be read (a refused service or region, a policy, the roles of one account), the collection records a gap there. What was known under it stays, every answer that rests on it says since when it could not be confirmed, and permissions that were removed anywhere else end as usual.
 
 Not evaluated, and named with every answer: service control policies, resource control policies, session policies, VPC endpoint policies, KMS key policies, network rules and the users inside a database. A permission boundary is named and keeps the answer open. A condition keeps it open. A denial that takes only some actions of a kind keeps it open.
 
@@ -51,6 +56,26 @@ The role needs the policy below. It holds read actions only. Save it as `datactl
 {
   "Version": "2012-10-17",
   "Statement": [
+    {
+      "Sid": "ServerlessAndBackup",
+      "Effect": "Allow",
+      "Action": [
+        "redshift-serverless:ListNamespaces",
+        "redshift-serverless:ListWorkgroups",
+        "redshift-serverless:ListSnapshots",
+        "aoss:ListCollections",
+        "aoss:BatchGetCollection",
+        "aoss:ListSecurityPolicies",
+        "aoss:GetSecurityPolicy",
+        "aoss:ListAccessPolicies",
+        "aoss:GetAccessPolicy",
+        "backup:ListBackupVaults",
+        "backup:ListRecoveryPointsByBackupVault",
+        "backup:GetBackupVaultAccessPolicy",
+        "ec2:DescribeImageAttribute"
+      ],
+      "Resource": "*"
+    },
     {
       "Sid": "Network",
       "Effect": "Allow",
@@ -233,6 +258,26 @@ Resources:
               "Version": "2012-10-17",
               "Statement": [
                 {
+                  "Sid": "ServerlessAndBackup",
+                  "Effect": "Allow",
+                  "Action": [
+                    "redshift-serverless:ListNamespaces",
+                    "redshift-serverless:ListWorkgroups",
+                    "redshift-serverless:ListSnapshots",
+                    "aoss:ListCollections",
+                    "aoss:BatchGetCollection",
+                    "aoss:ListSecurityPolicies",
+                    "aoss:GetSecurityPolicy",
+                    "aoss:ListAccessPolicies",
+                    "aoss:GetAccessPolicy",
+                    "backup:ListBackupVaults",
+                    "backup:ListRecoveryPointsByBackupVault",
+                    "backup:GetBackupVaultAccessPolicy",
+                    "ec2:DescribeImageAttribute"
+                  ],
+                  "Resource": "*"
+                },
+                {
                   "Sid": "Network",
                   "Effect": "Allow",
                   "Action": [
@@ -385,10 +430,14 @@ aws cloudformation create-stack-instances --stack-set-name datactl-inventory \
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "ListAccounts",
+      "Sid": "ReadTheOrganisation",
       "Effect": "Allow",
       "Action": [
-        "organizations:ListAccounts"
+        "organizations:ListAccounts",
+        "organizations:ListAccountsForParent",
+        "organizations:ListOrganizationalUnitsForParent",
+        "organizations:ListParents",
+        "organizations:ListPoliciesForTarget"
       ],
       "Resource": "*"
     },
@@ -406,7 +455,11 @@ aws cloudformation create-stack-instances --stack-set-name datactl-inventory \
 
 3. Add the source with `scope` `organization`, `member_role_name` `datactl-inventory` and `external_id`.
 
-An account whose role cannot be assumed, and a suspended account, are shown as denied. If the list of accounts is refused, the scan fails: a part of the list would look like the whole organisation. At most 1000 accounts are read. datactl cannot yet read one organisational unit only.
+An account whose role cannot be assumed, and a suspended account, are shown as denied. If the list of accounts is refused, the scan fails: a part of the list would look like the whole organisation. At most 1000 accounts are read.
+
+To read one part of the organisation, use `scope` `organizational_unit` with `organizational_unit_id`. The accounts below the unit and below its units are read.
+
+Service control policies and resource control policies are not evaluated. Where one applies to an account, beyond the ones that AWS attaches everywhere, every permission it could limit names it and stays open.
 
 ## Coverage, proposals and changes
 

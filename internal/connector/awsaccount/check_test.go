@@ -295,7 +295,7 @@ func TestThePublishedPolicyIsTheManifest(t *testing.T) {
 		t.Errorf("published %v\nmanifest %v", published, want)
 	}
 	// No action of the manifest reads content or changes anything.
-	read := regexp.MustCompile(`^[a-z0-9-]+:(Describe|List|Get)[A-Za-z0-9]+$`)
+	read := regexp.MustCompile(`^[a-z0-9-]+:(Describe|List|Get|BatchGet)[A-Za-z0-9]+$`)
 	content := []string{"s3:GetObject", "secretsmanager:GetSecretValue", "dynamodb:GetItem", "kinesis:GetRecords", "es:ESHttpGet"}
 	for _, n := range needs {
 		for _, a := range n.actions {
@@ -305,6 +305,78 @@ func TestThePublishedPolicyIsTheManifest(t *testing.T) {
 			if !read.MatchString(a) || slices.Contains(content, a) {
 				t.Errorf("%s is not a read of metadata", a)
 			}
+		}
+	}
+}
+
+// units answers for a root with one unit, which has one unit below it.
+func units(f *fakeAWS) {
+	tree := map[string][]any{"ou-ab12-cdefgh34": {map[string]any{"Id": acct, "State": "ACTIVE", "Name": "Own"}}, "ou-ab12-nested99": {map[string]any{"Id": other, "State": "ACTIVE", "Name": "Deeper"}}}
+	f.ops["organizations:ListAccountsForParent"] = func(c call) reply {
+		return jsonList("Accounts", "NextToken", "NextToken", tree[c.field("ParentId")])(c)
+	}
+	f.ops["organizations:ListOrganizationalUnitsForParent"] = func(c call) reply {
+		var below []any
+		if c.field("ParentId") == "ou-ab12-cdefgh34" {
+			below = []any{map[string]any{"Id": "ou-ab12-nested99"}}
+		}
+		return jsonList("OrganizationalUnits", "NextToken", "NextToken", below)(c)
+	}
+	f.ops["organizations:ListParents"] = func(c call) reply {
+		parent := map[string]string{acct: "ou-ab12-cdefgh34", other: "ou-ab12-nested99", "ou-ab12-nested99": "ou-ab12-cdefgh34", "ou-ab12-cdefgh34": "r-ab12"}[c.field("ChildId")]
+		return js(map[string]any{"Parents": []any{map[string]any{"Id": parent}}})
+	}
+	f.ops["organizations:ListPoliciesForTarget"] = func(c call) reply {
+		list := []any{map[string]any{"Name": "FullAWSAccess", "AwsManaged": true}}
+		if c.field("TargetId") == "ou-ab12-nested99" && c.field("Filter") == "SERVICE_CONTROL_POLICY" {
+			list = append(list, map[string]any{"Name": "no-data-export", "AwsManaged": false})
+		}
+		if c.field("Filter") == "RESOURCE_CONTROL_POLICY" && c.field("TargetId") == "r-ab12" {
+			return reply{status: 400, code: "PolicyTypeNotEnabledException"}
+		}
+		return js(map[string]any{"Policies": list})
+	}
+}
+
+func TestAUnitIsReadWithTheUnitsBelowItAndItsControlPoliciesAreNamed(t *testing.T) {
+	f := world(t)
+	organisation(f)
+	units(f)
+	identitiesPage(f)
+	s, _ := openFake(t, f, acct, map[string]string{"scope": ScopeUnit, "organizational_unit_id": "ou-ab12-cdefgh34", "external_id": "tenant-4711", "member_role_name": "r"})
+	l := discover(t, s, connector.Scope{Include: []string{"*/eu-west-1/dynamodb/**", "*/eu-west-1/rds/**"}}, "")
+	if l.objects[accountNode(acct)].Name != "Own" || l.objects[accountNode(other)].Name != "Deeper" || f.count("organizations", "ListAccounts") != 0 {
+		t.Errorf("accounts: %+v %+v", l.objects[accountNode(acct)], l.objects[accountNode(other)])
+	}
+	facts, err := collect(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// bo of each account may use every table; only the account below the unit
+	// with the policy has it named.
+	named := map[string]bool{}
+	for _, x := range facts {
+		if g := x.Grant; g != nil && strings.Contains(g.Principal, "user/bo") && g.Effect == "allow" {
+			account := strings.TrimPrefix(g.Resource, "aws:account:")
+			named[account] = strings.Contains(g.Condition, "no-data-export")
+		}
+	}
+	if named[acct] || !named[other] {
+		t.Errorf("named: %v", named)
+	}
+	onlyReads(t, f)
+
+	// A unit that cannot be listed fails the scan.
+	f.deny["*/*/organizations:ListOrganizationalUnitsForParent"] = true
+	s, _ = openFake(t, f, acct, map[string]string{"scope": ScopeUnit, "organizational_unit_id": "ou-ab12-cdefgh34", "external_id": "tenant-4711", "member_role_name": "r"})
+	err = s.Discover(context.Background(), connector.Scope{}, "", func(o connector.Object) error { t.Errorf("emitted %s", o.Ref.ID); return nil }, func(string) error { return nil })
+	if !errors.Is(err, connector.ErrDenied) {
+		t.Errorf("error = %v", err)
+	}
+	for _, bad := range []string{"", "ou-x", "ou-ab12-cdefgh34/..", "123456789012"} {
+		if _, err := New().Endpoints(connector.Config{Settings: map[string]string{"scope": ScopeUnit, "organizational_unit_id": bad, "external_id": "tenant-4711",
+			"member_role_name": "r", "credential_mode": "static", "access_key_id": "k"}}); err == nil {
+			t.Errorf("unit %q accepted", bad)
 		}
 	}
 }

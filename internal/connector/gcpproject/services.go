@@ -3,6 +3,7 @@ package gcpproject
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -23,7 +24,7 @@ var services []service
 func init() {
 	services = []service{
 		{"storage", listBuckets}, {"cloudsql", listSQL}, {"bigquery", listDatasets}, {"spanner", listSpanner}, {"firestore", listFirestore},
-		{"bigtable", listBigtable}, {"pubsub", listPubSub}, {"filestore", listFilestore}, {"disks", listDisks}, {"vertex", listVertex},
+		{"bigtable", listBigtable}, {"pubsub", listPubSub}, {"filestore", listFilestore}, {"disks", listDisks}, {"vertex", listVertex}, {"redis", listRedis}, {"rediscluster", listRedisClusters}, {"valkey", listValkey}, {"alloydb", listAlloyDB},
 	}
 }
 
@@ -75,6 +76,14 @@ func open(st *cloudstore.Store, bindings []binding) {
 			st.Expose("the IAM policy gives " + b.Role + " to anyone")
 		}
 	}
+}
+
+// postPolicy reads a policy with the POST form of getIamPolicy.
+func (l *lister) postPolicy(ctx context.Context, permission, host, resource string) (iamPolicy, error) {
+	var p iamPolicy
+	body, _ := json.Marshal(map[string]any{"options": map[string]any{"requestedPolicyVersion": 3}})
+	err := l.s.read(ctx, permission, http.MethodPost, host, resource+":getIamPolicy", nil, body, &p)
+	return p, err
 }
 
 // policyOf reads the IAM policy of one store.
@@ -280,10 +289,28 @@ func listSpanner(ctx context.Context, l *lister) error {
 				Key string `json:"kmsKeyName"`
 			} `json:"encryptionConfig"`
 		}
+		// What is granted on the instance holds for its databases.
+		instance, instanceErr := l.postPolicy(ctx, "spanner.instances.getIamPolicy", hostSpanner, base+"/"+url.PathEscape(id))
 		return each(ctx, l, "spanner.databases.list", hostSpanner, base+"/"+url.PathEscape(id)+"/databases", nil, "databases", func(d database) error {
-			st := store("//spanner.googleapis.com/"+d.Name, "spanner_database", "relational", id+"/"+short(d.Name), "")
+			name := short(d.Name)
+			if !segment.MatchString(name) {
+				return unreadable("spanner.databases.list")
+			}
+			st := store("//spanner.googleapis.com/"+d.Name, "spanner_database", "relational", id+"/"+name, "")
 			st.Engine, st.Key, st.Tags = "spanner", d.Encryption.Key, i.Labels
-			return l.store(st, found{})
+			own, err := l.postPolicy(ctx, "spanner.databases.getIamPolicy", hostSpanner, base+"/"+url.PathEscape(id)+"/databases/"+url.PathEscape(name))
+			f := found{bindings: append(slices.Clone(instance.Bindings), own.Bindings...)}
+			for _, e := range []error{instanceErr, err} {
+				if e != nil {
+					st.Miss(reason(e))
+					f.unread = true
+				}
+			}
+			open(&st, f.bindings)
+			if f.unread {
+				st.Doubt("its IAM policy could not be read")
+			}
+			return l.store(st, f)
 		})
 	})
 }
@@ -310,9 +337,21 @@ func listFirestore(ctx context.Context, l *lister) error {
 
 func listBigtable(ctx context.Context, l *lister) error {
 	return each(ctx, l, "bigtable.instances.list", hostBigtable, "/v2/projects/"+l.project+"/instances", nil, "instances", func(i labelled) error {
-		st := store("//bigtableadmin.googleapis.com/"+i.Name, "bigtable_instance", "nosql", short(i.Name), "")
+		name := short(i.Name)
+		if !segment.MatchString(name) {
+			return unreadable("bigtable.instances.list")
+		}
+		st := store("//bigtableadmin.googleapis.com/"+i.Name, "bigtable_instance", "nosql", name, "")
 		st.Engine, st.Tags = "bigtable", i.Labels
-		return l.store(st, found{})
+		p, err := l.postPolicy(ctx, "bigtable.instances.getIamPolicy", hostBigtable, "/v2/projects/"+l.project+"/instances/"+url.PathEscape(name))
+		f := found{bindings: p.Bindings}
+		if err != nil {
+			st.Miss(reason(err))
+			st.Doubt("its IAM policy could not be read")
+			f.unread = true
+		}
+		open(&st, f.bindings)
+		return l.store(st, f)
 	})
 }
 
@@ -456,4 +495,136 @@ func listVertex(ctx context.Context, l *lister) error {
 		}
 	}
 	return later
+}
+
+// Memorystore has no public addresses: its instances are reached through a
+// private network.
+func listRedis(ctx context.Context, l *lister) error {
+	type instance struct {
+		Name        string            `json:"name"`
+		Labels      map[string]string `json:"labels"`
+		Host        string            `json:"host"`
+		Port        int               `json:"port"`
+		Version     string            `json:"redisVersion"`
+		Key         string            `json:"customerManagedKey"`
+		Persistence struct {
+			Mode string `json:"persistenceMode"`
+		} `json:"persistenceConfig"`
+	}
+	return each(ctx, l, "redis.instances.list", hostRedis, "/v1/projects/"+l.project+"/locations/-/instances", nil, "instances", func(i instance) error {
+		st := store("//redis.googleapis.com/"+i.Name, "memorystore_redis", "cache", short(i.Name), location(i.Name))
+		st.Engine, st.Version, st.Key, st.Tags = "redis", strings.ReplaceAll(strings.TrimPrefix(i.Version, "REDIS_"), "_", "."), i.Key, i.Labels
+		if i.Persistence.Mode == "RDB" {
+			st.Backup = cloudstore.Yes
+		}
+		if i.Host != "" {
+			st.Endpoints = append(st.Endpoints, cloudstore.Endpoint{Host: i.Host, Port: i.Port})
+		}
+		return l.store(st, found{})
+	})
+}
+
+// location reads the place from "projects/p/locations/l/…".
+func location(name string) string {
+	parts := strings.Split(name, "/")
+	if len(parts) > 3 && parts[2] == "locations" {
+		return parts[3]
+	}
+	return ""
+}
+
+type cluster struct {
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels"`
+	Key    string            `json:"kmsKey"`
+	Engine string            `json:"engineVersion"`
+	Backup *struct {
+		Fixed map[string]any `json:"fixedFrequencySchedule"`
+	} `json:"automatedBackupConfig"`
+}
+
+func (l *lister) valkeyLike(ctx context.Context, permission, host, typ, kind, engine, field string) error {
+	return each(ctx, l, permission, host, "/v1/projects/"+l.project+"/locations/-/"+typ, nil, field, func(c cluster) error {
+		st := store("//"+host+"/"+c.Name, kind, "cache", short(c.Name), location(c.Name))
+		st.Engine, st.Version, st.Key, st.Tags = engine, c.Engine, c.Key, c.Labels
+		if c.Backup != nil && c.Backup.Fixed != nil {
+			st.Backup = cloudstore.Yes
+		}
+		return l.store(st, found{})
+	})
+}
+
+func listRedisClusters(ctx context.Context, l *lister) error {
+	return l.valkeyLike(ctx, "redis.clusters.list", hostRedis, "clusters", "memorystore_redis_cluster", "redis", "clusters")
+}
+
+func listValkey(ctx context.Context, l *lister) error {
+	return l.valkeyLike(ctx, "memorystore.instances.list", hostValkey, "instances", "memorystore_valkey", "valkey", "instances")
+}
+
+// listAlloyDB reads the clusters, which hold the data, with the addresses of
+// their instances.
+func listAlloyDB(ctx context.Context, l *lister) error {
+	type instance struct {
+		Name    string `json:"name"`
+		IP      string `json:"ipAddress"`
+		Public  string `json:"publicIpAddress"`
+		Network struct {
+			Enabled  bool `json:"enablePublicIp"`
+			Networks []struct {
+				CIDR string `json:"cidrRange"`
+			} `json:"authorizedExternalNetworks"`
+		} `json:"networkConfig"`
+	}
+	instances := map[string][]instance{} // by cluster name
+	err := each(ctx, l, "alloydb.instances.list", hostAlloyDB, "/v1/projects/"+l.project+"/locations/-/clusters/-/instances", nil, "instances", func(i instance) error {
+		c, _, _ := strings.Cut(i.Name, "/instances/")
+		instances[c] = append(instances[c], i)
+		return nil
+	})
+	type database struct {
+		Name      string            `json:"name"`
+		Labels    map[string]string `json:"labels"`
+		Version   string            `json:"databaseVersion"`
+		Automated *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"automatedBackupPolicy"`
+		Continuous *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"continuousBackupConfig"`
+		Encryption struct {
+			Key string `json:"kmsKeyName"`
+		} `json:"encryptionConfig"`
+	}
+	clusterErr := each(ctx, l, "alloydb.clusters.list", hostAlloyDB, "/v1/projects/"+l.project+"/locations/-/clusters", nil, "clusters", func(c database) error {
+		st := store("//alloydb.googleapis.com/"+c.Name, "alloydb_cluster", "relational", short(c.Name), location(c.Name))
+		st.Engine, st.Version, st.Key, st.Tags = "postgres", strings.TrimPrefix(c.Version, "POSTGRES_"), c.Encryption.Key, c.Labels
+		if c.Automated != nil && c.Automated.Enabled || c.Continuous != nil && c.Continuous.Enabled {
+			st.Backup = cloudstore.Yes
+		}
+		for _, i := range instances[c.Name] {
+			for _, a := range []string{i.IP, i.Public} {
+				if a != "" {
+					st.Endpoints = append(st.Endpoints, cloudstore.Endpoint{Host: a, Port: 5432})
+				}
+			}
+			if !i.Network.Enabled {
+				continue
+			}
+			for _, n := range i.Network.Networks {
+				if p, err := netip.ParsePrefix(n.CIDR); err == nil && (p.Bits() == 0 || p.Bits() <= 8 && !p.Addr().IsPrivate()) {
+					st.Expose("a public address that accepts " + p.String())
+				}
+			}
+		}
+		if err != nil {
+			st.Miss(reason(err))
+			st.Doubt("its instances could not be listed")
+		}
+		return l.store(st, found{})
+	})
+	if err != nil {
+		return err
+	}
+	return clusterErr
 }

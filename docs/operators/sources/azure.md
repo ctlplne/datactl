@@ -13,6 +13,8 @@ Connector kind: `azure_subscription`. It finds the data stores of one Azure subs
 | Cosmos DB, Synapse, Databricks, AI Search | Accounts, workspaces, services | Never. `public_network` says that the service answers from all networks to callers who sign in |
 | Key Vault | Vaults (names of secrets are not listed) | Never |
 | Disks and snapshots | Each | Never |
+| Azure Cache for Redis | Caches | A firewall rule lets the whole internet in; with public access and no rule it is `unknown` |
+| Azure Managed Redis | Clusters | Never |
 
 A firewall rule from 0.0.0.0 to 0.0.0.0 lets every resource inside Azure in, of any customer; `public` is then `unknown`.
 
@@ -23,7 +25,7 @@ A list that Azure refuses is kept as `denied`, a throttled one as `throttled`, a
 ## What is not found
 
 - Databases on virtual machines, containers or App Service.
-- Services that the table does not name, for example Azure Cache for Redis, Data Explorer, Service Bus, Event Hubs, Elastic SAN, NetApp Files, Machine Learning datasets and Fabric.
+- Services that the table does not name, for example Data Explorer, Service Bus, Event Hubs, Elastic SAN, NetApp Files, Machine Learning datasets and Fabric.
 - Secrets, keys and certificates in Key Vaults: Resource Manager has no documented list of them.
 - Azure Backup and Site Recovery vaults.
 - Azure Resource Graph is not used. It does not hold firewall rules, and it leaves out subscriptions that the identity cannot read without saying so.
@@ -31,6 +33,8 @@ A list that Azure refuses is kept as `denied`, a throttled one as `throttled`, a
 ## Who can reach a store
 
 datactl reads the role assignments, role definitions and deny assignments of each subscription, including what is inherited from management groups, and the access policies of key vaults that do not use roles. An assignment on the subscription or above is recorded once on the subscription. The `listKeys` actions of a storage account, a Cosmos DB account or a search service give read, write and delete, because the keys give all of them.
+
+When a part cannot be read (a refused service or region, a policy, the role assignments of one subscription), the collection records a gap there. What was known under it stays, every answer that rests on it says since when it could not be confirmed, and permissions that were removed anywhere else end as usual.
 
 Not read, and named with every answer: the members of Entra groups, the names of users and applications (only their object IDs), Azure Policy, network rules, shared keys and SAS tokens that were given out, Cosmos DB data roles and database users. ABAC conditions are kept as text and keep the answer open.
 
@@ -62,6 +66,9 @@ datactl needs an identity with one custom role that holds only read actions. Sav
     "Microsoft.KeyVault/vaults/read",
     "Microsoft.Compute/disks/read",
     "Microsoft.Compute/snapshots/read",
+    "Microsoft.Cache/redis/read",
+    "Microsoft.Cache/redis/firewallRules/read",
+    "Microsoft.Cache/redisEnterprise/read",
     "Microsoft.Authorization/roleAssignments/read",
     "Microsoft.Authorization/roleDefinitions/read",
     "Microsoft.Authorization/denyAssignments/read"
@@ -118,6 +125,9 @@ resource "azurerm_role_definition" "datactl" {
       "Microsoft.KeyVault/vaults/read",
       "Microsoft.Compute/disks/read",
       "Microsoft.Compute/snapshots/read",
+      "Microsoft.Cache/redis/read",
+      "Microsoft.Cache/redis/firewallRules/read",
+      "Microsoft.Cache/redisEnterprise/read",
       "Microsoft.Authorization/roleAssignments/read",
       "Microsoft.Authorization/roleDefinitions/read",
       "Microsoft.Authorization/denyAssignments/read",

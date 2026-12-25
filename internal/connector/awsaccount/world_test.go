@@ -151,6 +151,37 @@ func world(t *testing.T) *fakeAWS {
 	f.ops["ec2:DescribeImages"] = ec2List("DescribeImages", "imagesSet", []string{x("item", text("imageId", "ami-1"), text("name", "golden"), text("isPublic", "true"),
 		x("blockDeviceMapping", x("item", x("ebs", text("snapshotId", "snap-1"), text("encrypted", "false")))))})
 
+	f.ops["ec2:DescribeImageAttribute"] = func(call) reply {
+		return ec2OK("DescribeImageAttribute", text("imageId", "ami-1")+x("launchPermission", x("item", text("userId", other)),
+			x("item", text("organizationArn", "arn:aws:organizations::"+acct+":organization/o-abc"))))
+	}
+	f.ops["redshift-serverless:ListNamespaces"] = jsonList("namespaces", "nextToken", "nextToken", []any{map[string]any{"namespaceName": "lake", "namespaceArn": arn("redshift-serverless", "namespace/n1"), "kmsKeyId": "k1"}})
+	f.ops["redshift-serverless:ListWorkgroups"] = jsonList("workgroups", "nextToken", "nextToken", []any{map[string]any{"workgroupName": "w", "workgroupArn": arn("redshift-serverless", "workgroup/w1"),
+		"namespaceName": "lake", "publiclyAccessible": true, "securityGroupIds": []string{"sg-closed"}, "endpoint": map[string]any{"address": "w.lake.eu-west-1.redshift-serverless.amazonaws.com", "port": 5439}}})
+	f.ops["redshift-serverless:ListSnapshots"] = jsonList("snapshots", "nextToken", "nextToken", []any{map[string]any{"snapshotName": "lake-copy", "snapshotArn": arn("redshift-serverless", "snapshot/s1"),
+		"namespaceArn": arn("redshift-serverless", "namespace/n1"), "accountsWithRestoreAccess": []string{other}}})
+	f.ops["aoss:ListCollections"] = jsonList("collectionSummaries", "nextToken", "nextToken", []any{map[string]any{"id": "c1", "name": "vectors"}})
+	f.ops["aoss:BatchGetCollection"] = func(call) reply {
+		return js(map[string]any{"collectionDetails": []any{map[string]any{"id": "c1", "name": "vectors", "arn": arn("aoss", "collection/c1"), "kmsKeyArn": "auto",
+			"collectionEndpoint": "https://c1.eu-west-1.aoss.amazonaws.com"}}})
+	}
+	f.ops["aoss:ListSecurityPolicies"] = jsonList("securityPolicySummaries", "nextToken", "nextToken", []any{map[string]any{"name": "open", "type": "network"}})
+	f.ops["aoss:GetSecurityPolicy"] = func(call) reply {
+		return js(map[string]any{"securityPolicyDetail": map[string]any{"name": "open", "policy": []any{map[string]any{
+			"Rules": []any{map[string]any{"ResourceType": "collection", "Resource": []string{"collection/vec*"}}}, "AllowFromPublic": true}}}})
+	}
+	f.ops["aoss:ListAccessPolicies"] = jsonList("accessPolicySummaries", "nextToken", "nextToken", []any{map[string]any{"name": "readers"}})
+	f.ops["aoss:GetAccessPolicy"] = func(call) reply {
+		// The guide shows the policy as a string; the reference as a value.
+		return js(map[string]any{"accessPolicyDetail": map[string]any{"name": "readers", "policy": `[{"Rules":[{"ResourceType":"index","Resource":["index/vectors/*"],"Permission":["aoss:ReadDocument"]}],"Principal":["arn:aws:iam::` + acct + `:user/ana"]}]`}})
+	}
+	f.ops["backup:ListBackupVaults"] = jsonList("BackupVaultList", "nextToken", "NextToken", []any{map[string]any{"BackupVaultName": "main", "BackupVaultArn": arn("backup", "backup-vault:main"), "EncryptionKeyArn": "k2"}})
+	f.ops["backup:ListRecoveryPointsByBackupVault"] = jsonList("RecoveryPoints", "nextToken", "NextToken", []any{
+		map[string]any{"RecoveryPointArn": "r1", "ResourceArn": arn("sns", "alerts"), "Status": "COMPLETED", "CreationDate": 1700000000.0},
+		map[string]any{"RecoveryPointArn": "r2", "ResourceArn": arn("kinesis", "stream/clicks"), "Status": "EXPIRED", "CreationDate": 1700000000.0},
+	})
+	f.ops["backup:GetBackupVaultAccessPolicy"] = func(call) reply { return reply{status: 404, code: "ResourceNotFoundException"} }
+
 	queue := "https://sqs.eu-west-1.amazonaws.com/" + acct + "/jobs"
 	f.ops["sqs:ListQueues"] = jsonList("QueueUrls", "NextToken", "NextToken", []any{queue, queue + "-gone"})
 	f.ops["sqs:GetQueueAttributes"] = func(c call) reply {

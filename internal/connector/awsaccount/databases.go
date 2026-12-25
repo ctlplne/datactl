@@ -238,7 +238,7 @@ func listRDS(ctx context.Context, l *lister) error {
 			// Which copies exist and who got them is not known.
 			st.Miss(reason(snapshotErr))
 		}
-		if err := l.store(*st); err != nil {
+		if err := l.store(ctx, *st); err != nil {
 			return err
 		}
 	}
@@ -328,7 +328,7 @@ func listRedshift(ctx context.Context, l *lister) error {
 		if snapshotErr != nil {
 			st.Miss(reason(snapshotErr))
 		}
-		if err := l.store(*st); err != nil {
+		if err := l.store(ctx, *st); err != nil {
 			return err
 		}
 	}
@@ -365,7 +365,7 @@ func listDynamoDB(ctx context.Context, l *lister) error {
 			// The table exists; nothing more is known.
 			st.Miss(reason(l.s.failed("dynamodb:DescribeTable", err)))
 			st.Public = cloudstore.Unknown
-			if err := l.store(st); err != nil {
+			if err := l.store(ctx, st); err != nil {
 				return err
 			}
 			continue
@@ -394,7 +394,7 @@ func listDynamoDB(ctx context.Context, l *lister) error {
 			case len(backups.BackupSummaries) > 0:
 				st.Backup, st.BackupNote = cloudstore.Yes, "an on-demand backup exists; point-in-time recovery is off"
 			default:
-				st.Backup, st.BackupNote = cloudstore.No, "no point-in-time recovery and no on-demand backup; AWS Backup plans are not read"
+				st.Backup, st.BackupNote = cloudstore.No, "no point-in-time recovery and no on-demand backup; AWS Backup holds no recovery point of it"
 			}
 		}
 		policy := ""
@@ -423,7 +423,7 @@ func listDynamoDB(ctx context.Context, l *lister) error {
 				break
 			}
 		}
-		if err := l.store(st, policy); err != nil {
+		if err := l.store(ctx, st, policy); err != nil {
 			return err
 		}
 	}

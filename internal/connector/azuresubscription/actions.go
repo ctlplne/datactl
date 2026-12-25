@@ -68,6 +68,16 @@ var storeOperations = map[string][]operation{
 		"delete", "data:Microsoft.KeyVault/vaults/secrets/delete Microsoft.KeyVault/vaults/delete",
 		"admin", "Microsoft.KeyVault/vaults/write",
 		"list", "data:Microsoft.KeyVault/vaults/secrets/readMetadata/action Microsoft.KeyVault/vaults/read"),
+	"azure_redis": operations(
+		"read write delete", "Microsoft.Cache/redis/listKeys/action",
+		"admin", "Microsoft.Cache/redis/write",
+		"delete", "Microsoft.Cache/redis/delete",
+		"list", "Microsoft.Cache/redis/read"),
+	"azure_managed_redis": operations(
+		"read write delete", "Microsoft.Cache/redisEnterprise/databases/listKeys/action",
+		"admin", "Microsoft.Cache/redisEnterprise/write",
+		"delete", "Microsoft.Cache/redisEnterprise/delete",
+		"list", "Microsoft.Cache/redisEnterprise/read"),
 	"managed_disk": operations(
 		"read", "Microsoft.Compute/disks/beginGetAccess/action",
 		"admin", "Microsoft.Compute/disks/write",

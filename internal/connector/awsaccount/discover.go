@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
+	orgtypes "github.com/aws/aws-sdk-go-v2/service/organizations/types"
 
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/cloudstore"
@@ -34,6 +35,8 @@ type found struct {
 	denied                          bool     // the resource policy could not be read
 	public, openInNetwork           bool
 	sharedWith                      []string
+	also                            []string // further ARNs that policies name it by
+	data                            []dataGrant
 }
 
 // lister collects the stores of one service in one region.
@@ -48,17 +51,32 @@ type lister struct {
 }
 
 // store hands over one store with the resource policies that apply to it.
-func (l *lister) store(st cloudstore.Store, policies ...string) error {
+func (l *lister) store(ctx context.Context, st cloudstore.Store, policies ...string) error {
+	return l.keep(ctx, st, nil, nil, policies)
+}
+
+// storeAs hands over a store that policies also name by other ARNs.
+func (l *lister) storeAs(ctx context.Context, st cloudstore.Store, aliases []string, policies ...string) error {
+	return l.keep(ctx, st, aliases, nil, policies)
+}
+
+// withData hands over a collection with its data access policies.
+func (l *lister) withData(ctx context.Context, st cloudstore.Store, data []dataGrant) error {
+	return l.keep(ctx, st, nil, data, nil)
+}
+
+func (l *lister) keep(ctx context.Context, st cloudstore.Store, aliases []string, data []dataGrant, policies []string) error {
 	if st.Account == "" {
 		st.Account = l.a.id
 	}
 	if st.Region == "" {
 		st.Region = l.region
 	}
+	l.addBackup(ctx, &st)
 	if err := l.add(st); err != nil {
 		return err
 	}
-	f := found{id: st.ID, kind: st.Type, account: st.Account, region: st.Region, name: st.Name,
+	f := found{id: st.ID, also: aliases, data: data, kind: st.Type, account: st.Account, region: st.Region, name: st.Name,
 		denied: slices.ContainsFunc(st.Unread, func(u string) bool { return strings.Contains(u, "Policy") }),
 		public: st.Public == cloudstore.Yes, sharedWith: st.SharedWith}
 	for _, p := range policies {
@@ -89,35 +107,53 @@ func (s *session) accountList(ctx context.Context) ([]*account, error) {
 		s.accounts = []*account{{id: s.own, aws: s.base}}
 		return s.accounts, nil
 	}
-	cfg := s.sdk(s.base, "us-east-1")
-	c := organizations.NewFromConfig(cfg, func(o *organizations.Options) { o.BaseEndpoint = aws.String("https://" + orgHost) })
 	var out []*account
-	err := pages(ctx, func(token *string) (*string, error) {
-		r, err := c.ListAccounts(ctx, &organizations.ListAccountsInput{NextToken: token, MaxResults: aws.Int32(20)})
-		if err != nil {
-			return nil, err
+	add := func(x orgtypes.Account) error {
+		id := aws.ToString(x.Id)
+		if !isAccountID(id) {
+			return errors.New("an account without a number")
 		}
-		for _, x := range r.Accounts {
-			id := aws.ToString(x.Id)
-			if !isAccountID(id) {
-				return nil, errors.New("an account without a number")
-			}
-			if len(out) >= maxAccounts {
-				return nil, errors.New("too many accounts")
-			}
-			a := &account{id: id, name: aws.ToString(x.Name), state: string(x.State), aws: s.base}
-			if id != s.own {
-				a.aws = s.base.Assume("arn:aws:iam::"+id+":role/"+s.set.memberRole, s.set.signIn.ExternalID, s.set.signIn.SessionName)
-			}
-			out = append(out, a)
+		if len(out) >= maxAccounts {
+			return errors.New("too many accounts")
 		}
-		return r.NextToken, nil
-	})
+		a := &account{id: id, name: aws.ToString(x.Name), state: string(x.State), aws: s.base}
+		if id != s.own {
+			a.aws = s.base.Assume("arn:aws:iam::"+id+":role/"+s.set.memberRole, s.set.signIn.ExternalID, s.set.signIn.SessionName)
+		}
+		out = append(out, a)
+		return nil
+	}
+	// A part of the list of accounts would look like the whole organisation,
+	// so any failure fails the listing.
+	list := func() error {
+		if s.set.unit != "" {
+			accounts, err := s.unitAccounts(ctx, s.set.unit)
+			for _, x := range accounts {
+				if err == nil {
+					err = add(x)
+				}
+			}
+			return err
+		}
+		c := s.organisation()
+		err := pages(ctx, func(token *string) (*string, error) {
+			r, err := c.ListAccounts(ctx, &organizations.ListAccountsInput{NextToken: token, MaxResults: aws.Int32(20)})
+			if err != nil {
+				return nil, err
+			}
+			for _, x := range r.Accounts {
+				if err := add(x); err != nil {
+					return nil, err
+				}
+			}
+			return r.NextToken, nil
+		})
+		return s.failed("organizations:ListAccounts", err)
+	}
+	s.mu.Unlock()
+	err := list()
+	s.mu.Lock()
 	if err != nil {
-		// A partial list of accounts would look like a complete organisation.
-		s.mu.Unlock()
-		err = s.failed("organizations:ListAccounts", err)
-		s.mu.Lock()
 		return nil, err
 	}
 	slices.SortFunc(out, func(a, b *account) int { return strings.Compare(a.id, b.id) })
@@ -180,7 +216,8 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		return err
 	}
 	s.mu.Lock()
-	s.found, s.complete, s.unlisted = nil, false, nil
+	s.found, s.complete, s.unlisted = nil, false, cloudstore.Gaps{}
+	s.groups, s.backups = map[string]*groupSet{}, map[string]*backupSet{}
 	s.mu.Unlock()
 	// The regions of the accounts, a few accounts at a time.
 	var wg sync.WaitGroup
@@ -212,9 +249,7 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		state, note := outcome(rerr)
 		if rerr != nil {
 			s.mu.Lock()
-			if len(s.unlisted) < 20 {
-				s.unlisted = append(s.unlisted, "account "+a.id+": its regions could not be read")
-			}
+			s.unlisted.Object(accountNode(a.id), note)
 			s.mu.Unlock()
 		}
 		name := a.name
@@ -268,9 +303,7 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		node := serviceNode(u)
 		if r.Err != nil {
 			s.mu.Lock()
-			if len(s.unlisted) < 20 {
-				s.unlisted = append(s.unlisted, u.Key()+" was not listed completely")
-			}
+			s.unlisted.Object(node, note)
 			s.mu.Unlock()
 		}
 		if err := emit(connector.Object{Ref: connector.Ref{Account: u.Account, Region: u.Region, ID: node, Path: u.Key(), Namespace: u.Account},

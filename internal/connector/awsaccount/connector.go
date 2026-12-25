@@ -22,6 +22,8 @@ const (
 	ScopeAccount = "account"
 	// ScopeOrganization reads every active account of the organisation.
 	ScopeOrganization = "organization"
+	// ScopeUnit reads every account below one organisational unit.
+	ScopeUnit = "organizational_unit"
 
 	defaultParallel = 4
 	globalRegion    = "global"
@@ -43,8 +45,9 @@ var descriptor = connector.Descriptor{
 	Family:  "cloud",
 	Summary: "Finds the data stores of an AWS account or of every account of an organisation, says which are public, unencrypted or without backup, and reads who can reach them through IAM and resource policies. It reads no content.",
 	Settings: []connector.Setting{
-		{Key: "scope", Title: "What to read", Options: []string{ScopeAccount, ScopeOrganization}, Default: ScopeAccount,
-			Help: "organization lists the accounts with AWS Organizations and takes a role in each. Sign in with the management account or a delegated administrator."},
+		{Key: "scope", Title: "What to read", Options: []string{ScopeAccount, ScopeOrganization, ScopeUnit}, Default: ScopeAccount,
+			Help: "organizational_unit reads the accounts below one unit. organization lists the accounts with AWS Organizations and takes a role in each. Sign in with the management account or a delegated administrator."},
+		{Key: "organizational_unit_id", Title: "Organisational unit ID", Help: "For organizational_unit: the unit, or a root, for example ou-ab12-34cd5678.", Example: "ou-ab12-34cd5678"},
 		{Key: "regions", Title: "Regions", Help: "Comma-separated regions. Empty reads every region that is enabled for each account.", Example: "eu-west-1,eu-central-1"},
 		{Key: "home_region", Title: "Home region", Help: "Region of the token service and of the list of enabled regions.", Default: "us-east-1"},
 		{Key: "credential_mode", Title: "Credential mode", Required: true,
@@ -80,7 +83,8 @@ var descriptor = connector.Descriptor{
 }
 
 type settings struct {
-	org        bool
+	org        bool     // many accounts, found through AWS Organizations
+	unit       string   // only the accounts below this unit
 	regions    []string // empty: every enabled region
 	home       string
 	signIn     s3.SignIn
@@ -89,6 +93,7 @@ type settings struct {
 
 var (
 	regionPattern = regexp.MustCompile(`^[a-z]{2}(-gov)?(-[a-z]+)+-[0-9]$`)
+	unitID        = regexp.MustCompile(`^(ou-[0-9a-z]{4,32}-[0-9a-z]{8,32}|r-[0-9a-z]{4,32})$`)
 	roleName      = regexp.MustCompile(`^[\w+=,.@-]{1,64}$`)
 	externalID    = regexp.MustCompile(`^[\w+=,.@:/-]+$`)
 )
@@ -103,8 +108,13 @@ func parseSettings(cfg connector.Config) (*settings, error) {
 	case ScopeAccount:
 	case ScopeOrganization:
 		s.org = true
+	case ScopeUnit:
+		s.org, s.unit = true, g("organizational_unit_id")
+		if !unitID.MatchString(s.unit) {
+			return nil, errors.New("organizational_unit_id must be the ID of an organisational unit or a root")
+		}
 	default:
-		return nil, errors.New("scope must be account or organization")
+		return nil, errors.New("scope must be account, organization or organizational_unit")
 	}
 	checkRegion := func(r string) error {
 		if !regionPattern.MatchString(r) {
@@ -181,22 +191,25 @@ var knownRegions = []string{
 // endpoints are the hosts of the regional services that are called. %s is the
 // region.
 var endpoints = map[string]string{
-	"bedrock-agent":  "bedrock-agent.%s.amazonaws.com",
-	"dynamodb":       "dynamodb.%s.amazonaws.com",
-	"ec2":            "ec2.%s.amazonaws.com",
-	"efs":            "elasticfilesystem.%s.amazonaws.com",
-	"elasticache":    "elasticache.%s.amazonaws.com",
-	"es":             "es.%s.amazonaws.com",
-	"fsx":            "fsx.%s.amazonaws.com",
-	"kafka":          "kafka.%s.amazonaws.com",
-	"kinesis":        "kinesis.%s.amazonaws.com",
-	"memorydb":       "memory-db.%s.amazonaws.com",
-	"rds":            "rds.%s.amazonaws.com",
-	"redshift":       "redshift.%s.amazonaws.com",
-	"sagemaker":      "api.sagemaker.%s.amazonaws.com",
-	"secretsmanager": "secretsmanager.%s.amazonaws.com",
-	"sns":            "sns.%s.amazonaws.com",
-	"sqs":            "sqs.%s.amazonaws.com",
+	"aoss":                "aoss.%s.amazonaws.com",
+	"backup":              "backup.%s.amazonaws.com",
+	"redshift-serverless": "redshift-serverless.%s.amazonaws.com",
+	"bedrock-agent":       "bedrock-agent.%s.amazonaws.com",
+	"dynamodb":            "dynamodb.%s.amazonaws.com",
+	"ec2":                 "ec2.%s.amazonaws.com",
+	"efs":                 "elasticfilesystem.%s.amazonaws.com",
+	"elasticache":         "elasticache.%s.amazonaws.com",
+	"es":                  "es.%s.amazonaws.com",
+	"fsx":                 "fsx.%s.amazonaws.com",
+	"kafka":               "kafka.%s.amazonaws.com",
+	"kinesis":             "kinesis.%s.amazonaws.com",
+	"memorydb":            "memory-db.%s.amazonaws.com",
+	"rds":                 "rds.%s.amazonaws.com",
+	"redshift":            "redshift.%s.amazonaws.com",
+	"sagemaker":           "api.sagemaker.%s.amazonaws.com",
+	"secretsmanager":      "secretsmanager.%s.amazonaws.com",
+	"sns":                 "sns.%s.amazonaws.com",
+	"sqs":                 "sqs.%s.amazonaws.com",
 }
 
 const (

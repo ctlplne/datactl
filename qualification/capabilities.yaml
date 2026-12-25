@@ -800,6 +800,9 @@ capabilities:
         asserts: "with PostgreSQL: scan, coverage, proposals, changes, access answers and tenant separation through the API"
         kind: stand_in
         run: ci-51858006516
+      - test: internal/connector/awsaccount.TestWhatCannotBeReadIsAGapOfItsContainer
+        asserts: "what cannot be read is a gap of its container, so that what was removed elsewhere ends"
+        kind: stand_in
     unproven: "Never run against AWS. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -828,6 +831,9 @@ capabilities:
         asserts: "role assignments with inheritance and conditions, deny assignments and vault policies answer through the access evaluation"
         kind: stand_in
         run: ci-51858006516
+      - test: internal/connector/azuresubscription.TestFromASubscriptionToCoverageProposalsChangesAndAccess
+        asserts: "with PostgreSQL: scan, coverage, proposals, access answers and a removal while one list is refused"
+        kind: stand_in
     unproven: "Never run against Azure. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -856,6 +862,9 @@ capabilities:
         asserts: "IAM bindings with inheritance, conditions and deny policies answer through the access evaluation"
         kind: stand_in
         run: ci-51858006516
+      - test: internal/connector/gcpproject.TestFromAProjectToCoverageProposalsChangesAndAccess
+        asserts: "with PostgreSQL: scan, coverage, proposals, access answers and a removal while one list is refused"
+        kind: stand_in
     unproven: "Never run against Google Cloud. The console has no screen for the cloud accounts."
     support:
       group: "source"

@@ -23,7 +23,7 @@ func init() {
 	services = []service{
 		{"storage", listStorage}, {"sql", listSQL}, {"sqlmi", listManagedInstances}, {"cosmos", listCosmos},
 		{"postgres", listPostgres}, {"mysql", listMySQL}, {"synapse", listSynapse}, {"databricks", listDatabricks},
-		{"search", listSearch}, {"keyvault", listKeyVaults}, {"disks", listDisks},
+		{"search", listSearch}, {"keyvault", listKeyVaults}, {"disks", listDisks}, {"redis", listRedis}, {"managedredis", listManagedRedis},
 	}
 }
 
@@ -35,6 +35,7 @@ type resource struct {
 	Location   string            `json:"location"`
 	Tags       map[string]string `json:"tags"`
 	Properties json.RawMessage   `json:"properties"`
+	Raw        json.RawMessage   `json:"-"`
 }
 
 // each reads the resources of one type of a subscription.
@@ -49,6 +50,7 @@ func item(action string, raw json.RawMessage, fn func(resource) error) error {
 	if err := json.Unmarshal(raw, &r); err != nil || !resourceID(r.ID) {
 		return &apiError{action: action, code: "the answer could not be read", state: "unreadable"}
 	}
+	r.Raw = raw
 	return fn(r)
 }
 
@@ -179,9 +181,13 @@ func reason(err error) string {
 	return "not read"
 }
 
+// firewallRule is a rule of a database server; Redis names the addresses
+// otherwise.
 type firewallRule struct {
-	Start string `json:"startIpAddress"`
-	End   string `json:"endIpAddress"`
+	Start      string `json:"startIpAddress"`
+	End        string `json:"endIpAddress"`
+	RedisStart string `json:"startIP"`
+	RedisEnd   string `json:"endIP"`
 }
 
 // firewall records what the rules of a database server let in: the whole
@@ -194,6 +200,9 @@ func (l *lister) firewall(ctx context.Context, st *cloudstore.Store, action, id,
 	azure := false
 	err := l.below(ctx, action, id, "/firewallRules", version, func(r resource) error {
 		rule, _ := props[firewallRule](r)
+		if rule.Start == "" {
+			rule.Start, rule.End = rule.RedisStart, rule.RedisEnd
+		}
 		from, e1 := netip.ParseAddr(rule.Start)
 		to, e2 := netip.ParseAddr(rule.End)
 		if e1 != nil || e2 != nil {
@@ -494,4 +503,63 @@ func listDisks(ctx context.Context, l *lister) error {
 		return err
 	}
 	return snapshotErr
+}
+
+type redisProperties struct {
+	PublicNetworkAccess string         `json:"publicNetworkAccess"`
+	Host                string         `json:"hostName"`
+	SSLPort             int            `json:"sslPort"`
+	Version             string         `json:"redisVersion"`
+	Configuration       map[string]any `json:"redisConfiguration"`
+}
+
+// listRedis reads Azure Cache for Redis with its firewall rules.
+func listRedis(ctx context.Context, l *lister) error {
+	return l.each(ctx, "Microsoft.Cache/redis/read", "Microsoft.Cache/redis", "2024-11-01", func(r resource) error {
+		p, _ := props[redisProperties](r)
+		// The reference table names some fields without "properties".
+		var top redisProperties
+		if len(r.Raw) > 0 {
+			_ = json.Unmarshal(r.Raw, &top)
+		}
+		if p.PublicNetworkAccess == "" {
+			p.PublicNetworkAccess = top.PublicNetworkAccess
+		}
+		if p.Configuration == nil {
+			p.Configuration = top.Configuration
+		}
+		st := base(r, "azure_redis", "cache")
+		st.Engine, st.Version = "redis", p.Version
+		st.Encrypted, st.Backup = cloudstore.Unknown, cloudstore.Unknown
+		if v, _ := p.Configuration["rdb-backup-enabled"].(string); strings.EqualFold(v, "true") {
+			st.Backup = cloudstore.Yes
+		}
+		port := p.SSLPort
+		if port == 0 {
+			port = 6380
+		}
+		host(&st, p.Host, port)
+		rules := 0
+		if p.PublicNetworkAccess != "Disabled" {
+			err := l.below(ctx, "Microsoft.Cache/redis/firewallRules/read", r.ID, "/firewallRules", "2024-11-01", func(resource) error { rules++; return nil })
+			if err == nil && rules == 0 {
+				st.Doubt("public network access is on and no firewall rule limits it")
+			}
+			if rules > 0 || err != nil {
+				l.firewall(ctx, &st, "Microsoft.Cache/redis/firewallRules/read", r.ID, "2024-11-01", p.PublicNetworkAccess)
+			}
+		}
+		return l.store(st, found{})
+	})
+}
+
+// listManagedRedis reads Azure Managed Redis.
+func listManagedRedis(ctx context.Context, l *lister) error {
+	return l.apiStore(ctx, "Cache", "redisEnterprise", "2026-09-01", "azure_managed_redis", "cache", func(r resource, st *cloudstore.Store) found {
+		p, _ := props[redisProperties](r)
+		st.Engine, st.Version = "redis", p.Version
+		host(st, p.Host, 10000)
+		network(st, p.PublicNetworkAccess)
+		return found{}
+	})
 }

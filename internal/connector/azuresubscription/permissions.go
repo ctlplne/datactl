@@ -24,7 +24,8 @@ var needs = []need{
 			"Microsoft.DocumentDB/databaseAccounts/read", "Microsoft.DBforPostgreSQL/flexibleServers/read", "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/read",
 			"Microsoft.DBforMySQL/flexibleServers/read", "Microsoft.DBforMySQL/flexibleServers/firewallRules/read", "Microsoft.Synapse/workspaces/read",
 			"Microsoft.Databricks/workspaces/read", "Microsoft.Search/searchServices/read", "Microsoft.KeyVault/vaults/read",
-			"Microsoft.Compute/disks/read", "Microsoft.Compute/snapshots/read"}},
+			"Microsoft.Compute/disks/read", "Microsoft.Compute/snapshots/read",
+			"Microsoft.Cache/redis/read", "Microsoft.Cache/redis/firewallRules/read", "Microsoft.Cache/redisEnterprise/read"}},
 	{operation: "permissions", why: "Read who has which role where.", optional: true,
 		actions: []string{"Microsoft.Authorization/roleAssignments/read", "Microsoft.Authorization/roleDefinitions/read", "Microsoft.Authorization/denyAssignments/read"}},
 }

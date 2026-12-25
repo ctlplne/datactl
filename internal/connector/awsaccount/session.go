@@ -18,6 +18,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/cloudstore"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/netx"
 )
@@ -49,7 +50,8 @@ type session struct {
 	found    []found           // what the last listing in this session found
 	complete bool              // that listing was complete
 	groups   map[string]*groupSet
-	unlisted []string // lists that the last listing could not complete
+	backups  map[string]*backupSet
+	unlisted cloudstore.Gaps // lists that the last listing could not complete
 }
 
 type account struct {
@@ -81,7 +83,7 @@ func open(ctx context.Context, cfg connector.Config) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &session{cfg: cfg, set: set, base: base, denials: map[string]string{}, groups: map[string]*groupSet{}}, nil
+	return &session{cfg: cfg, set: set, base: base, denials: map[string]string{}, groups: map[string]*groupSet{}, backups: map[string]*backupSet{}}, nil
 }
 
 // Close implements connector.Session.
@@ -319,6 +321,8 @@ func (s *session) identify(ctx context.Context) error {
 	}
 	return nil
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }
 
 func isAccountID(v string) bool {
 	if len(v) != 12 {

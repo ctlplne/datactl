@@ -127,7 +127,7 @@ func TestFromAnAccountToCoverageProposalsChangesAndAccess(t *testing.T) {
 	}
 
 	list := p.stores(t, "")
-	if len(list) != 30 {
+	if len(list) != 34 {
 		t.Fatalf("%d stores", len(list))
 	}
 	if list[0].Priority < list[len(list)-1].Priority || !slices.ContainsFunc(list[0].Matters, func(r cloud.Reason) bool { return r.Code == "public" }) {
@@ -185,7 +185,7 @@ func TestFromAnAccountToCoverageProposalsChangesAndAccess(t *testing.T) {
 		}
 	}
 	slices.Sort(seen)
-	if len(slices.Compact(seen)) != 30 {
+	if len(slices.Compact(seen)) != 34 {
 		t.Errorf("paging returned %d stores", len(seen))
 	}
 
@@ -212,7 +212,16 @@ func TestFromAnAccountToCoverageProposalsChangesAndAccess(t *testing.T) {
 		return js(map[string]any{"Policy": publicPolicy("*", "dynamodb:GetItem")})
 	}
 	f.ops["secretsmanager:ListSecrets"] = func(call) reply { return reply{status: 500, code: "InternalServiceError"} }
-	// A policy that cannot be read keeps what was known about public access.
+	// The policy that let the group read secrets is taken away.
+	f.ops["iam:GetAccountAuthorizationDetails"] = func(c call) reply {
+		if c.form.Get("Marker") == "" {
+			return queryOK("GetAccountAuthorizationDetails", x("UserDetailList", x("member", text("UserName", "ana"), text("Arn", userARN("ana"))))+text("IsTruncated", "true")+text("Marker", "m1"))
+		}
+		trust := doc(`{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}`)
+		return queryOK("GetAccountAuthorizationDetails", x("RoleDetailList", x("member", text("RoleName", "etl"), text("Arn", roleARN("etl")),
+			text("AssumeRolePolicyDocument", enc(trust)),
+			inline("RolePolicyList", "p", doc(allow(`["rds-db:connect"]`, `"*"`)))))+text("IsTruncated", "false"))
+	}
 	f.mu.Lock()
 	f.deny["*/*/rds:DescribeDBInstances"] = true
 	f.mu.Unlock()
@@ -245,6 +254,25 @@ func TestFromAnAccountToCoverageProposalsChangesAndAccess(t *testing.T) {
 		t.Errorf("summary: %+v", sum)
 	}
 	byProvider(t, p.stores(t, ""), arn("rds", "db:shop-db")) // still there
+
+	// The second look could not list the databases and the secrets.
+	// Permissions that were taken away elsewhere have ended all the same: bo
+	// is gone, and with bo the policy on every table. What is on the databases
+	// and secrets that could not be listed stays, and says since when.
+	table := byProvider(t, p.stores(t, ""), arn("dynamodb", "table/sessions"))
+	p.admin.Must("GET", "/api/v1/objects/"+table.ID+"/access?action=write", nil, &answers)
+	if strings.Contains(string(answers), `"name":"bo"`) || strings.Contains(string(answers), "unconfirmed_since") {
+		t.Errorf("a permission that was removed is still shown: %s", answers)
+	}
+	database := byProvider(t, p.stores(t, ""), arn("rds", "db:shop-db"))
+	p.admin.Must("GET", "/api/v1/objects/"+database.ID+"/access?action=write", nil, &answers)
+	if !strings.Contains(string(answers), `"name":"lambda.amazonaws.com"`) || !strings.Contains(string(answers), "unconfirmed_since") {
+		t.Errorf("what was known about the databases that could not be listed: %s", answers)
+	}
+	p.admin.Must("GET", "/api/v1/objects/"+secret.ID+"/access?action=read", nil, &answers)
+	if !strings.Contains(string(answers), `"name":"ana"`) || !strings.Contains(string(answers), "unconfirmed_since") {
+		t.Errorf("what was known about the secrets that could not be listed: %s", answers)
+	}
 
 	// Somebody who may see the cloud account only learns that a store is read,
 	// but not by which source.

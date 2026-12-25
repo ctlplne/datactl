@@ -75,6 +75,19 @@ func world(t *testing.T) *fakeGoogle {
 		m("scope", "zones/europe-west1-c", "name", "old-disk", "sizeGb", "20"))
 	f.lists[comp+"global/snapshots"] = list("items", m("name", "vm-copy", "sourceDisk", "https://www.googleapis.com/compute/v1/projects/shop-prod/zones/europe-west1-b/disks/vm-disk"))
 	f.docs[comp+"global/snapshots/vm-copy/getIamPolicy"] = policy(bind("roles/compute.storageAdmin", "allAuthenticatedUsers"))
+	f.docs["spanner.googleapis.com/v1/projects/shop-prod/instances/main:getIamPolicy"] = policy(bind("roles/spanner.databaseReader", "user:cy@example.com"))
+	f.docs["spanner.googleapis.com/v1/projects/shop-prod/instances/main/databases/ledger:getIamPolicy"] = policy(bind("roles/spanner.databaseReader", "user:di@example.com"))
+	f.docs["bigtableadmin.googleapis.com/v2/projects/shop-prod/instances/wide:getIamPolicy"] = policy(bind("roles/bigtable.reader", "allUsers"))
+	f.docs["iam.googleapis.com/v1/roles/spanner.databaseReader"] = m("includedPermissions", []string{"spanner.databases.select"})
+	f.docs["iam.googleapis.com/v1/roles/bigtable.reader"] = m("includedPermissions", []string{"bigtable.tables.readRows"})
+	f.lists["redis.googleapis.com/v1/projects/shop-prod/locations/-/instances"] = list("instances", m("name", "projects/shop-prod/locations/europe-west1/instances/sessions",
+		"host", "10.0.0.3", "port", 6379, "redisVersion", "REDIS_7_2", "persistenceConfig", m("persistenceMode", "RDB")))
+	f.lists["redis.googleapis.com/v1/projects/shop-prod/locations/-/clusters"] = list("clusters", m("name", "projects/shop-prod/locations/europe-west1/clusters/carts"))
+	f.lists["memorystore.googleapis.com/v1/projects/shop-prod/locations/-/instances"] = list("instances", m("name", "projects/shop-prod/locations/europe-west1/instances/vk", "engineVersion", "VALKEY_8_0"))
+	f.lists["alloydb.googleapis.com/v1/projects/shop-prod/locations/-/clusters"] = list("clusters", m("name", "projects/shop-prod/locations/europe-west1/clusters/core",
+		"databaseVersion", "POSTGRES_16", "continuousBackupConfig", m("enabled", true)))
+	f.lists["alloydb.googleapis.com/v1/projects/shop-prod/locations/-/clusters/-/instances"] = list("instances", m("name", "projects/shop-prod/locations/europe-west1/clusters/core/instances/primary",
+		"ipAddress", "10.1.0.2", "publicIpAddress", "203.0.113.20", "networkConfig", m("enablePublicIp", true, "authorizedExternalNetworks", []any{m("cidrRange", "0.0.0.0/0")})))
 	f.lists["europe-west4-aiplatform.googleapis.com/v1/projects/shop-prod/locations/europe-west4/datasets"] = list("datasets", m("name", "projects/1/locations/europe-west4/datasets/7", "displayName", "labels"))
 
 	f.docs[rm+"projects/shop-prod:getIamPolicy"] = policy(bind("roles/cloudsql.client", "serviceAccount:app@shop-prod.iam.gserviceaccount.com"),
@@ -153,8 +166,8 @@ func TestDiscoverFindsTheStoresOfAProject(t *testing.T) {
 			stores++
 		}
 	}
-	if stores != 16 {
-		t.Errorf("%d stores, want 16", stores)
+	if stores != 20 {
+		t.Errorf("%d stores, want 20", stores)
 	}
 	if got := l.objects[sql+"orders"].Attributes; got["endpoints"] != "203.0.113.9:5432" || got["engine"] != "postgres" || got["engine_version"] != "16" {
 		t.Errorf("instance: %v", got)
@@ -183,9 +196,11 @@ func TestARefusedDisabledOrThrottledAPIIsNeverEmpty(t *testing.T) {
 	if a["public"] != "unknown" || a["unread"] != "denied: bigquery.datasets.get" {
 		t.Errorf("dataset: %v", a)
 	}
-	err := s.ReadAccess(context.Background(), connector.Scope{}, func(connector.AccessFact) error { return nil })
-	if !errors.Is(err, connector.ErrIncomplete) || strings.Contains(err.Error(), marker) {
-		t.Errorf("error = %v", err)
+	// A disabled API and a region that nobody named: the first is a refusal and
+	// a gap, the second a matter of the settings.
+	want := []string{"//bigquery.googleapis.com/projects/shop-prod/datasets/sales", "gcp:shop-prod:cloudsql", "gcp:shop-prod:spanner"}
+	if got := gapsOf(t, s); !slices.Equal(got, want) {
+		t.Errorf("gaps %v, want %v", got, want)
 	}
 }
 
@@ -267,6 +282,8 @@ func TestAccessThroughInheritedAndResourcePolicies(t *testing.T) {
 		{"user:ana@example.com", bkt + "shop-private", "read", access.Allowed}, // the bucket's own policy
 		{"user:ana@example.com", bkt + "shop-acl", "read", access.None},
 		{"group:analysts@example.com", "//bigquery.googleapis.com/projects/shop-prod/datasets/sales", "read", access.Allowed},
+		{"user:cy@example.com", spanner, "read", access.Allowed}, // granted on the instance
+		{"user:di@example.com", spanner, "read", access.Allowed}, // on the database
 		{"allAuthenticatedUsers", "//pubsub.googleapis.com/projects/shop-prod/topics/events", "write", access.Allowed},
 	} {
 		if got := ask(t, l, facts, c.who, c.object, c.action); got.State != c.want {
@@ -384,4 +401,44 @@ func FuzzProviderAnswers(f *testing.F) {
 		}
 		_ = roleName.MatchString(body)
 	})
+}
+
+// gapsOf reads the permissions, which has to succeed, and lists the objects
+// that were reported as unread.
+func gapsOf(t *testing.T, s *session) []string {
+	t.Helper()
+	var out []string
+	err := s.ReadAccess(context.Background(), connector.Scope{}, func(f connector.AccessFact) error {
+		if g := f.Gap; g != nil {
+			if g.Reason == "" || strings.Contains(g.Reason, marker) {
+				t.Errorf("reason %q", g.Reason)
+			}
+			out = append(out, g.Object)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("the read broke off: %v", err)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestUnreadPoliciesAndRolesAreGaps(t *testing.T) {
+	for name, c := range map[string]struct {
+		refused string
+		want    []string
+	}{
+		"the project's policy":      {rm + "projects/shop-prod:getIamPolicy", []string{accountNode(p)}},
+		"the organisation's policy": {rm + "organizations/333333:getIamPolicy", []string{accountNode(p)}},
+		"the folders above":         {rm + "folders/222222", []string{accountNode(p)}},
+		"a role of a bucket":        {"iam.googleapis.com/v1/roles/pubsub.publisher", []string{"//pubsub.googleapis.com/projects/shop-prod/topics/events"}},
+	} {
+		f := world(t)
+		f.deny[c.refused] = "IAM_PERMISSION_DENIED"
+		s := openFake(t, f, map[string]string{"vertex_regions": "europe-west4"})
+		if got := gapsOf(t, s); !slices.Equal(got, c.want) {
+			t.Errorf("%s refused: gaps %v, want %v", name, got, c.want)
+		}
+	}
 }

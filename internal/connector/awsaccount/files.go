@@ -40,7 +40,7 @@ func listEFS(ctx context.Context, l *lister) error {
 			b, err := c.DescribeBackupPolicy(ctx, &efs.DescribeBackupPolicyInput{FileSystemId: &id})
 			switch {
 			case hasCode(err, "PolicyNotFound"):
-				st.Backup, st.BackupNote = cloudstore.No, "automatic backups are off; AWS Backup plans are not read"
+				st.Backup, st.BackupNote = cloudstore.No, "automatic backups are off; AWS Backup holds no recovery point of it"
 			case err != nil:
 				st.Miss(reason(l.s.failed("elasticfilesystem:DescribeBackupPolicy", err)))
 			case b.BackupPolicy != nil:
@@ -63,7 +63,7 @@ func listEFS(ctx context.Context, l *lister) error {
 					st.Extra["anonymous_in_network"] = "yes"
 				}
 			}
-			if err := l.store(st, policy); err != nil {
+			if err := l.store(ctx, st, policy); err != nil {
 				return nil, err
 			}
 		}
@@ -148,7 +148,7 @@ func listFSx(ctx context.Context, l *lister) error {
 	})
 	backupErr := l.s.failed("fsx:DescribeBackups", err)
 	for _, st := range stores {
-		if err := l.store(*st); err != nil {
+		if err := l.store(ctx, *st); err != nil {
 			return err
 		}
 	}
@@ -252,7 +252,7 @@ func listEBS(ctx context.Context, l *lister) error {
 		if err != nil {
 			return nil, err
 		}
-		for _, x := range r.Images {
+		for _, x := range limit(ctx, r.Images) {
 			id := aws.ToString(x.ImageId)
 			tags, _ := ec2Tags(x.Tags)
 			name := aws.ToString(x.Name)
@@ -261,7 +261,19 @@ func listEBS(ctx context.Context, l *lister) error {
 			}
 			st := &cloudstore.Store{ID: l.arn("ec2", "image/"+id), Type: "ami", Category: "copy", Name: name, Public: yesNo(aws.ToBool(x.Public)),
 				Encrypted: cloudstore.Unknown, Backup: cloudstore.Yes, Tags: tags}
-			st.Miss("accounts with launch permission are not read")
+			a, err := c.DescribeImageAttribute(ctx, &ec2.DescribeImageAttributeInput{ImageId: x.ImageId, Attribute: ec2types.ImageAttributeNameLaunchPermission})
+			if err != nil {
+				st.Miss(reason(l.s.failed("ec2:DescribeImageAttribute", err)))
+				if st.Public != cloudstore.Yes {
+					st.Public = cloudstore.Unknown
+				}
+			} else {
+				for _, p := range a.LaunchPermissions {
+					st.Share(aws.ToString(p.UserId))
+					st.Share(aws.ToString(p.OrganizationArn))
+					st.Share(aws.ToString(p.OrganizationalUnitArn))
+				}
+			}
 			if aws.ToBool(x.Public) {
 				st.Public = ""
 				st.Expose("the image is public: every AWS account can start it and read its disks")
@@ -292,7 +304,7 @@ func listEBS(ctx context.Context, l *lister) error {
 			st.Backup, st.BackupNote = cloudstore.Unknown, "snapshots could not be listed"
 			st.Miss(reason(snapshotErr))
 		}
-		if err := l.store(*st); err != nil {
+		if err := l.store(ctx, *st); err != nil {
 			return err
 		}
 	}

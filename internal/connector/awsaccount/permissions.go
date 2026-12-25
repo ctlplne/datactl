@@ -19,6 +19,10 @@ type need struct {
 // this list, and a test compares them. sts:GetCallerIdentity needs no
 // permission.
 var needs = []need{
+	{sid: "ServerlessAndBackup", operation: "discover", why: "List serverless warehouses and search collections with their policies, the vaults of AWS Backup with what they protect, and who may start an image.",
+		actions: []string{"redshift-serverless:ListNamespaces", "redshift-serverless:ListWorkgroups", "redshift-serverless:ListSnapshots",
+			"aoss:ListCollections", "aoss:BatchGetCollection", "aoss:ListSecurityPolicies", "aoss:GetSecurityPolicy", "aoss:ListAccessPolicies", "aoss:GetAccessPolicy",
+			"backup:ListBackupVaults", "backup:ListRecoveryPointsByBackupVault", "backup:GetBackupVaultAccessPolicy", "ec2:DescribeImageAttribute"}},
 	{sid: "Network", operation: "discover", why: "Know the enabled regions and which security groups are open to the internet.",
 		actions: []string{"ec2:DescribeRegions", "ec2:DescribeSecurityGroups"}},
 	{sid: "Buckets", operation: "discover", why: "List buckets and read their protection settings. No object is listed or read.",
@@ -42,7 +46,8 @@ var needs = []need{
 	{sid: "Identities", operation: "permissions", why: "Read who can reach each store.", optional: true,
 		actions: []string{"iam:GetAccountAuthorizationDetails", "s3:ListAccessPoints", "s3:GetAccessPointPolicy"}},
 	{sid: "Organisation", operation: "discover", why: "List the accounts and take the role in each.", orgOnly: true,
-		actions: []string{"organizations:ListAccounts", "sts:AssumeRole"}},
+		actions: []string{"organizations:ListAccounts", "organizations:ListAccountsForParent", "organizations:ListOrganizationalUnitsForParent",
+			"organizations:ListParents", "organizations:ListPoliciesForTarget", "sts:AssumeRole"}},
 }
 
 func manifest() []connector.Permission {

@@ -209,6 +209,15 @@ func deniesWhole(st s3.Statement, f found, class string) bool {
 
 // apply finds the classes of a statement on a store, and what limits them.
 func apply(st s3.Statement, f found) onStore {
+	// A statement about another ARN of the store is about the store.
+	for _, alias := range f.also {
+		names := func(id string) func(string) bool {
+			return func(r string) bool { some, _ := prefixMatch(r, id); return some }
+		}
+		if slices.ContainsFunc(st.Resources, names(alias)) && !slices.ContainsFunc(st.Resources, names(f.id)) {
+			f.id = alias
+		}
+	}
 	negate := len(st.NotActions) > 0
 	patterns := st.Actions
 	if negate {

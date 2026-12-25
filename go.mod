@@ -8,6 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.17
+	github.com/aws/aws-sdk-go-v2/service/backup v1.74.3
 	github.com/aws/aws-sdk-go-v2/service/bedrockagent v1.73.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0
@@ -19,10 +20,12 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/kinesis v1.60.3
 	github.com/aws/aws-sdk-go-v2/service/memorydb v1.45.3
 	github.com/aws/aws-sdk-go-v2/service/opensearch v1.92.3
+	github.com/aws/aws-sdk-go-v2/service/opensearchserverless v1.43.3
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/rds v1.139.2
 	github.com/aws/aws-sdk-go-v2/service/redshift v1.75.3
 	github.com/aws/aws-sdk-go-v2/service/redshiftdata v1.54.3
+	github.com/aws/aws-sdk-go-v2/service/redshiftserverless v1.50.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.84.3
 	github.com/aws/aws-sdk-go-v2/service/sagemaker v1.302.0

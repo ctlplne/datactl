@@ -36,6 +36,9 @@ const (
 	hostPubSub    = "pubsub.googleapis.com"
 	hostFilestore = "file.googleapis.com"
 	hostCompute   = "compute.googleapis.com"
+	hostRedis     = "redis.googleapis.com"
+	hostValkey    = "memorystore.googleapis.com"
+	hostAlloyDB   = "alloydb.googleapis.com"
 	vertexSuffix  = "-aiplatform.googleapis.com"
 )
 
@@ -153,7 +156,7 @@ func (*conn) Endpoints(cfg connector.Config) ([]netx.Rule, error) {
 			out = append(out, netx.Rule{Host: h, Port: 443, Purpose: why})
 		}
 	}
-	add("inventory", hostResources, hostIAM, hostStorage, hostSQL, hostBigQuery, hostSpanner, hostFirestore, hostBigtable, hostPubSub, hostFilestore, hostCompute)
+	add("inventory", hostResources, hostIAM, hostStorage, hostSQL, hostBigQuery, hostSpanner, hostFirestore, hostBigtable, hostPubSub, hostFilestore, hostCompute, hostRedis, hostValkey, hostAlloyDB)
 	for _, r := range s.vertexRegions {
 		add("inventory", r+vertexSuffix)
 	}

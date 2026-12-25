@@ -20,6 +20,7 @@
 //	rest/api/searchmanagement/services/list-by-subscription
 //	rest/api/keyvault/keyvault/vaults/list-by-subscription
 //	rest/api/compute/disks/list, snapshots/list, snapshots/get
+//	rest/api/redis/redis/list-by-subscription, firewall-rules/list; rest/api/redis/redisenterprisecache/redis-enterprise/list
 //	rest/api/authorization/role-assignments/list-for-subscription, role-definitions/list, deny-assignments/list-for-scope
 //	azure/role-based-access-control/custom-roles, permissions/storage, databases, security, compute
 //	azure/azure-resource-manager/management/request-limits-and-throttling
@@ -30,6 +31,8 @@
 //   - whether the role assignments of a subscription include those inherited
 //     from management groups when no filter is given. Both forms are asked for
 //     and joined.
+//   - whether a Redis cache with public access and no firewall rule accepts
+//     every address. It is reported as unknown.
 //   - Azure Resource Manager has no documented list of the secrets of a key
 //     vault. Only the vaults are listed.
 //

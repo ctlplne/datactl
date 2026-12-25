@@ -28,11 +28,16 @@
 //	secretsmanager/latest/apireference/: API_ListSecrets, API_GetResourcePolicy
 //	bedrock/latest/APIReference/: API_agent_ListKnowledgeBases, API_agent_ListDataSources, API_agent_GetDataSource
 //	sagemaker/latest/APIReference/: API_ListNotebookInstances, API_DescribeNotebookInstance
-//	organizations/latest/APIReference/API_ListAccounts.html
+//	organizations/latest/APIReference/: API_ListAccounts, API_ListAccountsForParent, API_ListOrganizationalUnitsForParent, API_ListPoliciesForTarget, API_ListParents
 //	IAM/latest/APIReference/: API_GetAccountAuthorizationDetails
 //	IAM/latest/UserGuide/: reference_policies_evaluation-logic_policy-eval-denyallow, confused-deputy
 //	STS/latest/APIReference/API_AssumeRole.html
 //	service-authorization/latest/reference/ (action names)
+//	AWSEC2/latest/APIReference/: API_DescribeImageAttribute, API_LaunchPermission
+//	redshift-serverless/latest/APIReference/: API_ListNamespaces, API_ListWorkgroups, API_ListSnapshots
+//	opensearch-service/latest/ServerlessAPIReference/: API_ListCollections, API_BatchGetCollection, API_ListSecurityPolicies, API_GetSecurityPolicy, API_ListAccessPolicies, API_GetAccessPolicy
+//	opensearch-service/latest/developerguide/: serverless-network, serverless-data-access
+//	aws-backup/latest/devguide/: API_ListBackupVaults, API_ListRecoveryPointsByBackupVault, API_GetBackupVaultAccessPolicy
 //
 // Where the documentation is silent:
 //   - ElastiCache clusters and replication groups and MemoryDB have no field
@@ -41,6 +46,8 @@
 //   - what Kinesis and Secrets Manager answer when no resource policy is
 //     attached, and what an absent encryption setting of SNS means.
 //   - where a managed Bedrock knowledge base keeps its data.
+//   - whether the policy of OpenSearch Serverless is a JSON value or a string:
+//     the reference says one and the guide shows the other; both are read.
 //
 // S3 settings, access points and the reading of policy documents are those of
 // the S3 connector.

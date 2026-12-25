@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/cloudstore"
 )
 
 const (
@@ -51,7 +52,11 @@ var storePermissions = map[string]map[string][]string{
 	"filestore_instance": permissions("admin", "file.instances.update", "delete", "file.instances.delete", "read", "file.backups.create", "list", "file.instances.get"),
 	"persistent_disk": permissions("read", "compute.disks.useReadOnly compute.disks.createSnapshot", "read write", "compute.disks.use",
 		"admin", "compute.disks.setIamPolicy compute.disks.update", "delete", "compute.disks.delete", "list", "compute.disks.get"),
-	"disk_snapshot": permissions("read", "compute.snapshots.useReadOnly", "admin", "compute.snapshots.setIamPolicy", "delete", "compute.snapshots.delete", "list", "compute.snapshots.get"),
+	"memorystore_redis":         permissions("read write", "redis.instances.getAuthString", "admin", "redis.instances.update", "delete", "redis.instances.delete", "list", "redis.instances.get"),
+	"memorystore_redis_cluster": permissions("read write", "redis.clusters.connect", "admin", "redis.clusters.update", "delete", "redis.clusters.delete", "list", "redis.clusters.get"),
+	"memorystore_valkey":        permissions("read write", "memorystore.instances.connect", "admin", "memorystore.instances.update", "delete", "memorystore.instances.delete", "list", "memorystore.instances.get"),
+	"alloydb_cluster":           permissions("read write", "alloydb.instances.connect", "read", "alloydb.clusters.export", "admin", "alloydb.clusters.update alloydb.users.create", "delete", "alloydb.clusters.delete", "list", "alloydb.clusters.get"),
+	"disk_snapshot":             permissions("read", "compute.snapshots.useReadOnly", "admin", "compute.snapshots.setIamPolicy", "delete", "compute.snapshots.delete", "list", "compute.snapshots.get"),
 	"vertex_dataset": permissions("read", "aiplatform.datasets.export", "write", "aiplatform.datasets.import", "admin", "aiplatform.datasets.update",
 		"delete", "aiplatform.datasets.delete", "list", "aiplatform.datasets.get"),
 }
@@ -80,25 +85,19 @@ type collector struct {
 	seen   map[string]bool
 	roles  map[string]map[string]bool // nil: could not be read
 	grants int
-	gaps   []string
-}
-
-func (c *collector) gap(format string, args ...any) {
-	if g := fmt.Sprintf(format, args...); len(c.gaps) < 20 && !slices.Contains(c.gaps, g) {
-		c.gaps = append(c.gaps, g)
-	}
+	gaps   cloudstore.Gaps
 }
 
 var errGrantLimit = errors.New("gcp_project: too many permission facts")
 
-// role returns the permissions of a role.
-func (c *collector) role(ctx context.Context, name string) (map[string]bool, error) {
+// role returns the permissions of a role. known is false when they could not be
+// read: then what rests on the role is not known.
+func (c *collector) role(ctx context.Context, name string) (held map[string]bool, known bool, err error) {
 	if p, ok := c.roles[name]; ok {
-		return p, nil
+		return p, p != nil, nil
 	}
 	if !roleName.MatchString(name) || len(c.roles) >= maxRoles {
-		c.gap("a role could not be looked up")
-		return nil, nil
+		return nil, false, nil
 	}
 	var r struct {
 		Permissions []string `json:"includedPermissions"`
@@ -106,20 +105,19 @@ func (c *collector) role(ctx context.Context, name string) (map[string]bool, err
 	}
 	if err := c.s.read(ctx, "iam.roles.get", http.MethodGet, hostIAM, "/v1/"+name, nil, nil, &r); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
+			return nil, false, err
 		}
-		c.gap("the role %s was not read (%s)", name, reason(err))
 		c.roles[name] = nil
-		return nil, nil
+		return nil, false, nil
 	}
-	held := map[string]bool{}
+	held = map[string]bool{}
 	if !r.Deleted {
 		for _, p := range r.Permissions {
 			held[p] = true
 		}
 	}
 	c.roles[name] = held
-	return held, nil
+	return held, true, nil
 }
 
 // member emits the principal that a policy names and returns its ID, or "" for
@@ -180,9 +178,12 @@ func condition(b binding) string {
 // onStore records the bindings of the policy of one store.
 func (c *collector) onStore(ctx context.Context, f found, denied string) error {
 	for _, b := range f.bindings {
-		held, err := c.role(ctx, b.Role)
+		held, known, err := c.role(ctx, b.Role)
 		if err != nil {
 			return err
+		}
+		if !known {
+			c.gaps.Object(f.id, "the permissions of a role of its policy could not be read")
 		}
 		classes := classesOf(f.kind, held)
 		if len(classes) == 0 {
@@ -207,11 +208,22 @@ func (c *collector) onStore(ctx context.Context, f found, denied string) error {
 
 // above records the bindings of a project, folder or organisation on the node
 // of the project, for the kinds of store that the project has.
-func (c *collector) above(ctx context.Context, project, at string, p iamPolicy, kinds []string, denied string) error {
+func (c *collector) above(ctx context.Context, project, at string, p iamPolicy, denied string) error {
+	// Every kind of store, not only the kinds that were just listed: a list
+	// that was refused must not take the permission away from what was seen
+	// there before.
+	kinds := make([]string, 0, len(storePermissions))
+	for k := range storePermissions {
+		kinds = append(kinds, k)
+	}
+	slices.Sort(kinds)
 	for _, b := range p.Bindings {
-		held, err := c.role(ctx, b.Role)
+		held, known, err := c.role(ctx, b.Role)
 		if err != nil {
 			return err
+		}
+		if !known {
+			c.gaps.Object(accountNode(project), "the permissions of a role that "+at+" binds could not be read")
 		}
 		byClasses := map[string][]string{}
 		for _, k := range kinds {
@@ -246,9 +258,10 @@ func (c *collector) above(ctx context.Context, project, at string, p iamPolicy, 
 }
 
 type node struct {
-	policy iamPolicy
-	denies bool
-	gaps   []string
+	policy       iamPolicy
+	denies       bool
+	policyUnread string // why its IAM policy was not read
+	deniesUnread bool
 }
 
 // readNode reads the IAM policy of a project, folder or organisation and
@@ -262,7 +275,7 @@ func (s *session) readNode(ctx context.Context, name string) (node, error) {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return n, err
 		}
-		n.gaps = append(n.gaps, "the IAM policy of "+name+" was not read ("+reason(err)+")")
+		n.policyUnread = "the IAM policy of " + name + " was not read (" + reason(err) + ")"
 	}
 	var d struct {
 		Policies []struct {
@@ -275,7 +288,7 @@ func (s *session) readNode(ctx context.Context, name string) (node, error) {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return n, err
 		}
-		n.gaps = append(n.gaps, "the deny policies of "+name+" were not listed")
+		n.deniesUnread = true
 	}
 	n.denies = len(d.Policies) > 0
 	return n, nil
@@ -297,10 +310,9 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	}
 	s.mu.Lock()
 	stores := slices.Clone(s.found)
-	gaps := slices.Clone(s.unlisted)
+	c := &collector{s: s, emit: emit, seen: map[string]bool{}, roles: map[string]map[string]bool{}, gaps: s.unlisted.Clone()}
 	s.mu.Unlock()
 	slices.SortFunc(stores, func(a, b found) int { return strings.Compare(a.id, b.id) })
-	c := &collector{s: s, emit: emit, seen: map[string]bool{}, roles: map[string]map[string]bool{}, gaps: gaps}
 	nodes := map[string]node{}
 	for _, p := range projects {
 		if !scope.MayContain(p.id) {
@@ -311,21 +323,18 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		}
 	}
 	if errors.Is(err, errGrantLimit) {
-		c.gap("there are too many permission facts; the rest was not collected")
-		err = nil
+		// The read broke off: nothing may end.
+		return fmt.Errorf("%w: there are too many permission facts", connector.ErrIncomplete)
 	}
 	if err != nil {
 		return err
 	}
-	if len(c.gaps) > 0 {
-		return fmt.Errorf("%w: %s", connector.ErrIncomplete, strings.Join(c.gaps, "; "))
-	}
-	return nil
+	return c.gaps.Emit(emit)
 }
 
 func (s *session) collect(ctx context.Context, c *collector, p project, stores []found, nodes map[string]node) error {
 	if p.gap != "" {
-		c.gap("project %s: %s", p.id, p.gap)
+		c.gaps.Object(accountNode(p.id), p.gap)
 	}
 	chain := append([]string{"projects/" + p.id}, p.parents...)
 	denied := ""
@@ -337,23 +346,19 @@ func (s *session) collect(ctx context.Context, c *collector, p project, stores [
 				return err
 			}
 			nodes[name] = n
-			for _, g := range n.gaps {
-				c.gap("%s", g)
-			}
+		}
+		if n.policyUnread != "" {
+			c.gaps.Object(accountNode(p.id), n.policyUnread)
+		}
+		if n.deniesUnread {
+			denied = joined(denied, "the deny policies of "+name+" were not listed")
 		}
 		if n.denies {
 			denied = joined(denied, "a deny policy of "+name+" may take this away")
 		}
 	}
-	var kinds []string
-	for _, f := range stores {
-		if f.account == p.id && !slices.Contains(kinds, f.kind) {
-			kinds = append(kinds, f.kind)
-		}
-	}
-	slices.Sort(kinds)
 	for _, name := range chain {
-		if err := c.above(ctx, p.id, name, nodes[name].policy, kinds, denied); err != nil {
+		if err := c.above(ctx, p.id, name, nodes[name].policy, denied); err != nil {
 			return err
 		}
 	}
@@ -362,7 +367,7 @@ func (s *session) collect(ctx context.Context, c *collector, p project, stores [
 			continue
 		}
 		if f.unread {
-			c.gap("%s %s: its own policy could not be read", f.kind, f.name)
+			c.gaps.Object(f.id, "its own IAM policy or access list could not be read")
 		}
 		if err := c.onStore(ctx, f, denied); err != nil {
 			return err

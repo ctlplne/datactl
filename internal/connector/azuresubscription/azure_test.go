@@ -102,6 +102,12 @@ func world(t *testing.T) *fakeARM {
 		"enableRbacAuthorization": false, "accessPolicies": []any{map[string]any{"objectId": legacy, "permissions": map[string]any{"secrets": []string{"get", "list"}}}}})}
 	f.lists[provider(sub1, "Microsoft.Compute/disks")] = []any{res(diskID, "westeurope", map[string]any{"diskSizeGB": 64, "diskState": "Attached",
 		"encryption": map[string]any{"type": "EncryptionAtRestWithPlatformKey"}, "networkAccessPolicy": "AllowAll", "publicNetworkAccess": "Enabled"})}
+	cacheID := rid(sub1, "apps", "Microsoft.Cache/redis", "sessions")
+	f.lists[provider(sub1, "Microsoft.Cache/redis")] = []any{res(cacheID, "westeurope", map[string]any{"hostName": "sessions.redis.cache.windows.net", "sslPort": 6380,
+		"redisVersion": "6.0", "redisConfiguration": map[string]any{"rdb-backup-enabled": "true"}})}
+	f.lists[strings.ToLower(cacheID)+"/firewallrules"] = []any{res(cacheID+"/firewallRules/all", "", map[string]any{"startIP": "0.0.0.0", "endIP": "255.255.255.255"})}
+	f.lists[provider(sub1, "Microsoft.Cache/redisEnterprise")] = []any{res(rid(sub1, "apps", "Microsoft.Cache/redisEnterprise", "queue"), "westeurope",
+		map[string]any{"hostName": "queue.westeurope.redis.azure.net", "publicNetworkAccess": "Disabled"})}
 	f.lists[provider(sub1, "Microsoft.Compute/snapshots")] = []any{res(snapID, "westeurope", map[string]any{"networkAccessPolicy": "DenyAll",
 		"creationData": map[string]any{"sourceResourceId": strings.ToUpper(diskID)}})}
 
@@ -171,6 +177,7 @@ func TestDiscoverFindsTheStoresOfASubscription(t *testing.T) {
 		private: {"public_network": "no", "shared_key_access": "no"},
 		sqlsrv:  {"databases": "shop", "endpoints": "shop-sql.database.windows.net:1433"},
 		snapID:  {"copy_of": diskID},
+		rid(sub1, "apps", "Microsoft.Cache/redis", "sessions"): {"public": "yes", "backup": "yes", "endpoints": "sessions.redis.cache.windows.net:6380", "engine": "redis"},
 	} {
 		for k, v := range attrs {
 			if got := l.objects[id].Attributes[k]; got != v {
@@ -184,8 +191,8 @@ func TestDiscoverFindsTheStoresOfASubscription(t *testing.T) {
 			stores++
 		}
 	}
-	if stores != 13 {
-		t.Errorf("%d stores, want 13", stores)
+	if stores != 15 {
+		t.Errorf("%d stores, want 15", stores)
 	}
 	// Only documented reads: GET of the Resource Manager (the stand-in
 	// refuses anything else) and no data plane host.
@@ -217,9 +224,9 @@ func TestARefusedOrBrokenListIsNeverEmpty(t *testing.T) {
 	if a := l.objects[lake].Attributes; a["public"] != "unknown" || !strings.Contains(a["unread"], "containers") {
 		t.Errorf("a storage account whose containers are refused: %v", a)
 	}
-	err := s.ReadAccess(context.Background(), connector.Scope{}, func(connector.AccessFact) error { return nil })
-	if !errors.Is(err, connector.ErrIncomplete) || strings.Contains(err.Error(), marker) {
-		t.Errorf("error = %v", err)
+	want := []string{"azure:" + sub1 + ":keyvault", "azure:" + sub1 + ":sql"}
+	if got := gapsOf(t, s); !slices.Equal(got, want) {
+		t.Errorf("gaps %v, want %v", got, want)
 	}
 }
 
@@ -449,5 +456,57 @@ func TestOnlyPlainResourceIDsBecomePartOfAnAddress(t *testing.T) {
 		if resourceID(id) != want {
 			t.Errorf("%q: %v", id, !want)
 		}
+	}
+}
+
+// gapsOf reads the permissions, which has to succeed, and lists the objects
+// that were reported as unread.
+func gapsOf(t *testing.T, s *session) []string {
+	t.Helper()
+	var out []string
+	err := s.ReadAccess(context.Background(), connector.Scope{}, func(f connector.AccessFact) error {
+		if g := f.Gap; g != nil {
+			if g.Reason == "" || strings.Contains(g.Reason, marker) {
+				t.Errorf("reason %q", g.Reason)
+			}
+			out = append(out, g.Object)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("the read broke off: %v", err)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestUnreadAuthorizationsAreAGapOfTheSubscription(t *testing.T) {
+	for _, list := range []string{"/roleassignments", "/roledefinitions", "/denyassignments"} {
+		f := world(t)
+		f.deny["/providers/microsoft.authorization"+list] = true
+		if got := gapsOf(t, openFake(t, f, nil)); !slices.Equal(got, []string{accountNode(sub1)}) {
+			t.Errorf("%s refused: gaps %v", list, got)
+		}
+	}
+}
+
+// Two grants that differ only in their kinds of store would be one row in the
+// inventory, so there is one grant per set of actions.
+func TestGrantsOnTheSubscriptionDifferInWhatTheInventoryCompares(t *testing.T) {
+	f := world(t)
+	s := openFake(t, f, nil)
+	discover(t, s, connector.Scope{}, "")
+	seen := map[string]bool{}
+	if err := s.ReadAccess(context.Background(), connector.Scope{}, func(x connector.AccessFact) error {
+		if g := x.Grant; g != nil {
+			key := fmt.Sprint(g.Resource, g.Principal, g.Actions, g.Native, g.Effect, g.Condition, g.ChangeRef)
+			if seen[key] {
+				t.Errorf("two grants that the inventory cannot tell apart: %s", key)
+			}
+			seen[key] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

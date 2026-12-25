@@ -208,13 +208,9 @@ func outcome(err error) (connector.ObjectState, string) {
 	return connector.StateUnreadable, "could not be listed completely"
 }
 
-// errNoRegion says that Vertex AI was not read because no region is named.
+// errNoRegion says that Vertex AI was not read because no region is named. It
+// is a matter of the settings and not a refusal, so it is no gap.
 var errNoRegion = &apiError{permission: "aiplatform.datasets.list", code: "no Vertex AI region is named in the settings", state: connector.StateUnreadable}
-
-func blindOnly(err error) bool {
-	var e *apiError
-	return errors.As(err, &e) && (e == errNoRegion || e.code == "SERVICE_DISABLED")
-}
 
 func (s *session) parallel() int {
 	if n := s.cfg.Budget.MaxConcurrency; n > 0 {
@@ -223,18 +219,10 @@ func (s *session) parallel() int {
 	return defaultParallel
 }
 
-func (s *session) gap(what string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.unlisted) < 20 {
-		s.unlisted = append(s.unlisted, what)
-	}
-}
-
 // Discover implements connector.Session.
 func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor string, emit func(connector.Object) error, checkpoint func(string) error) error {
 	s.mu.Lock()
-	s.found, s.complete, s.unlisted = nil, false, nil
+	s.found, s.complete, s.unlisted = nil, false, cloudstore.Gaps{}
 	s.mu.Unlock()
 	if _, err := s.signIn(ctx); err != nil {
 		return err
@@ -273,13 +261,12 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 			return r.Err
 		}
 		state, note := outcome(r.Err)
-		// An API that is not enabled and regions that nobody named stay blind
-		// spots, but they do not make every collection of permissions
-		// incomplete: most projects have most APIs off.
-		if r.Err != nil && !blindOnly(r.Err) {
-			s.gap(u.Key() + " was not listed completely")
-		}
 		node := "gcp:" + u.Account + ":" + u.Service
+		if r.Err != nil && !errors.Is(r.Err, errNoRegion) {
+			s.mu.Lock()
+			s.unlisted.Object(node, note)
+			s.mu.Unlock()
+		}
 		if err := emit(connector.Object{Ref: connector.Ref{Account: u.Account, ID: node, Path: u.Key(), Namespace: u.Account}, Parent: accountNode(u.Account),
 			Kind: cloudstore.KindService, Name: u.Service, State: state, StateNote: note, Attributes: map[string]string{cloudstore.AttrProvider: "gcp"}}); err != nil {
 			return err

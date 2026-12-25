@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/cloudstore"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 )
 
@@ -63,10 +64,10 @@ type denial struct {
 }
 
 type authorizations struct {
-	assignments []assignment
-	definitions map[string]definition // by lower case role definition GUID
-	denials     []denial
-	gaps        []string
+	assignments  []assignment
+	definitions  map[string]definition // by lower case role definition GUID
+	denials      []denial
+	deniesUnread bool
 }
 
 func lastPart(id string) string { return strings.ToLower(id[strings.LastIndexByte(id, '/')+1:]) }
@@ -128,7 +129,7 @@ func (s *session) authorizations(ctx context.Context, sub string) (authorization
 		return nil
 	})
 	if err != nil {
-		out.gaps = append(out.gaps, "subscription "+sub+": its deny assignments were not read")
+		out.deniesUnread = true
 	}
 	return out, nil
 }
@@ -199,7 +200,7 @@ type collector struct {
 	emit   func(connector.AccessFact) error
 	seen   map[string]bool
 	grants int
-	gaps   []string
+	gaps   cloudstore.Gaps
 }
 
 var errGrantLimit = errors.New("azure_subscription: too many permission facts")
@@ -269,7 +270,7 @@ func (c *collector) spread(sub, scope, principal, native, ref, effect, condition
 			ChangeRef: ref, Attributes: with(extra)})
 	}
 	// both gives an allow its classes, and a denial what it takes away whole
-	// and what only in part.
+	// and what only in part. Kinds of store that share a grant agree in both.
 	both := func(resource, kind string, extra map[string]string, notes ...string) error {
 		some, whole := classesOf(kind, permissions)
 		if effect != "deny" {
@@ -282,16 +283,12 @@ func (c *collector) spread(sub, scope, principal, native, ref, effect, condition
 		return emit(resource, rest, joined(append(notes, condition, partly)...), extra)
 	}
 	groups := map[string][]string{} // classes to kinds, for the subscription
-	var kinds []string
 	for _, f := range stores {
 		if f.account != sub {
 			continue
 		}
 		switch placeOf(scope, sub, f) {
 		case wholeSubscription:
-			if !slices.Contains(kinds, f.kind) {
-				kinds = append(kinds, f.kind)
-			}
 		case onStore:
 			if err := both(f.id, f.kind, nil); err != nil {
 				return err
@@ -302,10 +299,24 @@ func (c *collector) spread(sub, scope, principal, native, ref, effect, condition
 			}
 		}
 	}
+	// A scope above the subscription covers every kind of store, not only the
+	// kinds that were just listed: a list that was refused must not take the
+	// permission away from what was seen there before.
+	var kinds []string
+	if placeOf(scope, sub, found{}) == wholeSubscription {
+		for k := range storeOperations {
+			kinds = append(kinds, k)
+		}
+	}
 	slices.Sort(kinds)
 	for _, k := range kinds {
 		some, whole := classesOf(k, permissions)
-		key := strings.Join(some, " ") + "|" + strings.Join(whole, " ")
+		// One grant per set of classes: two grants that differ only in their
+		// kinds of store are one fact to the inventory, and one would be lost.
+		key := strings.Join(some, " ")
+		if effect == "deny" {
+			key += "|" + strings.Join(whole, " ")
+		}
 		groups[key] = append(groups[key], k)
 	}
 	keys := make([]string, 0, len(groups))
@@ -314,6 +325,9 @@ func (c *collector) spread(sub, scope, principal, native, ref, effect, condition
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
+		if some, _ := classesOf(groups[key][0], permissions); len(some) == 0 {
+			continue
+		}
 		if err := both(accountNode(sub), groups[key][0], map[string]string{"store_types": strings.Join(groups[key], " ")}); err != nil {
 			return err
 		}
@@ -337,10 +351,9 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	}
 	s.mu.Lock()
 	stores := slices.Clone(s.found)
-	gaps := slices.Clone(s.unlisted)
+	c := &collector{emit: emit, seen: map[string]bool{}, gaps: s.unlisted.Clone()}
 	s.mu.Unlock()
 	slices.SortFunc(stores, func(a, b found) int { return strings.Compare(a.id, b.id) })
-	c := &collector{emit: emit, seen: map[string]bool{}, gaps: gaps}
 	for _, sub := range subs {
 		if !scope.MayContain(sub.id) {
 			continue
@@ -350,15 +363,13 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		}
 	}
 	if errors.Is(err, errGrantLimit) {
-		c.gaps, err = append(c.gaps, "there are too many permission facts; the rest was not collected"), nil
+		// The read broke off: nothing may end.
+		return fmt.Errorf("%w: there are too many permission facts", connector.ErrIncomplete)
 	}
 	if err != nil {
 		return err
 	}
-	if len(c.gaps) > 0 {
-		return fmt.Errorf("%w: %s", connector.ErrIncomplete, strings.Join(c.gaps[:min(len(c.gaps), 20)], "; "))
-	}
-	return nil
+	return c.gaps.Emit(emit)
 }
 
 func (s *session) collect(ctx context.Context, c *collector, sub string, stores []found) error {
@@ -367,15 +378,17 @@ func (s *session) collect(ctx context.Context, c *collector, sub string, stores 
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
-		c.gaps = append(c.gaps, "subscription "+sub+": its role assignments were not read ("+reason(err)+")")
+		c.gaps.Object(accountNode(sub), "its role assignments or role definitions were not read ("+reason(err)+")")
 		return nil
 	}
-	c.gaps = append(c.gaps, a.gaps...)
+	if a.deniesUnread {
+		c.gaps.Object(accountNode(sub), "its deny assignments were not read")
+	}
 	for _, x := range a.assignments {
 		p := x.Properties
 		d, ok := a.definitions[lastPart(p.Role)]
 		if !ok {
-			c.gaps = append(c.gaps, "subscription "+sub+": a role definition was not returned")
+			c.gaps.Object(accountNode(sub), "a role definition was not returned")
 			continue
 		}
 		if !guid.MatchString(p.PrincipalID) {

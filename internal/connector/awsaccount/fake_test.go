@@ -105,6 +105,9 @@ var credentialPattern = regexp.MustCompile(`Credential=([^/]+)/\d{8}/([^/]+)/([^
 
 // restOps names the operations of the REST protocols by method and path.
 var restOps = []struct{ service, method, path, op string }{
+	{"backup", "GET", `^/backup-vaults/?$`, "ListBackupVaults"},
+	{"backup", "GET", `^/backup-vaults/[^/]+/recovery-points/?$`, "ListRecoveryPointsByBackupVault"},
+	{"backup", "GET", `^/backup-vaults/[^/]+/access-policy$`, "GetBackupVaultAccessPolicy"},
 	{"es", "GET", `^/2021-01-01/domain$`, "ListDomainNames"},
 	{"es", "POST", `^/2021-01-01/opensearch/domain-info$`, "DescribeDomains"},
 	{"elasticfilesystem", "GET", `^/2015-02-01/file-systems$`, "DescribeFileSystems"},
@@ -310,7 +313,7 @@ func fromCBOR(v cbor.Value) any {
 
 func isJSON(service string) bool {
 	switch service {
-	case "dynamodb", "memorydb", "kinesis", "secretsmanager", "organizations", "sagemaker", "fsx", "sqs", "es", "elasticfilesystem", "kafka", "bedrock":
+	case "dynamodb", "memorydb", "kinesis", "secretsmanager", "organizations", "sagemaker", "fsx", "sqs", "es", "elasticfilesystem", "kafka", "bedrock", "backup", "redshift-serverless", "aoss":
 		return true
 	}
 	return false
