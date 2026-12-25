@@ -644,9 +644,13 @@ func MBI(r *Rand) string {
 }
 
 // FailLuhn returns digits of the given length that fail the Luhn test.
-func FailLuhn(r *Rand, n int) string {
+func FailLuhn(r *Rand, n int) string { return FailLuhnFrom(r, "", n) }
+
+// FailLuhnFrom is FailLuhn for numbers that begin with a prefix. The prefix
+// takes part in the test, so it cannot be put in front afterwards.
+func FailLuhnFrom(r *Rand, prefix string, n int) string {
 	for {
-		s := r.Digits(n)
+		s := prefix + r.Digits(n-len(prefix))
 		if LuhnDigit(s[:n-1]) != int(s[n-1]-'0') {
 			return s
 		}

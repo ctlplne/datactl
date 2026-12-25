@@ -91,6 +91,9 @@ func TestEveryGeneratorIsValid(t *testing.T) {
 		if verify.Luhn(synth.FailLuhn(r, 16)) {
 			t.Fatal("FailLuhn produced a passing value")
 		}
+		if n := synth.FailLuhnFrom(r, "4", 16); verify.Luhn(n) || len(n) != 16 || n[0] != '4' {
+			t.Fatalf("FailLuhnFrom produced %d digits, passing %v", len(n), verify.Luhn(n))
+		}
 	}
 }
 

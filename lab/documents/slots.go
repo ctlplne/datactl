@@ -347,7 +347,7 @@ func init() {
 		return luhnNumber(g.R, "4", 16)
 	})
 	look("badpan", "payment.pan", "sixteen digits in a card issuer range that fail the Luhn check", func(g *G, n string) string {
-		return "4" + synth.FailLuhn(g.R, 15)
+		return synth.FailLuhnFrom(g.R, "4", 16)
 	})
 	look("fixpan", "payment.pan", "published payment provider test card number inside a test fixture", func(g *G, n string) string {
 		return synth.Pick(g.R, synth.TestPANs)
