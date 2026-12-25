@@ -71,6 +71,7 @@ type App struct {
 	changes *changes.Service
 	owners  *stewards.Service
 	cases   *cases.Service
+	access  *access.Service
 	notify  *notify.Service
 	gwctl   *gatewayctl.Service
 	bus     *gatewayctl.Bus
@@ -118,6 +119,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec}
 	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
 	a.owners = &stewards.Service{DB: d, Changed: look}
+	a.access = &access.Service{DB: d, Changed: look}
 	a.notify = &notify.Service{DB: d, Keys: km, Log: log, PublicURL: cfg.PublicURL,
 		Observe: func(at netx.Attempt) {
 			if !at.Allowed {
@@ -131,7 +133,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(),
-		Extensions: []api.Extension{a.sources, exp, &access.Service{DB: d}, a.changes, a.owners, a.cases, a.notify, cls, &policies.Service{DB: d}, a.gwctl}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, cls, &policies.Service{DB: d}, a.gwctl}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -324,6 +326,9 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.owners.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("ownership could not be tidied", "error", err)
+			}
+			if _, err := a.access.Expire(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("approvals could not be ended", "error", err)
 			}
 			if _, err := a.cases.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Error("cases could not be moved on; deadlines are not being watched", "error", err)

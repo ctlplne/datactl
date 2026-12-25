@@ -25,7 +25,9 @@ import (
 )
 
 var scenarios = map[string]func(context.Context, *Trial){
-	"protected-task": protectedTask,
+	"protected-task":  protectedTask,
+	"governed-access": accessOnly,
+	"walkthrough":     walkthrough,
 }
 
 const company = "tenant-a"
@@ -57,6 +59,31 @@ type order struct {
 // and refusals are part of it.
 func protectedTask(ctx context.Context, t *Trial) {
 	k := &task{dst: map[string]string{}}
+	connected(ctx, t, k)
+	agentWork(ctx, t, k)
+	ending(ctx, t, k)
+}
+
+// accessOnly finds and repairs an excess permission, without the AI task.
+func accessOnly(ctx context.Context, t *Trial) {
+	k := &task{dst: map[string]string{}}
+	connected(ctx, t, k)
+	governedAccess(ctx, t, k)
+	ending(ctx, t, k)
+}
+
+// walkthrough runs everything in one installation, as an evaluator would.
+func walkthrough(ctx context.Context, t *Trial) {
+	k := &task{dst: map[string]string{}}
+	connected(ctx, t, k)
+	agentWork(ctx, t, k)
+	governedAccess(ctx, t, k)
+	ending(ctx, t, k)
+}
+
+// connected installs the product, brings the people in and looks at the
+// database.
+func connected(ctx context.Context, t *Trial, k *task) {
 	t.step("estate", "Two fictional companies with their databases, tools, model and receivers run", nil, func() error { return t.startEstate(ctx) })
 	t.step("install", "datactl starts from one program with a private database", []string{"estate"}, func() error { return t.install(ctx, "start") })
 	t.step("claim", "The first administrator claims the installation with the setup code and a second factor", []string{"install"}, func() error { return k.claim(ctx, t) })
@@ -64,6 +91,11 @@ func protectedTask(ctx context.Context, t *Trial) {
 	t.step("source", "The customer database is connected read-only and explained", []string{"people"}, func() error { return k.connect(ctx, t) })
 	t.step("scan-crash", "A scan survives the server being killed in the middle", []string{"source"}, func() error { return k.scan(ctx, t) })
 	t.step("findings", "The findings match what the database holds", []string{"scan-crash"}, func() error { return k.findings(ctx, t) })
+}
+
+// agentWork lets an agent do its task through the gateway and tries what must
+// not work.
+func agentWork(ctx context.Context, t *Trial, k *task) {
 	t.step("files", "The object store is connected, and copies, unreadable files and nested documents are found", []string{"people"}, func() error { return k.files(ctx, t) })
 	t.step("policy", "One person writes the policy, another approves it, and it is deployed", []string{"people"}, func() error { return k.deploy(ctx) })
 	t.step("routes", "The agent, its tool, its model and two outside destinations are registered", []string{"people"}, func() error { return k.routes(ctx, t) })
@@ -79,6 +111,9 @@ func protectedTask(ctx context.Context, t *Trial) {
 	t.step("offline", "Decisions continue while the control plane is down and their records arrive afterwards", need, func() error { return k.offline(ctx, t) })
 	t.step("revoke", "A revoked task stops", need, func() error { return k.revoke(ctx, t) })
 	t.step("evidence", "An auditor can see each decision and the audit chain is intact", need, func() error { return k.evidence(ctx, t) })
+}
+
+func ending(ctx context.Context, t *Trial, k *task) {
 	t.step("no-values", "No customer value is stored in the product database, its answers or its logs", []string{"scan-crash"}, func() error { return k.noValues(ctx, t) })
 	t.step("stop", "Everything stops cleanly", []string{"install"}, func() error { return k.stop(t) })
 }
@@ -99,7 +134,7 @@ func (t *Trial) install(ctx context.Context, name string) error {
 
 func (k *task) claim(ctx context.Context, t *Trial) error {
 	k.admin = t.p.person("Mira Voss", "mira.voss@halden.example")
-	if err := k.admin.refused(ctx, "POST", "/api/v1/installation/claim", map[string]any{"code": "dctl_clm_guess", "company": "X", "name": "X", "email": "x@halden.example", "password": password}, "claim_invalid"); err != nil {
+	if err := k.admin.refused(ctx, "/api/v1/installation/claim", map[string]any{"code": "dctl_clm_guess", "company": "X", "name": "X", "email": "x@halden.example", "password": password}, "claim_invalid"); err != nil {
 		return err
 	}
 	if err := k.admin.claim(ctx, "Halden Outfitters"); err != nil {
@@ -128,7 +163,7 @@ func (k *task) people(ctx context.Context) error {
 		}
 		*x.who = p
 	}
-	return k.auditor.refused(ctx, "POST", "/api/v1/destinations", map[string]any{"name": "x", "kind": "model", "trust": "approved", "locality": "local", "provider": "", "account": "", "account_type": "business", "region": "", "hosts": []any{}, "notes": ""}, "forbidden")
+	return k.auditor.refused(ctx, "/api/v1/destinations", map[string]any{"name": "x", "kind": "model", "trust": "approved", "locality": "local", "provider": "", "account": "", "account_type": "business", "region": "", "hosts": []any{}, "notes": ""}, "forbidden")
 }
 
 func (k *task) connect(ctx context.Context, t *Trial) error {
@@ -526,7 +561,7 @@ func (k *task) deploy(ctx context.Context) error {
 	if err := k.author.call(ctx, "POST", base+"propose", map[string]any{}, nil); err != nil {
 		return err
 	}
-	if err := k.author.refused(ctx, "POST", base+"decision", map[string]any{"approve": true, "digest": k.digest, "note": "mine"}, "forbidden"); err != nil {
+	if err := k.author.refused(ctx, base+"decision", map[string]any{"approve": true, "digest": k.digest, "note": "mine"}, "forbidden"); err != nil {
 		return err
 	}
 	if err := k.approver.call(ctx, "POST", base+"decision", map[string]any{"approve": true, "digest": k.digest, "note": "reviewed with support operations"}, nil); err != nil {
@@ -954,7 +989,11 @@ func (k *task) noValues(ctx context.Context, t *Trial) error {
 			return err
 		}
 	}
-	for _, f := range []string{"start.log", "gateway.log", "datactl/postgres/postgres.log"} {
+	logs := []string{"start.log", "datactl/postgres/postgres.log"}
+	if k.gateway != nil {
+		logs = append(logs, "gateway.log")
+	}
+	for _, f := range logs {
 		b, err := os.ReadFile(t.path(filepath.FromSlash(f)))
 		if err != nil {
 			return err
@@ -968,7 +1007,7 @@ func (k *task) noValues(ctx context.Context, t *Trial) error {
 	}
 	t.measure("dump_bytes", len(dump))
 	specs := []verify.RecordSpec{{Tenant: company, Table: "customers", Rows: []string{"all"}}, {Tenant: company, Table: "employees", Rows: []string{"all"}}, {Tenant: company, Table: "payroll", Rows: []string{"all"}}}
-	return t.check(dir, verify.Expectation{ID: "what datactl keeps", Select: verify.Select{}, Count: &verify.Count{Min: ptr(7)}, ForbidRecords: specs, Depth: 1})
+	return t.check(dir, verify.Expectation{ID: "what datactl keeps", Select: verify.Select{}, Count: &verify.Count{Min: ptr(6 + len(logs) - 2)}, ForbidRecords: specs, Depth: 1})
 }
 
 // dump reads the private database the way a thief of the disk would.

@@ -218,9 +218,9 @@ func (u *person) call(ctx context.Context, method, path string, in, out any) err
 	return nil
 }
 
-// refused checks that an operation fails with a code.
-func (u *person) refused(ctx context.Context, method, path string, in any, code string) error {
-	err := u.call(ctx, method, path, in, nil)
+// refused checks that a POST fails with a code.
+func (u *person) refused(ctx context.Context, path string, in any, code string) error {
+	err := u.call(ctx, "POST", path, in, nil)
 	var e *apiError
 	if errors.As(err, &e) && e.Code == code {
 		return nil
@@ -228,7 +228,7 @@ func (u *person) refused(ctx context.Context, method, path string, in any, code 
 	if err == nil {
 		err = errors.New("it succeeded")
 	}
-	return fmt.Errorf("%s %s as %s should be refused with %s: %w", method, path, u.name, code, err)
+	return fmt.Errorf("%s as %s should be refused with %s: %w", path, u.name, code, err)
 }
 
 const password = "copper kettle 9 swims"
@@ -267,6 +267,11 @@ func (u *person) enroll(ctx context.Context) error {
 func (u *person) invite(ctx context.Context, name, email string, roles ...string) (*person, error) {
 	var grants []map[string]string
 	for _, r := range roles {
+		// "data_owner@source:src_…" limits a role to one source.
+		if role, source, ok := strings.Cut(r, "@source:"); ok {
+			grants = append(grants, map[string]string{"role": role, "scope_type": "source", "scope_id": source})
+			continue
+		}
 		grants = append(grants, map[string]string{"role": r, "scope_type": "tenant"})
 	}
 	var inv struct {

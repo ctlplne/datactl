@@ -398,6 +398,55 @@ type needle struct {
 	binary bool // a whole file: only exact forms are searched
 }
 
+// shortNumber is a value of at most eight digits, such as an amount. The same
+// digits turn up by chance inside digests, identifiers and fractions.
+func (n needle) shortNumber() bool {
+	if n.binary || len(n.value) > 8 {
+		return false
+	}
+	for _, c := range n.value {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// contains reports whether a view holds the value itself. A short number has
+// to stand for itself: digits inside a longer number or inside a hexadecimal
+// token of twelve characters or more are something else.
+func (n needle) contains(data, value []byte) bool {
+	if !n.shortNumber() {
+		return bytes.Contains(data, value)
+	}
+	for at := 0; ; {
+		i := bytes.Index(data[at:], value)
+		if i < 0 {
+			return false
+		}
+		from, to := at+i, at+i+len(value)
+		at = from + 1
+		if from > 0 && isDigit(data[from-1]) || to < len(data) && isDigit(data[to]) {
+			continue
+		}
+		letters := false
+		for from > 0 && isHex(data[from-1]) {
+			from--
+			letters = letters || !isDigit(data[from])
+		}
+		for to < len(data) && isHex(data[to]) {
+			letters = letters || !isDigit(data[to])
+			to++
+		}
+		if to-from >= 12 && letters {
+			continue
+		}
+		return true
+	}
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
 // find searches the views for the needle in every form. It returns how it was
 // found, or "".
 func (n needle) find(vs []view) string {
@@ -412,7 +461,10 @@ func (n needle) find(vs []view) string {
 	var lowered []view
 	for _, v := range vs {
 		for _, p := range variants {
-			if len(p.data) > 0 && bytes.Contains(v.data, p.data) {
+			if len(p.data) == 0 {
+				continue
+			}
+			if p.label == "utf8" && n.contains(v.data, p.data) || p.label != "utf8" && bytes.Contains(v.data, p.data) {
 				return v.label + "/" + p.label
 			}
 		}
@@ -425,7 +477,7 @@ func (n needle) find(vs []view) string {
 		lowered = append(lowered, view{v.label, asciiLower(v.data)})
 	}
 	for _, v := range lowered {
-		if bytes.Contains(v.data, ln) {
+		if n.contains(v.data, ln) {
 			return v.label + "/case-insensitive"
 		}
 		if u := utf16Bytes(string(ln), false); bytes.Contains(v.data, u) {

@@ -229,6 +229,9 @@ func Describe(p *Principal) PrincipalBrief { return brief(p) }
 // Path returns the path of the evaluated object.
 func (e *Evaluator) Path() string { return e.o.Path }
 
+// Object returns the evaluated object with its containers.
+func (e *Evaluator) Object() *Object { return e.o }
+
 // After returns the evaluator as it would be after a removal.
 func (e *Evaluator) After(rm Removal) *Evaluator {
 	return e.WithoutGrants(rm.Grants...).WithGraph(e.g.Without(rm.Memberships...))

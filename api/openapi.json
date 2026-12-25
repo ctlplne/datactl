@@ -331,23 +331,159 @@
       "Approval": {
         "additionalProperties": false,
         "properties": {
-          "approved_by": {
+          "action": {
+            "enum": [
+              "read",
+              "write",
+              "delete",
+              "admin",
+              "share",
+              "list"
+            ],
             "type": "string"
           },
-          "expires_at": {
+          "asked_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "asked_by": {
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "decision_note": {
+            "type": "string"
+          },
+          "end_note": {
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ended_by": {
             "type": "string"
           },
           "id": {
             "type": "string"
           },
-          "status": {
+          "object_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/PrincipalBrief"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "asked",
+              "approved",
+              "refused",
+              "ended",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
             "type": "string"
           }
         },
         "required": [
           "id",
-          "status"
+          "source_id",
+          "principal",
+          "object_id",
+          "path",
+          "action",
+          "reason",
+          "until",
+          "state",
+          "asked_by",
+          "asked_at"
+        ],
+        "type": "object"
+      },
+      "ApprovalBrief": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "until",
+          "approved_by"
+        ],
+        "type": "object"
+      },
+      "AskApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "write",
+              "delete",
+              "admin",
+              "share",
+              "list",
+              ""
+            ],
+            "type": "string"
+          },
+          "object_id": {
+            "description": "An object, or a container such as a schema, bucket or folder; then everything inside is meant",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "principal_id": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "reason": {
+            "description": "What the identity needs it for",
+            "maxLength": 2000,
+            "minLength": 10,
+            "type": "string"
+          },
+          "until": {
+            "description": "At most a year from now",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "object_id",
+          "action",
+          "reason",
+          "until"
         ],
         "type": "object"
       },
@@ -2338,6 +2474,29 @@
         ],
         "type": "object"
       },
+      "DecisionApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_by": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      },
       "DecisionDecision": {
         "additionalProperties": false,
         "properties": {
@@ -3040,6 +3199,20 @@
         "type": "object"
       },
       "EndInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "EndInBody1": {
         "additionalProperties": false,
         "properties": {
           "note": {
@@ -5823,6 +5996,28 @@
         ],
         "type": "object"
       },
+      "PageApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Approval"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "Pass as after to get the next page; absent on the last page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PageCase": {
         "additionalProperties": false,
         "properties": {
@@ -7481,6 +7676,10 @@
       "Reader": {
         "additionalProperties": false,
         "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/ApprovalBrief",
+            "description": "Somebody responsible wants this access"
+          },
           "columns": {
             "description": "Present when only these columns are readable",
             "items": {
@@ -7802,7 +8001,7 @@
             "type": "string"
           },
           "approval": {
-            "$ref": "#/components/schemas/Approval"
+            "$ref": "#/components/schemas/DecisionApproval"
           },
           "channel": {
             "type": "string"
@@ -10667,6 +10866,491 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/access-approvals": {
+      "get": {
+        "operationId": "list-access-approvals",
+        "parameters": [
+          {
+            "description": "Page size",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Page size",
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "asked",
+                "approved",
+                "refused",
+                "ended",
+                "expired",
+                ""
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "principal",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "object",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageApproval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List accesses that somebody responsible wants",
+        "tags": [
+          "Access"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "access.read"
+      },
+      "post": {
+        "description": "Gives nobody any right. It records why an identity needs the access and until when, so that rules for excess access leave it alone. Somebody else who may approve changes to the source decides.",
+        "operationId": "ask-access-approval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Ask to approve an access that is intended",
+        "tags": [
+          "Access"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "access.read"
+      }
+    },
+    "/api/v1/access-approvals/{id}/decision": {
+      "post": {
+        "operationId": "decide-access-approval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Approve or refuse an intended access",
+        "tags": [
+          "Access"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.approve",
+        "x-datactl-step-up": true
+      }
+    },
+    "/api/v1/access-approvals/{id}/end": {
+      "post": {
+        "description": "The access itself stays. Rules for excess access look at it again.",
+        "operationId": "end-access-approval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take an approval back",
+        "tags": [
+          "Access"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "access.read"
+      }
+    },
     "/api/v1/agents": {
       "get": {
         "operationId": "list-agents",
@@ -26086,7 +26770,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EndInBody"
+                "$ref": "#/components/schemas/EndInBody1"
               }
             }
           },

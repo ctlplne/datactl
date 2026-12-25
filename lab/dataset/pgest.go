@@ -215,10 +215,10 @@ func buildPG(seed uint64, t Tenant, emps, custs []Person) pgEstate {
 	for i, e := range emps {
 		mgr := null()
 		if i > 3 {
-			mgr = c(emps[i%4].EmpID)
+			mgr = ck(emps[i%4].EmpID, "employment.employee_id")
 		}
 		employees.add(ck(e.EmpID, "employment.employee_id"), ck(e.Name.Display, "personal.name"), ck(e.Email, "personal.email"), c(e.Dept), c(e.Title), c(e.HireDate), mgr)
-		payroll.add(c(e.EmpID), ck(e.IBAN, "financial.iban"), ck(itoa(e.Salary), "employment.compensation"), ck(itoa(e.Bonus), "employment.compensation"), ck(e.NatID, t.NatID), c("2025-09"))
+		payroll.add(ck(e.EmpID, "employment.employee_id"), ck(e.IBAN, "financial.iban"), ck(itoa(e.Salary), "employment.compensation"), ck(itoa(e.Bonus), "employment.compensation"), ck(e.NatID, t.NatID), c("2025-09"))
 	}
 
 	refs := newTable("reference_numbers", "operational numbers that only look sensitive; owner: engineering@"+t.Domain, taxonomy.TierInternal,

@@ -42,6 +42,7 @@ func decodeCursor(s string) string {
 
 // Register adds the access operations to the API.
 func (s *Service) Register(a *api.API) {
+	s.registerApprovals(a)
 	const tag = "Access"
 	type readersIn struct {
 		api.PathID

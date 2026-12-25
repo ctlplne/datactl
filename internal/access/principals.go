@@ -278,6 +278,7 @@ func (s *Service) Reaches(ctx context.Context, p *authn.Principal, id ids.UUID, 
 type Sum struct {
 	Restricted   int
 	Confidential int
+	Approved     int       // left out, because somebody responsible wants it
 	Examples     []Reached // the first few, most sensitive first
 	Complete     bool      // false when the source was too large to look at everything
 }
@@ -287,8 +288,9 @@ const (
 	sumExamples = 10
 )
 
-// SumOf counts the sensitive objects of a source that an identity can act on.
-func SumOf(ctx context.Context, tx db.Tx, g *Graph, who ids.UUID, action string) (*Sum, error) {
+// SumOf counts the sensitive objects of a source that an identity can act on
+// without an approval.
+func SumOf(ctx context.Context, tx db.Tx, g *Graph, who ids.UUID, action string, approved *Approvals) (*Sum, error) {
 	out := &Sum{Complete: true}
 	p := g.principals[who]
 	if p == nil {
@@ -321,6 +323,10 @@ func SumOf(ctx context.Context, tx db.Tx, g *Graph, who ids.UUID, action string)
 				e := evs[o.ID]
 				a := e.For(p)
 				if stateRank[a.State] < stateRank[Possible] {
+					continue
+				}
+				if approved.Of(who, o, action) != nil {
+					out.Approved++
 					continue
 				}
 				if tier == "restricted" {

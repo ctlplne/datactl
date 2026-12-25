@@ -83,6 +83,7 @@ type Trial struct {
 	p        *product
 	measures map[string]any
 	leaked   string // card number the model double invents
+	onStop   []func()
 }
 
 func (t *Trial) path(parts ...string) string {
@@ -214,6 +215,9 @@ func (t *Trial) cleanup() {
 		if err := t.p.stop(30 * time.Second); err != nil {
 			t.logf("stopping the product: %v", err)
 		}
+	}
+	for _, f := range t.onStop {
+		f()
 	}
 	if t.estate != nil {
 		if _, err := t.estate.Down(ctx, false); err != nil {

@@ -239,6 +239,28 @@ func (f *fixture) run(ex Expectation) *Verdict {
 	return &rep.Expectations[0]
 }
 
+// TestShortNumbersStandForThemselves finds an amount wherever somebody could
+// read it, and not in digests, identifiers and fractions that happen to hold
+// the same digits.
+func TestShortNumbersStandForThemselves(t *testing.T) {
+	n := needle{label: "bonus", value: []byte("850000")}
+	for _, leak := range []string{"850000", `{"bonus":850000}`, "a,850000,b", "EUR850000", "850000EUR", "id=850000;", "bonus 850000.", "x850000y", "-850000", "abc850000", "2025-850000-x", "'850000'", "850000.00"} {
+		if n.find(views([]byte(leak), 1)) == "" {
+			t.Errorf("not found in %q", leak)
+		}
+	}
+	for _, chance := range []string{"0.850000238418579", "18500001", "1850000", "8500001", `\\x350164aa11365bfa666a4c61c10bdc3068ce8fcf218485e94850000d586fe012`, "01a2ac74-dfd6-704a-8b13-5d850000e9a5"} {
+		if got := n.find(views([]byte(chance), 1)); got != "" {
+			t.Errorf("%q counts as %s", chance, got)
+		}
+	}
+	// Longer values are searched everywhere, digests included.
+	long := needle{label: "card", value: []byte("4929123456781234")}
+	if long.find(views([]byte("aa4929123456781234ff"), 1)) == "" {
+		t.Error("a long number inside a longer token was missed")
+	}
+}
+
 func TestVerifyAgainstDatasetAndOracle(t *testing.T) {
 	f := newFixture(t)
 	id := f.val("customer_id")

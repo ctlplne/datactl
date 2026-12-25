@@ -97,6 +97,7 @@ type world struct {
 	cases    *cases.Service
 	owners   *stewards.Service
 	changes  *changes.Service
+	access   *access.Service
 	exec     *scan.Executor
 	handlers map[string]jobs.Handler
 	office   *office
@@ -125,7 +126,8 @@ func newWorld(t *testing.T, lines ...string) *world {
 		w.handlers = w.changes.Handlers()
 		w.handlers[scan.JobKind] = w.exec.Handle
 		w.handlers[cases.JobEvaluate] = w.cases.Handle
-		return []api.Extension{&sources.Service{DB: e.DB, Keys: e.Keys, Exec: w.exec}, &access.Service{DB: e.DB}, w.owners, w.changes, w.cases,
+		w.access = &access.Service{DB: e.DB, Changed: look, Now: now}
+		return []api.Extension{&sources.Service{DB: e.DB, Keys: e.Keys, Exec: w.exec}, w.access, w.owners, w.changes, w.cases,
 			&explorer.Service{DB: e.DB, Attention: []explorer.AttentionSource{w.cases.Attention}}}
 	})
 	w.admin = w.Admin(t)
@@ -562,6 +564,59 @@ func TestLivingWithAProblem(t *testing.T) {
 	c = w.get(c.ID)
 	if c.State != "open" || c.Exception != nil || !slices.Contains(events(c), "exception_ended") {
 		t.Errorf("after the end: %s %v", c.State, events(c))
+	}
+}
+
+// TestIntendedAccess separates what an agent needs from what it has by
+// mistake. The case is about the rest, and comes back when the intention ends.
+func TestIntendedAccess(t *testing.T) {
+	w := newWorld(t, append(company, "agent on payroll-forms.csv")...)
+	dana := w.join("dana", nil, "data_owner")
+	analyst := w.join("ana", nil, "security_analyst")
+	w.own("owner", "dana")
+	w.agent("agent")
+	c := w.find("exposure")
+	if c.Facts.Restricted != 2 {
+		t.Fatalf("the agent reads %d restricted files", c.Facts.Restricted)
+	}
+	ask := map[string]any{"principal_id": w.id("principals", "prn", "agent"), "object_id": w.id("objects", "obj", "payroll-forms.csv"), "action": "read", "reason": "It fills in these forms for people who ask.", "until": time.Now().Add(w.skew + 60*24*time.Hour)}
+	var a access.Approval
+	analyst.Must("POST", "/api/v1/access-approvals", ask, &a)
+	if status, code := analyst.Do("POST", "/api/v1/access-approvals", ask, nil); status != http.StatusConflict || code != "wrong_state" {
+		t.Errorf("asking twice: %d %s", status, code)
+	}
+	w.work()
+	if c = w.get(c.ID); c.Facts.Restricted != 2 {
+		t.Errorf("a wish nobody approved counts: %+v", c.Facts)
+	}
+	if status, _ := analyst.Do("POST", "/api/v1/access-approvals/"+a.ID+"/decision", map[string]any{"approve": true, "note": ""}, nil); status != http.StatusForbidden {
+		t.Errorf("an analyst approves: %d", status)
+	}
+	dana.Enroll()
+	dana.Must("POST", "/api/v1/access-approvals/"+a.ID+"/decision", map[string]any{"approve": true, "note": "Needed for the forms."}, &a)
+	w.work()
+	if c = w.get(c.ID); c.Facts.Restricted != 1 || !strings.Contains(c.Title, "1 restricted object") || !slices.Contains(events(c), "changed") || c.State != "open" {
+		t.Errorf("after the approval: %s %+v %v", c.Title, c.Facts, events(c))
+	}
+	var r access.ObjectAccess
+	analyst.Must("GET", "/api/v1/objects/"+w.id("objects", "obj", "payroll-forms.csv")+"/access", nil, &r)
+	if len(r.Items) != 1 || r.Items[0].Approval == nil || r.Items[0].Approval.By != "Person dana@halden.example" {
+		t.Errorf("the reader is not shown as approved: %+v", r.Items)
+	}
+	estate.Edit("no support in finance")
+	w.skew += time.Hour
+	w.scan()
+	if c = w.get(c.ID); c.State != "verified" || !strings.Contains(c.Events[len(c.Events)-1].Note, "1 access that remains was approved") {
+		t.Errorf("after the repair: %s %+v", c.State, c.Events[len(c.Events)-1])
+	}
+	// The intention ends, and the access is excess again.
+	w.skew += 61 * 24 * time.Hour
+	if n, err := w.access.Expire(context.Background(), w.tenant); err != nil || n != 1 {
+		t.Fatalf("%d approvals expired: %v", n, err)
+	}
+	w.work()
+	if c = w.get(c.ID); c.State != "open" || c.Reopened != 1 || c.Facts.Restricted != 1 {
+		t.Errorf("after the approval ended: %s, reopened %d, %+v", c.State, c.Reopened, c.Facts)
 	}
 }
 

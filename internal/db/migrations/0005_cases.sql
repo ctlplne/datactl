@@ -105,6 +105,36 @@ CREATE TABLE datactl.case_links (
 CREATE INDEX case_links_ref ON datactl.case_links (tenant_id, type, ref);
 CALL datactl.protect('datactl.case_links');
 
+-- Accesses that somebody responsible wants, with a reason and an end. They
+-- give nobody a right. Rules for excess access leave them alone.
+CREATE TABLE datactl.access_approvals (
+  tenant_id      uuid NOT NULL,
+  id             uuid NOT NULL,
+  source_id      uuid NOT NULL,
+  principal_id   uuid NOT NULL,
+  object_id      uuid NOT NULL,
+  action         text NOT NULL CHECK (action IN ('read','write','delete','admin','share','list')),
+  reason         text NOT NULL,
+  until          timestamptz NOT NULL,
+  state          text NOT NULL DEFAULT 'asked' CHECK (state IN ('asked','approved','refused','ended','expired')),
+  asked_by       uuid NOT NULL,
+  asked_at       timestamptz NOT NULL,
+  decided_by     uuid,
+  decided_at     timestamptz,
+  decision_note  text NOT NULL DEFAULT '',
+  ended_by       uuid,
+  ended_at       timestamptz,
+  end_note       text NOT NULL DEFAULT '',
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, source_id) REFERENCES datactl.sources ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, principal_id) REFERENCES datactl.principals ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, object_id) REFERENCES datactl.objects ON DELETE CASCADE,
+  CHECK (decided_by IS NULL OR decided_by <> asked_by)
+);
+CREATE UNIQUE INDEX access_approvals_current ON datactl.access_approvals (tenant_id, principal_id, object_id, action) WHERE state IN ('asked','approved');
+CREATE INDEX access_approvals_source ON datactl.access_approvals (tenant_id, source_id) WHERE state = 'approved';
+CALL datactl.protect('datactl.access_approvals');
+
 -- Escalation plans by severity. The newest one in effect counts for new cases.
 -- An open case keeps the plan it started with.
 CREATE TABLE datactl.case_plans (

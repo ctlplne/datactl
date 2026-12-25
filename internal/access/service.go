@@ -29,7 +29,10 @@ func init() {
 
 // Service answers access questions.
 type Service struct {
-	DB *db.DB
+	DB  *db.DB
+	Now func() time.Time
+	// Changed hears when an approval changes what counts as excess in a source.
+	Changed func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
 
 	mu     sync.Mutex
 	graphs map[graphKey]*Graph
@@ -131,6 +134,7 @@ type Reader struct {
 	Paths      int            `json:"paths" doc:"Number of ways that lead there"`
 	Since      time.Time      `json:"since" doc:"When datactl first saw the grant of the shortest way"`
 	LastUsed   *time.Time     `json:"last_used,omitempty" doc:"Last observed use; absent when the source reports no activity"`
+	Approval   *ApprovalBrief `json:"approval,omitempty" doc:"Somebody responsible wants this access"`
 }
 
 // ObjectAccess answers who can reach an object.
@@ -193,10 +197,20 @@ func (s *Service) Readers(ctx context.Context, p *authn.Principal, object ids.UU
 		if err != nil {
 			return err
 		}
+		approved, err := LoadApprovals(ctx, tx, e.g.Source, s.now())
+		if err != nil {
+			return err
+		}
 		for i := range out.Items {
-			if t, ok := used[out.Items[i].Principal.ID]; ok {
-				out.Items[i].LastUsed = &t
+			r := &out.Items[i]
+			if t, ok := used[r.Principal.ID]; ok {
+				r.LastUsed = &t
 			}
+			who, err := ids.Parse("prn", r.Principal.ID)
+			if err != nil {
+				return err
+			}
+			r.Approval = approved.Of(who, e.o, q.Action)
 		}
 		return nil
 	})

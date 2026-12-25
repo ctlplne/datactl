@@ -199,7 +199,7 @@ func (s *Service) Evaluate(ctx context.Context, tenant, source ids.UUID) (*Repor
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('cases/' || $1, 0))", source.String()); err != nil {
 			return err
 		}
-		l := &look{s: s, tx: tx, source: source, looked: map[string]bool{}}
+		l := &look{s: s, tx: tx, source: source, looked: map[string]bool{}, wanted: map[string]int{}}
 		if err := l.run(ctx); err != nil {
 			return err
 		}
@@ -216,8 +216,10 @@ type look struct {
 	name     string
 	accessAt *time.Time // when the permissions were last read completely
 	graph    *access.Graph
+	approved *access.Approvals
 	signals  []signal
 	looked   map[string]bool // rules whose silence means that a problem is gone
+	wanted   map[string]int  // by signal key: accesses left out because somebody approved them
 }
 
 func (l *look) add(x signal) { l.signals = append(l.signals, x) }
@@ -237,6 +239,9 @@ func (l *look) run(ctx context.Context) error {
 	}
 	if l.accessAt != nil {
 		if l.graph, err = access.LoadGraph(ctx, l.tx, l.source, time.Time{}); err != nil {
+			return err
+		}
+		if l.approved, err = access.LoadApprovals(ctx, l.tx, l.source, l.s.now()); err != nil {
 			return err
 		}
 		for _, f := range []func(context.Context) error{l.everyone, l.agents, l.newAccess} {
@@ -272,12 +277,13 @@ func (l *look) factsOf(sum *access.Sum) Facts {
 func (l *look) everyone(ctx context.Context) error {
 	l.looked[ruleEveryone] = true
 	for _, p := range l.graph.Principals(func(p *access.Principal) bool { return p.Broad() }) {
-		sum, err := access.SumOf(ctx, l.tx, l.graph, p.ID, "read")
+		sum, err := access.SumOf(ctx, l.tx, l.graph, p.ID, "read", l.approved)
 		if err != nil {
 			return err
 		}
 		n := sum.Restricted + sum.Confidential
 		if n == 0 {
+			l.wanted[ruleEveryone+"/"+l.source.String()+"/"+p.ID.String()] = sum.Approved
 			continue
 		}
 		who, severity := "Everybody at "+l.name, "medium"
@@ -324,11 +330,12 @@ func (l *look) agents(ctx context.Context) error {
 		return err
 	}
 	for _, p := range l.graph.Principals(func(p *access.Principal) bool { return p.Kind == "agent" || names[p.ID] != "" }) {
-		sum, err := access.SumOf(ctx, l.tx, l.graph, p.ID, "read")
+		sum, err := access.SumOf(ctx, l.tx, l.graph, p.ID, "read", l.approved)
 		if err != nil {
 			return err
 		}
 		if sum.Restricted == 0 {
+			l.wanted[ruleAgent+"/"+l.source.String()+"/"+p.ID.String()] = sum.Approved
 			continue
 		}
 		name := names[p.ID]
@@ -337,7 +344,7 @@ func (l *look) agents(ctx context.Context) error {
 		}
 		l.add(signal{key: ruleAgent + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleAgent, kind: "exposure", severity: "high", target: "source", targetID: l.source, facts: l.factsOf(sum),
 			title:   "The agent " + name + " can read " + things(sum.Restricted, "restricted object") + " in " + l.name,
-			summary: "It signs in as " + p.Name + " and reads the source directly, so no policy at the gateway applies. Look at why it can, and end the way that it does not need."})
+			summary: "It signs in as " + p.Name + " and reads the source directly, so no policy at the gateway applies. End the ways it does not need. If it needs one, have somebody responsible approve that access."})
 	}
 	return nil
 }
@@ -370,10 +377,14 @@ func (l *look) newAccess(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	ok, err := l.intended(ctx, im)
+	if err != nil {
+		return err
+	}
 	who, what := map[string]string{}, map[string]string{}
 	f := Facts{AtLeast: !im.Complete || im.Total > len(im.Losses) || len(rm.Memberships) == newMost || len(rm.Grants) == newMost}
 	for _, x := range im.Losses {
-		if x.Tier != "restricted" || x.After == access.Allowed { // it had the access before as well
+		if x.Tier != "restricted" || x.After == access.Allowed || ok[x.Principal.ID+x.Object] { // it had the access before, or somebody wants it
 			continue
 		}
 		who[x.Principal.ID], what[x.Object] = x.Principal.Name, x.Path
@@ -396,6 +407,39 @@ func (l *look) newAccess(ctx context.Context) error {
 		title:   subject + can + things(len(what), "restricted object") + " in " + l.name,
 		summary: "Permissions that were added since the last look make this possible. Decide whether it was intended."})
 	return nil
+}
+
+// intended finds the new accesses that somebody responsible has approved.
+func (l *look) intended(ctx context.Context, im *access.Impact) (map[string]bool, error) {
+	out := map[string]bool{}
+	var objects []ids.UUID
+	for _, x := range im.Losses {
+		o, err := ids.Parse("obj", x.Object)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(objects, o) {
+			objects = append(objects, o)
+		}
+	}
+	evs, err := access.Evaluators(ctx, l.tx, l.graph, objects, "read", time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range im.Losses {
+		o, err := ids.Parse("obj", x.Object)
+		if err != nil {
+			return nil, err
+		}
+		who, err := ids.Parse("prn", x.Principal.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ev := evs[o]; ev != nil && l.approved.Of(who, ev.Object(), "read") != nil {
+			out[x.Principal.ID+x.Object] = true
+		}
+	}
+	return out, nil
 }
 
 func (l *look) unowned(ctx context.Context) error {
@@ -543,7 +587,7 @@ func (s *Service) settle(ctx context.Context, tx db.Tx, tenant ids.UUID, l *look
 			err = s.stillThere(ctx, tx, tenant, l, c)
 		} else {
 			r.Solved++
-			err = s.solved(ctx, tx, tenant, c)
+			err = s.solved(ctx, tx, tenant, c, l.wanted[o.key])
 		}
 		if err != nil {
 			return err
@@ -586,6 +630,12 @@ func (s *Service) signal(ctx context.Context, tx db.Tx, tenant ids.UUID, l *look
 		return err
 	}
 	now := s.now()
+	// What people were told has changed. Say so, better or worse.
+	if c.closedAt == nil && !event && c.title != x.title {
+		if err := s.event(ctx, tx, tenant, c.id, ids.Nil, "changed", x.title, nil); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, "UPDATE cases SET title = $1, summary = $2, facts = $3, last_seen_at = $4, checked_at = $4, present = true, signal_key = $5 WHERE id = $6", clip(x.title, 290), clip(x.summary, 4000), facts, now, x.key, c.id.String()); err != nil {
 		return err
 	}
@@ -639,15 +689,19 @@ func (s *Service) stillThere(ctx context.Context, tx db.Tx, tenant ids.UUID, l *
 
 // solved closes a case because a look at the facts shows that the problem is
 // gone. Nothing else does that.
-func (s *Service) solved(ctx context.Context, tx db.Tx, tenant ids.UUID, c *row) error {
+func (s *Service) solved(ctx context.Context, tx db.Tx, tenant ids.UUID, c *row, wanted int) error {
 	now := s.now()
 	if _, err := tx.Exec(ctx, "UPDATE cases SET state = 'verified', present = false, checked_at = $1, closed_at = $1, next_at = NULL, answer_by = NULL, exception_until = NULL WHERE id = $2", now, c.id.String()); err != nil {
 		return err
 	}
-	if err := s.event(ctx, tx, tenant, c.id, ids.Nil, "verified", "A fresh look shows that the problem is gone.", nil); err != nil {
+	why := "A fresh look shows that the problem is gone."
+	if wanted > 0 {
+		why = "A fresh look finds nothing that nobody wants. " + many(wanted, "access that remains was approved.", "accesses that remain were approved.")
+	}
+	if err := s.event(ctx, tx, tenant, c.id, ids.Nil, "verified", why, nil); err != nil {
 		return err
 	}
-	if err := s.informHolder(ctx, tx, tenant, c, fmt.Sprintf("r%d/verified", c.round), "A fresh look shows that the problem is gone. The case is closed."); err != nil {
+	if err := s.informHolder(ctx, tx, tenant, c, fmt.Sprintf("r%d/verified", c.round), why+" The case is closed."); err != nil {
 		return err
 	}
 	if err := s.tellRooms(ctx, tx, tenant, c, "resolve", fmt.Sprintf("r%d/closed", c.round), "A fresh look shows that the problem is gone."); err != nil {

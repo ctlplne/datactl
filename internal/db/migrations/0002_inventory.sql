@@ -205,7 +205,7 @@ CREATE TABLE datactl.findings (
   field          text NOT NULL DEFAULT '',
   class_id       text NOT NULL,
   tier           text NOT NULL,
-  confidence     real NOT NULL,
+  confidence     double precision NOT NULL,
   occurrences    bigint NOT NULL,
   distinct_count bigint,
   distinct_exact boolean NOT NULL DEFAULT false,

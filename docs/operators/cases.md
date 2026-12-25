@@ -38,6 +38,16 @@ If a role is not filled or the person is away, the next step starts at once. You
 
 You can hand a case to somebody else, who then has to take it. If you cannot fix it now, ask for an **exception** with a date and a reason. Somebody else who may approve changes to that data decides, and the case returns on that date.
 
+## When an access is intended
+
+Some identities need sensitive data to do their job. A support agent may have to read the customer table and has no business with payroll. Say so, and the case is about the rest:
+
+1. Ask to approve the access for one identity, one object or container, and one action, with a reason and an end date of at most a year (`POST /api/v1/access-approvals`).
+2. Somebody else who may approve changes to that source decides, usually the data owner.
+3. Rules for excess access leave it alone from then on. Lists of readers show who approved it, why and until when.
+
+An approval gives nobody a right. When it ends or is taken back, the access counts as excess again and the case returns.
+
 ## What the states mean
 
 | State | Meaning |
