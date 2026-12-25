@@ -7,7 +7,7 @@ sensitive. It exists to catch detectors that only work on the wording their
 author had in mind.
 
 ```
-datactl-lab documents generate --out DIR --labels DIR --seed N --split dev|test|blind
+datactl-lab documents generate --out DIR --labels DIR --seed N --split dev|test|blind|practice
 datactl-lab documents verify   --out DIR --labels DIR
 datactl-lab documents describe --labels DIR
 ```
@@ -59,19 +59,8 @@ to read it. Rules for using it:
   2 percent of the six word runs of its prose may occur anywhere in the `dev`
   or the `test` split (the test compares against every file of those splits
   and prints counts only).
-- It has its own document types (more than 120), none of which is a
-  rewording of a dev or test type, written in many hands (terse, chatty,
-  bureaucratic, dictated, second-language, hurried with typos, two languages
-  in one file) and in all 15 language tags with at least 40 files in each
-  language other than English. At least 180 files contain nothing sensitive.
-  A fifth or more of the files are look-alikes: public notices, teaching
-  material, templates, price lists, fixtures, version numbers, published
-  addresses, masked card numbers, check-digit numbers of parcels and parts,
-  press releases about completed deals, health and contract law teaching text.
-- Document formats added: Jupyter notebooks (`ipynb`), Terraform (`tf`), shell
-  (`sh`), `env` and `pem`/`key` files, CSV and TSV without a header line,
-  workbooks with five report lines above the grid, and a chat export in JSON
-  and NDJSON.
+- It has its own document types in all 15 language tags. What they are is not
+  told here, because the people who read this page tune detectors.
 
 Cases left out of the labels on purpose, because reasonable people differ:
 a blank contract template (is it contract text?), a public terms of service,
@@ -83,6 +72,29 @@ language files with a distinctive line are labelled). A statement about a
 named person's health, religion, politics, nationality or orientation is
 labelled whether the person is a colleague, a pupil or a respondent of a
 survey, because the document names them.
+
+## The practice split
+
+A fourth split, `practice`, exists to be read and tuned against. It was
+written after detectors had learned the wording of the other splits, by an
+author who read neither the detectors nor their tests nor the prose of the
+other splits. Its sources are the `practice_*.go` files.
+
+- About 250 document types and 2,600 files per seed; more than four in ten
+  hold nothing sensitive and are full of things that look as if they did:
+  order, consignment and meter numbers that pass check digits, IMEIs in stock
+  lists, hashes and digests, vessels, drugs, streets and companies with
+  people's names, published donation accounts, documented test values, the
+  word "password" in manuals and medical words about machines.
+- Each common sensitive class is written in at least twelve ways (label before
+  or after, table, sentence, abbreviation, other language, label and value on
+  separate lines, mistyped label, inside a longer identifier, context without
+  a label). The `practice_ways_*.go` files hold them, and a test proves that
+  every one reaches a document.
+- Every language tag, the text of scanned pages with recognition errors, and
+  archives of several files.
+- Not asserted: the authors in a reference list, and whatever a file holds
+  besides its expected classes and listed look-alikes.
 
 ## What is in a split
 
