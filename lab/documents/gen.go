@@ -228,8 +228,8 @@ func Generate(out, labelsDir string, seed uint64, split string) error {
 	if err := checkDirs(out, labelsDir); err != nil {
 		return err
 	}
-	if split != "dev" && split != "test" {
-		return fmt.Errorf("--split must be dev or test, got %q", split)
+	if split != "dev" && split != "test" && split != "blind" {
+		return fmt.Errorf("--split must be dev, test or blind, got %q", split)
 	}
 	files, err := Build(seed, split)
 	if err != nil {

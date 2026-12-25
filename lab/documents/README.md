@@ -7,7 +7,7 @@ sensitive. It exists to catch detectors that only work on the wording their
 author had in mind.
 
 ```
-datactl-lab documents generate --out DIR --labels DIR --seed N --split dev|test
+datactl-lab documents generate --out DIR --labels DIR --seed N --split dev|test|blind
 datactl-lab documents verify   --out DIR --labels DIR
 datactl-lab documents describe --labels DIR
 ```
@@ -37,6 +37,52 @@ entry or file is the lab clock (2025-10-01T09:00:00Z).
   of the six word runs of the test split's prose types also occur in the dev
   split. Tune detectors against `dev`. Measure on `test`, once, and do not
   edit a detector in response to a single test file.
+
+## The blind split
+
+A third split, `blind`, measures detectors once on documents nobody tuned
+them against. It was written after `dev` and `test` were closed, by an
+examiner who did not read the detectors, the parser, the qualification
+corpus, the lab's reference corpus or the prose of the other two splits, and
+who never ran the product on it. Its prose lives in files whose names start
+with `blind_` (`blind_machinery.go`, `blind_slots.go`, `blind_packs.go`,
+`blind_*.go`); each carries a header asking people who work on detectors not
+to read it. Rules for using it:
+
+- Do not read `blind_*.go`, do not open the generated blind documents and do
+  not tune against the blind labels. Generate the split, run the product over
+  it, score the findings against the labels, and report the score once. A
+  failure on a blind file is a finding about the detector's generality: fix
+  the cause in a way that also holds on `dev`, never the wording of one file.
+- Tests keep it apart: prose may live only in `blind_*.go` (a test fails when
+  a file without that prefix registers or writes blind content), and less than
+  2 percent of the six word runs of its prose may occur anywhere in the `dev`
+  or the `test` split (the test compares against every file of those splits
+  and prints counts only).
+- It has its own document types (more than 120), none of which is a
+  rewording of a dev or test type, written in many hands (terse, chatty,
+  bureaucratic, dictated, second-language, hurried with typos, two languages
+  in one file) and in all 15 language tags with at least 40 files in each
+  language other than English. At least 180 files contain nothing sensitive.
+  A fifth or more of the files are look-alikes: public notices, teaching
+  material, templates, price lists, fixtures, version numbers, published
+  addresses, masked card numbers, check-digit numbers of parcels and parts,
+  press releases about completed deals, health and contract law teaching text.
+- Document formats added: Jupyter notebooks (`ipynb`), Terraform (`tf`), shell
+  (`sh`), `env` and `pem`/`key` files, CSV and TSV without a header line,
+  workbooks with five report lines above the grid, and a chat export in JSON
+  and NDJSON.
+
+Cases left out of the labels on purpose, because reasonable people differ:
+a blank contract template (is it contract text?), a public terms of service,
+a student number (a look-alike of an employee number, listed as such), a
+salary credit on a bank statement (only the transaction is labelled), a
+company's own bank details, first names written alone, vehicle registration
+plates, and a Terraform or shell file as `ip.source_code` (only programming
+language files with a distinctive line are labelled). A statement about a
+named person's health, religion, politics, nationality or orientation is
+labelled whether the person is a colleague, a pupil or a respondent of a
+survey, because the document names them.
 
 ## What is in a split
 

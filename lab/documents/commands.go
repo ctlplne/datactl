@@ -32,11 +32,11 @@ func Commands() []cli.Command {
 	var ver struct{ out, labels string }
 	var desc struct{ labels string }
 	return []cli.Command{
-		{Name: "documents generate", Summary: "write the labelled document corpus of one split (dev or test) and its labels",
+		{Name: "documents generate", Summary: "write the labelled document corpus of one split (dev, test or blind) and its labels",
 			Flags: func(fs *flag.FlagSet) {
 				fs.StringVar(&gen.out, "out", "", "directory for the documents the product may read")
 				fs.StringVar(&gen.labels, "labels", "", "directory for labels.jsonl; must not be inside --out")
-				fs.StringVar(&gen.split, "split", "dev", "dev or test; people who work on detectors must not read the test split's sources")
+				fs.StringVar(&gen.split, "split", "dev", "dev, test or blind; people who work on detectors must not read the sources of test or blind")
 				fs.Uint64Var(&gen.seed, "seed", 1, "seed; the same seed gives byte-identical output")
 			},
 			Run: func(_ context.Context, _ []string) error {
