@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ulikunitz/xz"
 
 	"github.com/ctlplne/datactl/internal/crypto"
@@ -57,6 +58,7 @@ type Options struct {
 	Bin      string // directory with initdb and postgres, used instead of an archive
 	Download bool   // allow fetching the pinned archive from Maven Central
 	Empty    bool   // leave the database without a schema, for a restore
+	Scratch  bool   // the directory goes away afterwards, so messages do not point into it
 	Log      *slog.Logger
 }
 
@@ -69,7 +71,16 @@ type Instance struct {
 	log      *slog.Logger
 	bin      string
 	password string // of the runtime role
+	logPath  string // where PostgreSQL writes
+	scratch  bool
 }
+
+// patience is how long a server may give no sign of life at start, and tryFor
+// how long one attempt to connect may take. A server that says that it starts
+// or recovers is alive and gets all the time it needs: after a crash it first
+// repeats what was not yet in its files, and somebody who interrupts that makes
+// the next start begin from the same place.
+var patience, tryFor = time.Minute, 5 * time.Second
 
 // Start initialises the data directory on first use and runs the server until
 // Stop. The caller must not be root; PostgreSQL refuses that.
@@ -114,19 +125,19 @@ func Start(ctx context.Context, o Options) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := &Instance{done: make(chan struct{}), log: o.Log, bin: bin, password: appPW,
+	in := &Instance{done: make(chan struct{}), log: o.Log, bin: bin, password: appPW, logPath: filepath.Join(dir, "postgres.log"), scratch: o.Scratch,
 		OwnerDSN: dsn(sock, "datactl", "datactl_owner", ownerPW), AppDSN: dsn(sock, "datactl", db.AppRole, appPW)}
-	admin, logPath := dsn(sock, "postgres", "datactl_owner", ownerPW), filepath.Join(dir, "postgres.log")
+	admin := dsn(sock, "postgres", "datactl_owner", ownerPW)
 	adopted, err := in.adopt(ctx, data, admin)
 	if err != nil {
 		return nil, err
 	}
 	if !adopted {
-		if err := in.launch(data, sock, logPath, env); err != nil {
+		if err := in.launch(data, sock, env); err != nil {
 			return nil, err
 		}
 	}
-	if err := in.prepare(ctx, admin, logPath); err != nil {
+	if err := in.prepare(ctx, admin); err != nil {
 		in.Stop()
 		return nil, err
 	}
@@ -149,14 +160,22 @@ func (in *Instance) OpenForServer(ctx context.Context) error {
 	return db.SetAppPassword(ctx, in.OwnerDSN, in.password)
 }
 
-func (in *Instance) launch(data, sock, logPath string, env []string) error {
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+func (in *Instance) launch(data, sock string, env []string) error {
+	if st, err := os.Stat(in.logPath); err == nil && st.Size() > maxLog {
+		if err := os.Rename(in.logPath, in.logPath+".1"); err != nil {
+			return err
+		}
+	}
+	logFile, err := os.OpenFile(in.logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = logFile.Close() }()
 	args := []string{"-D", data, "-k", sock, "-c", "listen_addresses=", "-c", "unix_socket_permissions=0700",
-		"-c", "log_min_messages=warning", "-c", "shared_buffers=256MB", "-c", "max_connections=60", "-c", "password_encryption=scram-sha-256"}
+		"-c", "log_min_messages=warning", "-c", "shared_buffers=256MB", "-c", "max_connections=60", "-c", "password_encryption=scram-sha-256",
+		// The details of an error quote values, such as the address that is
+		// already in use, and so does the statement that failed.
+		"-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"}
 	cmd := exec.Command(filepath.Join(in.bin, "postgres"), args...) //nolint:gosec // the program was verified or chosen by the operator
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, logFile, logFile
 	// A signal to datactl's terminal must not stop the database first.
@@ -204,6 +223,9 @@ func (in *Instance) adopt(ctx context.Context, data, admin string) (bool, error)
 		if !alive(pid) {
 			return false, nil
 		}
+		if starting(cerr) {
+			end = time.Now().Add(30 * time.Second)
+		}
 		if ctx.Err() != nil || time.Now().After(end) {
 			return false, fmt.Errorf("%s names process %d, which runs but does not answer. If it is not PostgreSQL, remove that file and start again", file, pid)
 		}
@@ -234,34 +256,111 @@ func dsn(sock, database, user, password string) string {
 }
 
 // prepare waits until the server answers and creates the product database.
-func (in *Instance) prepare(ctx context.Context, admin, logPath string) error {
-	deadline := time.Now().Add(60 * time.Second)
+func (in *Instance) prepare(ctx context.Context, admin string) error {
+	conn, err := in.connect(ctx, admin)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	var ok bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'datactl')").Scan(&ok); err != nil {
+		return fmt.Errorf("ask PostgreSQL for its databases: %w", err)
+	}
+	if ok {
+		return nil
+	}
+	// This copies a few megabytes. A slow disk takes as long as it takes.
+	if _, err := conn.Exec(ctx, "CREATE DATABASE datactl"); err != nil {
+		return fmt.Errorf("create the database: %w", err)
+	}
+	return nil
+}
+
+// starting reports whether PostgreSQL itself says that it cannot be used yet.
+func starting(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "57P03" // cannot_connect_now
+}
+
+func (in *Instance) connect(ctx context.Context, admin string) (*pgx.Conn, error) {
+	began := time.Now()
+	sign, told := began, began
 	for {
-		c, cancel := context.WithTimeout(ctx, 3*time.Second)
+		c, cancel := context.WithTimeout(ctx, tryFor)
 		conn, err := pgx.Connect(c, admin)
-		if err == nil {
-			var ok bool
-			err = conn.QueryRow(c, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'datactl')").Scan(&ok)
-			if err == nil && !ok {
-				_, err = conn.Exec(c, "CREATE DATABASE datactl")
-			}
-			_ = conn.Close(c)
-		}
 		cancel()
 		if err == nil {
-			return nil
+			return conn, nil
+		}
+		now := time.Now()
+		if starting(err) {
+			if sign = now; now.Sub(told) >= 10*time.Second {
+				told = now
+				in.log.Info("the private database is still starting; after a crash it first repeats what was not yet in its files", "seconds", int(now.Sub(began).Seconds()))
+			}
+		}
+		pause := 100 * time.Millisecond
+		if now.Sub(began) > 10*time.Second {
+			pause = time.Second
 		}
 		select {
 		case <-in.done:
-			return fmt.Errorf("PostgreSQL stopped during start; see %s", logPath)
+			return nil, in.failed("PostgreSQL stopped during start")
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+			return nil, ctx.Err()
+		case <-time.After(pause):
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("PostgreSQL did not answer within a minute; see %s", logPath)
+		if time.Since(sign) > patience {
+			return nil, in.failed(fmt.Sprintf("PostgreSQL did not answer within %s", patience))
 		}
 	}
+}
+
+// failed says why the server does not run, in the words of PostgreSQL.
+func (in *Instance) failed(what string) error {
+	if why := lastWords(in.logPath); why != "" {
+		what += ": " + why
+	}
+	if in.scratch || in.logPath == "" {
+		return errors.New(what)
+	}
+	return fmt.Errorf("%s; see %s", what, in.logPath)
+}
+
+const maxLog = 10 << 20
+
+// lastWords returns the last fatal message of PostgreSQL's log. Such a message
+// speaks about the host: memory, ports, permissions, damaged files.
+func lastWords(path string) string {
+	f, err := os.Open(path) //nolint:gosec // the log below the data directory
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	const tail = 16 << 10
+	if st, err := f.Stat(); err == nil && st.Size() > tail {
+		if _, err := f.Seek(-tail, io.SeekEnd); err != nil {
+			return ""
+		}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, tail))
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(string(b), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		for _, level := range []string{"FATAL:", "PANIC:"} {
+			_, text, ok := strings.Cut(lines[i], level)
+			if !ok || strings.Contains(text, "the database system is") { // an answer to an early visitor, not a cause
+				continue
+			}
+			if text = strings.TrimSpace(text); len(text) > 300 {
+				text = text[:300]
+			}
+			return text
+		}
+	}
+	return ""
 }
 
 // Stop ends the server cleanly.
