@@ -86,7 +86,7 @@ datactl restore FILE --share share-1 --share share-4 --share share-5 --signer si
   --app-password-file app.password --root-key-file /etc/datactl/root.key --files /etc/datactl/restored
 ```
 
-Add `--checkpoints DIR` if the server wrote audit checkpoints to another system (`checkpoints.dir`). The restore then tells you how many audit records are missing.
+Add `--checkpoints DIR` if the server wrote audit checkpoints to another system (`checkpoints.dir`). The restore then tells you how many audit records are missing. Keep these files: a later evidence bundle declares the hole in the trail, and `datactl-verify --checkpoint` uses them to prove how large it is at least.
 
 The whole file is checked before anything is written, and the data goes in as one transaction. If something is wrong, the database stays empty.
 

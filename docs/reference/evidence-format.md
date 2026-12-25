@@ -186,6 +186,8 @@ The signature is by the key `key_id` of purpose `audit-checkpoint` over the exac
 
 The same statement and signature can be kept outside datactl as a text file of two lines: the statement, then the base64 signature. `datactl-verify --checkpoint` reads that form. An external checkpoint with `seq` beyond `last_seq` shows that the bundle stops too early; one with `seq` between the bounds must match; one before `first_seq` cannot be compared.
 
+**After a restore** the trail goes on from the last record of the backup, so numbers that the lost installation had used are used again. An event with the action `installation.restore` and the target type `installation` marks the place; its `detail.last_seq` is the last number of the backup and equals its own `seq` minus one. It is never withheld. An external checkpoint whose `seq` is not below that of such an event, and whose `at` is before the event's `at`, belongs to the lost part. It cannot match and is no sign of tampering: it proves that at least the records from there to its `seq` existed and are missing. A checkpoint that was signed after the restore, or for a number before it, is compared as usual.
+
 ### 6.4 `changes.jsonl` (`datactl.change/v1`)
 
 One line per change, ordered by `id`. Free text typed by people (titles, reasons, notes) is never included; `title_digest` and `reason_digest` are `sha256:` digests of that text so that someone who is shown the text elsewhere can match it.
@@ -272,6 +274,7 @@ Plain language: what the bundle contains, what is missing, and what a valid sign
 | `audit.outside_range` | `count` | The requested scope matched no audit event; `count` events exist and none is included. Only for a bundle whose `audit.events` is 0. |
 | `audit.after_range` | `from_seq` | Events exist after `last_seq`. `from_seq` equals `last_seq + 1`. |
 | `audit.withheld` | `reason`, `count` | `count` withheld records with that `reason`. Equal to the number of such lines. Required for every reason that occurs. |
+| `audit.restored` | `seq`, `restored_at`, `snapshot_at`, `known_seq` | The installation was restored from a backup. Whatever was recorded between the backup (`snapshot_at`) and the restore (`restored_at`) was lost with the old installation. The event at `seq` has the action `installation.restore`, `restored_at` equals its `at` and `snapshot_at` its `detail.snapshot_at`. `known_seq` is optional: a checkpoint outside datactl proved that the lost trail reached at least this number. Required for every such event in the run. |
 | `audit.truncated` | `limit`, `after_seq` | The run was cut after `limit` events at `after_seq`. `events` equals `limit`. |
 | `audit.unanchored` | `from_seq`, `count` | Events from `from_seq` to `last_seq` are not covered by an included checkpoint. Let *C* be the greatest checkpoint `seq` in the bundle. Required when there is no checkpoint (then `from_seq` is `first_seq`) or *C* is below `last_seq` (then `from_seq` is *C*+1). `count` is `last_seq - from_seq + 1`. |
 | `checkpoints.truncated`, `changes.truncated`, `decisions.truncated`, `policies.truncated`, `cases.truncated`, `ownership.truncated`, `approvals.truncated` | `limit` | The section stopped at `limit` records; `records` of that file equals `limit`. |

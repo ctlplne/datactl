@@ -97,6 +97,7 @@ Each finding has a stable code. These are the ones you are likely to see.
 | `chain.tenant` | A record belongs to another tenant than the bundle. |
 | `checkpoint.mismatch` | A signed checkpoint says the chain had another hash at that point. Records changed after the checkpoint was signed. |
 | `checkpoint.not_reached` | A checkpoint you kept is further along than the end of the bundle. Records at the end are missing. |
+| `checkpoint.lost_in_restore` | No error. The installation was restored from a backup, and the checkpoint you kept is from the time that was lost. The text says how many records are missing at least. |
 | `change.digest` | The plan in the bundle is not the plan whose digest the approver saw. |
 | `change.missing` | The audit log mentions a change that is not in the bundle's list of changes. |
 | `gap.undeclared`, `gap.mismatch` | Something is missing, or a declared gap does not match what is in the bundle. |

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,6 +145,16 @@ type verifier struct {
 	policies   map[string]policyFile
 	noted      map[string]bool
 	subjects   map[string]*subject // by the type of an audit target
+	restores   []restored
+}
+
+// restored is a record that says that the installation came back from a backup.
+// The trail before it ends where the backup ended. What was recorded after
+// that was lost with the old installation, and its numbers were used again.
+type restored struct {
+	seq          int64
+	at, snapshot string
+	when         time.Time
 }
 
 type policyFile struct {
@@ -705,6 +716,7 @@ func (v *verifier) checkChain() {
 			Hash   string `json:"hash"`
 			Reason string `json:"reason"`
 			At     string `json:"at"`
+			Action string `json:"action"`
 			Target struct {
 				Type string `json:"type"`
 				ID   string `json:"id"`
@@ -727,6 +739,9 @@ func (v *verifier) checkChain() {
 			sum := sha256.Sum256(line)
 			hash = hex.EncodeToString(sum[:])
 			v.checkEvent(n, probe.Target.Type, probe.Target.ID, probe.At)
+			if probe.Action == "installation.restore" && probe.Target.Type == "installation" {
+				v.noteRestore(n, line, probe.Seq, probe.At)
+			}
 		case schemaWithheld:
 			if !hex64.MatchString(probe.Hash) {
 				report("chain.stub", "Line %d is a withheld record without a valid hash.", n)
@@ -760,6 +775,40 @@ func (v *verifier) checkChain() {
 	if broken > 20 {
 		v.fail("chain.link", "audit.jsonl", "%d more problems in the chain are not listed.", broken-20)
 	}
+}
+
+// noteRestore reads a record of a restore. It must follow the last record of
+// the backup directly, or something between them is missing.
+func (v *verifier) noteRestore(n int64, line []byte, seq int64, at string) {
+	var ev struct {
+		Detail struct {
+			LastSeq    int64  `json:"last_seq"`
+			SnapshotAt string `json:"snapshot_at"`
+		} `json:"detail"`
+	}
+	jsonErr := json.Unmarshal(line, &ev)
+	when, err := time.Parse(time.RFC3339Nano, at)
+	_, snapErr := time.Parse(time.RFC3339Nano, ev.Detail.SnapshotAt)
+	if jsonErr != nil || err != nil || snapErr != nil || ev.Detail.LastSeq != seq-1 {
+		v.fail("chain.restore", "audit.jsonl", "Line %d (sequence %d) records a restore from a backup that does not end at the record before it.", n, seq)
+		return
+	}
+	v.restores = append(v.restores, restored{seq: seq, at: at, snapshot: ev.Detail.SnapshotAt, when: when})
+}
+
+// lostIn finds the restore that a checkpoint does not survive: it was signed
+// before the restore, for a number that the trail reached again only after it.
+func (v *verifier) lostIn(c *checkpoint) *restored {
+	at, err := time.Parse(time.RFC3339Nano, c.At)
+	if err != nil {
+		return nil
+	}
+	for i := range v.restores {
+		if r := &v.restores[i]; c.Seq >= r.seq && at.Before(r.when) {
+			return r
+		}
+	}
+	return nil
 }
 
 // statementKey finds the key that checks a checkpoint and says how far it is trusted.
@@ -879,6 +928,10 @@ func (v *verifier) checkExternal() {
 		where := "External checkpoint " + e.name
 		c, ok := v.checkStatement(where, "", e.statement, e.signature)
 		if c == nil || !ok {
+			continue
+		}
+		if r := v.lostIn(c); r != nil {
+			v.add(sevNote, "checkpoint.lost_in_restore", "", "%s covers sequence %d and was signed at %s, before the installation was restored at %s. It shows that at least the records %d to %d were lost: they were written after the backup of %s.", where, c.Seq, c.At, r.at, r.seq, c.Seq, r.snapshot)
 			continue
 		}
 		switch {
@@ -1151,6 +1204,23 @@ func (v *verifier) checkGaps() {
 	if g := one("audit.outside_range"); g != nil && a.Events != 0 {
 		mismatch("audit.outside_range", "it is only for a bundle without audit records.")
 	}
+	// Restores: each one in the trail is declared, and each one declared is in
+	// the trail.
+	said := map[int64]bool{}
+	for _, g := range declared["audit.restored"] {
+		n, _ := intOf(g, "seq")
+		i := slices.IndexFunc(v.restores, func(r restored) bool { return r.seq == n })
+		if i < 0 || said[n] || g["snapshot_at"] != v.restores[i].snapshot || g["restored_at"] != v.restores[i].at {
+			mismatch("audit.restored", "the trail has no restore at sequence %d with these times.", n)
+			continue
+		}
+		said[n] = true
+	}
+	for _, r := range v.restores {
+		if !said[r.seq] {
+			undeclared("audit.restored", "the installation was restored at sequence %d, so records after the backup are missing.", r.seq)
+		}
+	}
 	// Withheld records.
 	counted := map[string]int64{}
 	for _, g := range declared["audit.withheld"] {
@@ -1238,7 +1308,7 @@ func (v *verifier) checkGaps() {
 	} else if len(v.unobserved) > 0 {
 		undeclared("changes.unobserved", "%d changes were carried out and never observed.", len(v.unobserved))
 	}
-	known := map[string]bool{"audit.before_range": true, "audit.after_range": true, "audit.withheld": true, "audit.truncated": true, "audit.unanchored": true,
+	known := map[string]bool{"audit.before_range": true, "audit.after_range": true, "audit.withheld": true, "audit.restored": true, "audit.truncated": true, "audit.unanchored": true,
 		"checkpoints.truncated": true, "changes.truncated": true, "decisions.truncated": true, "policies.truncated": true, "changes.outside_scope": true,
 		"cases.truncated": true, "cases.outside_scope": true, "ownership.truncated": true, "ownership.outside_scope": true, "approvals.truncated": true, "approvals.outside_scope": true,
 		"decisions.outside_scope": true, "audit.outside_range": true, "changes.plan_summarised": true, "changes.unobserved": true, "section.denied": true, "section.failed": true}

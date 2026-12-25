@@ -81,14 +81,17 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 // run holds the state of one build.
 type run struct {
 	*Builder
-	req     Request
-	scope   Scope
-	z       *zipWriter
-	gaps    []map[string]any
-	people  map[string]bool
-	signer  crypto.SigningKey
-	audit   auditRun
-	related []string // changes added because they reverse or are reversed by a requested one
+	req   Request
+	scope Scope
+	z     *zipWriter
+	gaps  []map[string]any
+	// restores are the records in the run that say that the installation came
+	// back from a backup
+	restores []map[string]any
+	people   map[string]bool
+	signer   crypto.SigningKey
+	audit    auditRun
+	related  []string // changes added because they reverse or are reversed by a requested one
 	// facts for the gaps that the verifier recomputes
 	summarised int
 	unobserved []string

@@ -65,6 +65,14 @@ func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
 			r.audit.firstPrev = prev
 		}
 		reason := r.withheldReason(canonical, targetType, targetID)
+		if targetType == "installation" {
+			if back := restoreOf(canonical); back != nil {
+				// It tells every reader where the trail has a hole, and names
+				// nothing but times.
+				reason = ""
+				r.restores = append(r.restores, back)
+			}
+		}
 		var line []byte
 		if reason != "" {
 			line, err = canon.Marshal(map[string]any{"schema": schemaWithheld, "seq": n, "prev": prev, "hash": hash, "reason": reason})
@@ -106,6 +114,12 @@ func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
 	if seq < head {
 		r.gap("audit.after_range", fmt.Sprintf("Audit events from sequence %d on exist and are not included.", seq+1), map[string]any{"from_seq": seq + 1})
 	}
+	for _, back := range r.restores {
+		if n, _ := back["seq"].(int64); n > seq {
+			continue
+		}
+		r.gap("audit.restored", fmt.Sprintf("The installation was restored from a backup at %v. Whatever happened between the backup (%v) and then was lost with the old installation and is not in the trail.", back["restored_at"], back["snapshot_at"]), back)
+	}
 	if truncated {
 		r.gap("audit.truncated", fmt.Sprintf("The run was cut after %d events, the limit of a bundle.", limit), map[string]any{"limit": limit, "after_seq": seq})
 	}
@@ -115,6 +129,27 @@ func (r *run) auditSection(ctx context.Context, tx db.Tx) error {
 		}
 	}
 	return nil
+}
+
+// restoreOf reads the record of a restore, or returns nil for another record.
+func restoreOf(canonical string) map[string]any {
+	var ev struct {
+		Action string `json:"action"`
+		Seq    int64  `json:"seq"`
+		At     string `json:"at"`
+		Detail struct {
+			SnapshotAt string `json:"snapshot_at"`
+			KnownSeq   int64  `json:"known_seq"`
+		} `json:"detail"`
+	}
+	if json.Unmarshal([]byte(canonical), &ev) != nil || ev.Action != "installation.restore" {
+		return nil
+	}
+	out := map[string]any{"seq": ev.Seq, "restored_at": ev.At, "snapshot_at": ev.Detail.SnapshotAt}
+	if ev.Detail.KnownSeq > 0 {
+		out["known_seq"] = ev.Detail.KnownSeq
+	}
+	return out
 }
 
 var withheldText = map[string]func(int64) string{

@@ -26,6 +26,9 @@ import (
 const (
 	fxTenant = "ten_0000000000000000000000000a"
 	fxCreate = "2026-03-01T10:00:00.000000Z"
+	// The backup of the "restored" fixture, and when it was brought back.
+	fxSnapshot = "2026-02-01T09:30:00.000000Z"
+	fxRestored = "2026-02-01T10:00:05.000000Z"
 )
 
 type fxKey struct {
@@ -98,6 +101,7 @@ type fxOptions struct {
 	names    bool // names included: full plans and people.json
 	withheld bool // a withheld record in the chain
 	complete bool // no gaps at all
+	restored bool // the installation came back from a backup that ended at record 4
 }
 
 func newBundle(t testing.TB, o fxOptions) *bundle {
@@ -117,6 +121,10 @@ func newBundle(t testing.TB, o fxOptions) *bundle {
 		ev := map[string]any{"schema": schemaEvent, "tenant": fxTenant, "seq": seq, "id": fmt.Sprintf("aud_%026d", seq), "at": fmt.Sprintf("2026-02-01T10:00:0%d.000000Z", seq),
 			"actor": map[string]any{"type": "user", "id": "usr_00000000000000000000000001"}, "action": "change.propose", "target": about,
 			"outcome": "success", "detail": map[string]any{"digest": "sha256:aa"}, "prev": prev}
+		if o.restored && seq == 5 {
+			ev["action"], ev["target"], ev["actor"] = "installation.restore", map[string]any{"type": "installation", "id": "ins_x"}, map[string]any{"type": "system"}
+			ev["detail"] = map[string]any{"backup": "bkp_00000000000000000000000001", "snapshot_at": fxSnapshot, "last_seq": seq - 1}
+		}
 		line := canonOf(t, ev)
 		sum := sha256.Sum256(line)
 		h := hex.EncodeToString(sum[:])
@@ -188,6 +196,9 @@ func newBundle(t testing.TB, o fxOptions) *bundle {
 	}
 	if withheldN > 0 {
 		b.gaps = append(b.gaps, map[string]any{"code": "audit.withheld", "detail": "one withheld", "reason": "scope", "count": withheldN})
+	}
+	if o.restored {
+		b.gaps = append(b.gaps, map[string]any{"code": "audit.restored", "detail": "came back from a backup", "seq": 5, "snapshot_at": fxSnapshot, "restored_at": fxRestored})
 	}
 	if !o.names {
 		b.gaps = append(b.gaps, map[string]any{"code": "changes.plan_summarised", "detail": "plans summarised", "count": 2})

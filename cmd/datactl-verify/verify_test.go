@@ -403,3 +403,82 @@ func TestCommandLine(t *testing.T) {
 		t.Errorf("a bad key: %d", code)
 	}
 }
+
+// outside makes a checkpoint that was kept outside datactl.
+func (b *bundle) outside(seq int64, hash, at string) external {
+	stmt := canonOf(b.t, map[string]any{"schema": schemaCheckStmt, "tenant": fxTenant, "seq": seq, "hash": hash, "at": at, "key_id": b.au.id(), "instance": "ins_x"})
+	sig, err := decodeSig(b.au.sign(stmt))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return external{name: "kept.checkpoint", statement: stmt, signature: sig}
+}
+
+func hashOfLine(data []byte, i int) string {
+	sum := sha256.Sum256(lineOf(data, i))
+	return hex.EncodeToString(sum[:])
+}
+
+// After a restore the trail goes on from an older record. Checkpoints of the
+// lost part are not a sign of tampering, but only when they are what they say.
+func TestATrailThatWasRestored(t *testing.T) {
+	const before, after = "2026-02-01T10:00:04.500000Z", "2026-02-01T10:00:05.500000Z"
+	lost := strings.Repeat("ab", 32)
+	for _, c := range []struct {
+		name  string
+		edit  func(b *bundle)
+		ext   func(b *bundle) external
+		exit  int
+		codes []string
+	}{
+		{"a restore is declared", nil, nil, 2, nil},
+		{"a checkpoint of the lost part, at a number that was used again", nil, func(b *bundle) external { return b.outside(6, lost, before) }, 2, []string{"checkpoint.lost_in_restore"}},
+		{"a checkpoint of the lost part, beyond the new end", nil, func(b *bundle) external { return b.outside(90, lost, before) }, 2, []string{"checkpoint.lost_in_restore"}},
+		{"a checkpoint from before the backup still counts", nil, func(b *bundle) external { return b.outside(3, hashOfLine(b.files["audit.jsonl"], 2), before) }, 2, []string{"checkpoint.external_ok"}},
+		{"a changed record from before the backup", nil, func(b *bundle) external { return b.outside(3, lost, before) }, 1, []string{"checkpoint.mismatch"}},
+		{"a different record after the restore", nil, func(b *bundle) external { return b.outside(6, lost, after) }, 1, []string{"checkpoint.mismatch"}},
+		{"a missing end after the restore", nil, func(b *bundle) external { return b.outside(90, lost, after) }, 1, []string{"checkpoint.not_reached"}},
+		{"a restore that nobody declares", func(b *bundle) {
+			b.gaps = slices.DeleteFunc(b.gaps, func(g map[string]any) bool { return g["code"] == "audit.restored" })
+		}, nil, 1, []string{"gap.undeclared"}},
+		{"a declared restore that never happened", func(b *bundle) {
+			b.gaps = append(b.gaps, map[string]any{"code": "audit.restored", "detail": "x", "seq": 3, "snapshot_at": fxSnapshot, "restored_at": fxRestored})
+		}, nil, 1, []string{"gap.mismatch"}},
+		{"a declared restore with another time", func(b *bundle) {
+			for _, g := range b.gaps {
+				if g["code"] == "audit.restored" {
+					g["snapshot_at"] = fxRestored
+				}
+			}
+		}, nil, 1, []string{"gap.mismatch"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBundle(t, fxOptions{names: true, restored: true})
+			if c.edit != nil {
+				c.edit(b)
+			}
+			var ext []external
+			if c.ext != nil {
+				ext = append(ext, c.ext(b))
+			}
+			r := check(t, b.seal(), b.keys(), ext...)
+			if r.Exit != c.exit {
+				t.Fatalf("exit %d, want %d: %v", r.Exit, c.exit, codes(r))
+			}
+			for _, code := range c.codes {
+				if !has(r, code) {
+					t.Errorf("no finding %s: %v", code, codes(r))
+				}
+			}
+		})
+	}
+}
+
+// Without a restore, the same checkpoint is a missing end.
+func TestAnEarlierTimeIsNoExcuseWithoutARestore(t *testing.T) {
+	b := newBundle(t, fxOptions{names: true})
+	r := check(t, b.seal(), b.keys(), b.outside(90, strings.Repeat("ab", 32), "2026-02-01T10:00:04.500000Z"))
+	if r.Exit != 1 || !has(r, "checkpoint.not_reached") {
+		t.Fatalf("%d %v", r.Exit, codes(r))
+	}
+}
