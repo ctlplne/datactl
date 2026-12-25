@@ -6374,7 +6374,7 @@
             "$ref": "#/components/schemas/IdentitySamlSettings"
           },
           "scim_match": {
-            "description": "People that provisioning created sign in here once, matched by the identifier in match_claim (OpenID Connect) or match_attribute (SAML) against their SCIM external id",
+            "description": "People that provisioning created sign in here once, matched by the identifier in match_claim (OpenID Connect) or match_attribute (SAML) against their SCIM external id. Only one provider of a tenant can have this",
             "type": "boolean"
           },
           "second_factor": {

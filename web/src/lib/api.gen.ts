@@ -5084,7 +5084,7 @@ export interface components {
             allow_private?: boolean;
             oidc?: components["schemas"]["IdentityOidcSettings"];
             saml?: components["schemas"]["IdentitySamlSettings"];
-            /** @description People that provisioning created sign in here once, matched by the identifier in match_claim (OpenID Connect) or match_attribute (SAML) against their SCIM external id */
+            /** @description People that provisioning created sign in here once, matched by the identifier in match_claim (OpenID Connect) or match_attribute (SAML) against their SCIM external id. Only one provider of a tenant can have this */
             scim_match?: boolean;
             second_factor: components["schemas"]["IdentitySecondFactor"];
         };
