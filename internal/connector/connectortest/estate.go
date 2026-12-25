@@ -41,7 +41,8 @@ func NewEstate(kind string) *Estate {
 }
 
 // Reset empties the estate and builds it from lines such as "ann in staff",
-// "staff on payroll.csv". Groups are what somebody is in.
+// "staff on payroll.csv". Groups are what somebody is in. A name that ends in
+// @partner is a role of another organisation.
 func (e *Estate) Reset(lines ...string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -187,11 +188,15 @@ func (r *reader) ReadAccess(_ context.Context, _ connector.Scope, emit func(conn
 	r.e.mu.Lock()
 	var facts []connector.AccessFact
 	for _, p := range r.e.people {
-		kind := "user"
-		if p == "everyone" || p == "anonymous" {
+		kind, attrs := "user", map[string]string(nil)
+		switch {
+		case p == "everyone" || p == "anonymous":
 			kind = p // stands for people nobody listed
+		case strings.HasSuffix(p, "@partner"):
+			// A role at another organisation. Who uses it is not known here.
+			kind, attrs = "role", map[string]string{"outside": "true", "members": connector.MembersUnknown}
 		}
-		facts = append(facts, connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{Namespace: "estate", ID: p}, Kind: kind, Name: p}})
+		facts = append(facts, connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{Namespace: "estate", ID: p}, Kind: kind, Name: p, Attributes: attrs}})
 	}
 	for _, g := range r.e.groups {
 		facts = append(facts, connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{Namespace: "estate", ID: g}, Kind: "group", Name: g}})

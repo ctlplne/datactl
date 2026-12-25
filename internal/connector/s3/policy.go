@@ -290,6 +290,24 @@ func policyPrincipals(raw json.RawMessage) ([]principalRef, error) {
 	return out, nil
 }
 
+// withoutAccount lists the users and roles of an exception whose account is
+// not in it. AWS evaluates the account of a caller as a principal of its own.
+func withoutAccount(list []principalRef) []string {
+	accounts := map[string]bool{}
+	for _, p := range list {
+		if p.attrs["principal_type"] == "aws_account" {
+			accounts[p.attrs["account"]] = true
+		}
+	}
+	var out []string
+	for _, p := range list {
+		if a := p.attrs["account"]; a != "" && !accounts[a] {
+			out = append(out, p.name)
+		}
+	}
+	return out
+}
+
 func anonymousRef() principalRef {
 	return principalRef{id: "s3:anonymous", kind: "anonymous", name: "Anyone, including unauthenticated callers"}
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/ids"
 )
 
@@ -27,8 +28,17 @@ type Principal struct {
 }
 
 // Actor reports whether the principal can act by itself. Groups and roles
-// without a login only pass rights on.
-func (p *Principal) Actor() bool { return p.Kind != "group" && p.Kind != "role" }
+// without a login only pass rights on. When nobody can say who is in one, it
+// stands for its members: leaving it out would look as if nobody had access.
+func (p *Principal) Actor() bool { return p.Kind != "group" && p.Kind != "role" || p.Opaque() }
+
+// Opaque reports a group or role whose members the source does not reveal.
+func (p *Principal) Opaque() bool {
+	return (p.Kind == "group" || p.Kind == "role") && p.Attributes["members"] == connector.MembersUnknown
+}
+
+// Outside reports somebody who belongs to another organisation.
+func (p *Principal) Outside() bool { return p.Attributes["outside"] == "true" }
 
 // Broad reports whether the principal stands for people nobody listed.
 func (p *Principal) Broad() bool { return p.Kind == "everyone" || p.Kind == "anonymous" }
@@ -191,11 +201,13 @@ func (g *Graph) reach(p ids.UUID, o *Object, r *rules) map[ids.UUID]hold {
 			queue = append(queue, e.Group)
 		}
 	}
-	if self := g.principals[p]; self == nil || self.Kind != "anonymous" {
-		for _, b := range g.broad {
-			if _, seen := out[b]; !seen {
-				out[b] = hold{source: p}
-			}
+	// What was given to everybody. Callers without a sign-in are not among
+	// "everybody who signed in", but they are among "everybody except some".
+	self := g.principals[p]
+	stranger := self != nil && self.Kind == "anonymous"
+	for _, b := range g.broad {
+		if _, seen := out[b]; !seen && (!stranger || g.principals[b].Kind == "anonymous") {
+			out[b] = hold{source: p}
 		}
 	}
 	return out

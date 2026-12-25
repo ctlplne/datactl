@@ -64,14 +64,13 @@ func (a *accessState) group(gid uint32) error {
 	if name == "" {
 		name = "gid:" + strconv.FormatUint(uint64(gid), 10)
 	}
-	if err := a.emit(connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{ID: id, Path: name}, Kind: "group", Name: name,
-		Attributes: map[string]string{"gid": strconv.FormatUint(uint64(gid), 10)}}}); err != nil {
-		return err
+	members, complete := membersOf(gid)
+	attrs := map[string]string{"gid": strconv.FormatUint(uint64(gid), 10)}
+	if !complete {
+		attrs["members"] = connector.MembersUnknown
 	}
-	// Members named in the group database, where it lists them.
-	members, found := membersOf(gid)
-	if !found {
-		return nil
+	if err := a.emit(connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{ID: id, Path: name}, Kind: "group", Name: name, Attributes: attrs}}); err != nil {
+		return err
 	}
 	for _, m := range members {
 		u, ok := lookupName(m)

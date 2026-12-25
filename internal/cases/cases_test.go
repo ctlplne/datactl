@@ -846,3 +846,50 @@ func TestPlansGiveNoticeBeforeTheyGetTighter(t *testing.T) {
 		t.Errorf("a plan that asks nobody: %d %s", status, code)
 	}
 }
+
+// TestSomebodyOutsideIsACaseOfItsOwn: a role of a partner has a permission of
+// its own on the payroll. Another partner has none that matters and reads it
+// only while everybody can.
+func TestSomebodyOutsideIsACaseOfItsOwn(t *testing.T) {
+	w := newWorld(t, append(company, "reports@partner on payroll.csv", "stock@partner on orders.csv", "everyone on payroll.csv")...)
+	src, err := ids.Parse("src", w.source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := func() (out []cases.Case) {
+		t.Helper()
+		w.skew += time.Hour
+		w.scan()
+		if _, err := w.cases.Evaluate(context.Background(), w.tenant, src); err != nil {
+			t.Fatal(err)
+		}
+		var page api.Page[cases.Case]
+		w.admin.Must("GET", "/api/v1/cases?state=unfinished&kind=exposure", nil, &page)
+		return page.Items
+	}
+	named := func(list []cases.Case, rule string) (out []cases.Case) {
+		for _, c := range list {
+			if c.Rule == rule {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	found := look()
+	if got := named(found, "exposure.outside"); len(got) != 1 || got[0].Severity != "high" || !strings.Contains(got[0].Summary, "reports@partner") || !strings.Contains(got[0].Summary, "does not say who uses it") {
+		t.Fatalf("the partner with a permission: %+v", got)
+	}
+	if got := named(found, "exposure.everyone"); len(got) != 1 {
+		t.Errorf("everybody: %d cases", len(got))
+	}
+	var r access.ObjectAccess
+	w.admin.Must("GET", "/api/v1/objects/"+w.id("objects", "obj", "payroll.csv")+"/access", nil, &r)
+	i := slices.IndexFunc(r.Items, func(x access.Reader) bool { return x.Principal.Name == "reports@partner" })
+	if i < 0 || r.Items[i].Principal.Members != "unknown" || !r.Items[i].Principal.Outside {
+		t.Errorf("the partner among the readers: %+v", r.Items)
+	}
+	estate.Edit("no reports@partner on payroll.csv")
+	if got := named(look(), "exposure.outside"); len(got) != 0 {
+		t.Errorf("after the permission ended, while everybody can still read it: %+v", got)
+	}
+}

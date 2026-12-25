@@ -278,6 +278,7 @@ func (s *Service) Reaches(ctx context.Context, p *authn.Principal, id ids.UUID, 
 type Sum struct {
 	Restricted   int
 	Confidential int
+	Own          int       // of them, those not reached only because everybody can
 	Approved     int       // left out, because somebody responsible wants it
 	Examples     []Reached // the first few, most sensitive first
 	Complete     bool      // false when the source was too large to look at everything
@@ -328,6 +329,11 @@ func SumOf(ctx context.Context, tx db.Tx, g *Graph, who ids.UUID, action string,
 				if approved.Of(who, o, action) != nil {
 					out.Approved++
 					continue
+				}
+				if slices.ContainsFunc(a.Paths, func(x Path) bool {
+					return stateRank[x.State] >= stateRank[Possible] && (!x.Broad || x.Grant.Principal == who)
+				}) {
+					out.Own++
 				}
 				if tier == "restricted" {
 					out.Restricted++

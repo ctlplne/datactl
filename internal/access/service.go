@@ -14,6 +14,7 @@ import (
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/authz"
+	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
 )
@@ -112,12 +113,17 @@ type PrincipalBrief struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	Email    string `json:"email,omitempty"`
+	Members  string `json:"members,omitempty" enum:"unknown" doc:"Set for a group or role whose members datactl cannot see; it then stands for all of them"`
+	Outside  bool   `json:"outside,omitempty" doc:"Belongs to another organisation"`
 	Enabled  *bool  `json:"enabled,omitempty" doc:"Absent when the provider does not say"`
 	Identity string `json:"identity_id,omitempty" doc:"The person, service or agent behind the account, when known"`
 }
 
 func brief(p *Principal) PrincipalBrief {
-	b := PrincipalBrief{ID: ids.Format("prn", p.ID), Name: p.Name, Kind: p.Kind, Email: p.Email, Enabled: p.Enabled}
+	b := PrincipalBrief{ID: ids.Format("prn", p.ID), Name: p.Name, Kind: p.Kind, Email: p.Email, Enabled: p.Enabled, Outside: p.Outside()}
+	if p.Opaque() {
+		b.Members = connector.MembersUnknown
+	}
 	if !p.Identity.IsNil() {
 		b.Identity = ids.Format("idn", p.Identity)
 	}
@@ -234,7 +240,11 @@ func describeObject(e *Evaluator, object ids.UUID, q Query) *ObjectAccess {
 	}
 	_, out.Everybody = e.Actors()
 	var all []Access
+	unknown := 0
 	for _, a := range e.All() {
+		if a.Principal.Opaque() && stateRank[a.State] >= stateRank[Possible] {
+			unknown++
+		}
 		out.Counts[string(a.State)]++
 		if stateRank[a.State] >= stateRank[Limited] {
 			out.Counts["kind."+a.Principal.Kind]++
@@ -252,6 +262,9 @@ func describeObject(e *Evaluator, object ids.UUID, q Query) *ObjectAccess {
 		}
 		return strings.Compare(a.Principal.ID.String(), b.Principal.ID.String())
 	})
+	if unknown > 0 {
+		out.Limits = append(out.Limits, fmt.Sprintf("The source does not say who belongs to %d of the groups and roles in this list. Each stands for everybody in it.", unknown))
+	}
 	from := 0
 	if q.After != "" {
 		for i, a := range all {

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"os"
 	"os/user"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,8 +13,11 @@ import (
 
 const directoryCacheLimit = 100_000
 
-// groupFile is the local group database; tests point it at a fixture.
-var groupFile = "/etc/group"
+// The local user database; tests point these at fixtures.
+var (
+	groupFile  = "/etc/group"
+	passwdFile = "/etc/passwd"
+)
 
 // directory resolves numeric identities to names and group memberships. It
 // uses the operating system's user database through os/user, which asks the
@@ -110,35 +115,45 @@ func containsU32(l []uint32, v uint32) bool {
 	return false
 }
 
-// membersOf lists the user names that /etc/group names as members of a group.
-// It is complete for local groups on Linux. On macOS the file holds only the
-// system groups, so the result there is partial; the caller records that.
-func membersOf(gid uint32) (members []string, found bool) {
-	f, err := os.Open(groupFile)
-	if err != nil {
-		return nil, false
-	}
-	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, "#") {
-			continue
-		}
-		parts := strings.Split(line, ":")
-		if len(parts) < 4 {
-			continue
-		}
-		if n, err := strconv.ParseUint(parts[2], 10, 32); err == nil && uint32(n) == gid {
-			for _, m := range strings.Split(parts[3], ",") {
+// membersOf lists the users that belong to a group: those that /etc/group
+// names, and those whose primary group it is in /etc/passwd. That is everybody
+// for a local group on Linux. A group of a directory service is not in the
+// file, and on macOS the files hold only what the system itself needs; then
+// complete is false, and more people can be in the group.
+func membersOf(gid uint32) (members []string, complete bool) {
+	want := strconv.FormatUint(uint64(gid), 10)
+	found := false
+	eachEntry(groupFile, 4, func(f []string) {
+		if f[2] == want {
+			found = true
+			for m := range strings.SplitSeq(f[3], ",") {
 				if m = strings.TrimSpace(m); m != "" {
 					members = append(members, m)
 				}
 			}
-			return members, true
+		}
+	})
+	eachEntry(passwdFile, 4, func(f []string) {
+		if f[3] == want && !slices.Contains(members, f[0]) {
+			members = append(members, f[0])
+		}
+	})
+	return members, found && runtime.GOOS == "linux"
+}
+
+// eachEntry reads a file of the user database with fields between colons.
+func eachEntry(file string, fields int, use func([]string)) {
+	f, err := os.Open(file)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if parts := strings.Split(sc.Text(), ":"); !strings.HasPrefix(sc.Text(), "#") && len(parts) >= fields {
+			use(parts)
 		}
 	}
-	return nil, false
 }
 
 func lookupName(name string) (uint32, bool) {

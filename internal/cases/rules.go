@@ -23,6 +23,7 @@ import (
 // The rules that find problems by themselves.
 const (
 	ruleEveryone = "exposure.everyone"
+	ruleOutside  = "exposure.outside"
 	ruleAgent    = "exposure.agent"
 	ruleNew      = "access.new"
 	ruleUnowned  = "ownership.missing"
@@ -44,6 +45,7 @@ type Rule struct {
 
 var rules = []Rule{
 	{ID: ruleEveryone, Title: "Everybody can read sensitive data", What: "Confidential or restricted data can be read by everybody at the source, or by anybody on the network.", Closes: "A fresh look shows that nobody unnamed can read it any more.", Severity: "by reach and sensitivity"},
+	{ID: ruleOutside, Title: "Somebody outside can read sensitive data", What: "An account, role or group of another organisation can read confidential or restricted data at the source.", Closes: "A fresh look shows that they cannot read it any more.", Severity: "by sensitivity"},
 	{ID: ruleAgent, Title: "An AI agent can read restricted data", What: "An account that belongs to an AI agent can read restricted data directly at the source, past the gateway.", Closes: "A fresh look shows that the agent cannot read it any more.", Severity: "high"},
 	{ID: ruleNew, Title: "More people can read restricted data", What: "Permissions that appeared since the last look give identities access to restricted data they did not have before.", Closes: "A person decides that it was intended, or the access is taken away.", Severity: "medium"},
 	{ID: ruleUnowned, Title: "Sensitive data has no owner", What: "Nobody has accepted responsibility for sensitive data in a source.", Closes: "Somebody accepts it.", Severity: "medium"},
@@ -244,7 +246,7 @@ func (l *look) run(ctx context.Context) error {
 		if l.approved, err = access.LoadApprovals(ctx, l.tx, l.source, l.s.now()); err != nil {
 			return err
 		}
-		for _, f := range []func(context.Context) error{l.everyone, l.agents, l.newAccess} {
+		for _, f := range []func(context.Context) error{l.everyone, l.outside, l.agents, l.newAccess} {
 			if err := f(ctx); err != nil {
 				return err
 			}
@@ -282,7 +284,8 @@ func (l *look) everyone(ctx context.Context) error {
 			return err
 		}
 		n := sum.Restricted + sum.Confidential
-		if n == 0 {
+		if n == 0 || sum.Own == 0 {
+			// What another such principal passes on is told once, under its name.
 			l.wanted[ruleEveryone+"/"+l.source.String()+"/"+p.ID.String()] = sum.Approved
 			continue
 		}
@@ -299,6 +302,35 @@ func (l *look) everyone(ctx context.Context) error {
 		l.add(signal{key: ruleEveryone + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleEveryone, kind: "exposure", severity: severity, target: "source", targetID: l.source, facts: l.factsOf(sum),
 			title:   who + " can read " + things(n, "sensitive object") + " in " + l.name,
 			summary: fmt.Sprintf("%d restricted and %d confidential objects can be read through %s. Look at the ways that lead there and end those that nobody needs.", sum.Restricted, sum.Confidential, p.Name)})
+	}
+	return nil
+}
+
+// outside finds accounts, roles and groups of other organisations that can
+// read sensitive data for a reason of their own, not because everybody can.
+func (l *look) outside(ctx context.Context) error {
+	l.looked[ruleOutside] = true
+	for _, p := range l.graph.Principals(func(p *access.Principal) bool { return p.Outside() && p.Actor() && !p.Broad() }) {
+		sum, err := access.SumOf(ctx, l.tx, l.graph, p.ID, "read", l.approved)
+		if err != nil {
+			return err
+		}
+		n := sum.Restricted + sum.Confidential
+		if n == 0 || sum.Own == 0 {
+			l.wanted[ruleOutside+"/"+l.source.String()+"/"+p.ID.String()] = sum.Approved
+			continue
+		}
+		severity := "medium"
+		if sum.Restricted > 0 {
+			severity = "high"
+		}
+		who := "It belongs to another organisation"
+		if p.Opaque() {
+			who += ", and the source does not say who uses it"
+		}
+		l.add(signal{key: ruleOutside + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleOutside, kind: "exposure", severity: severity, target: "source", targetID: l.source, facts: l.factsOf(sum),
+			title:   "Somebody outside can read " + things(n, "sensitive object") + " in " + l.name,
+			summary: fmt.Sprintf("%s can read %d restricted and %d confidential objects. %s. If that is agreed, have somebody responsible approve it; otherwise end it.", p.Name, sum.Restricted, sum.Confidential, who)})
 	}
 	return nil
 }

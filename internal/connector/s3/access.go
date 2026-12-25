@@ -45,6 +45,12 @@ func (a *accessEmitter) principal(p principalRef) error {
 	}
 	if acc := attrs["account"]; acc != "" && a.ownAccount != "" {
 		attrs["same_account"] = fmt.Sprint(acc == a.ownAccount)
+		if acc != a.ownAccount {
+			attrs["outside"] = "true"
+		}
+	}
+	if (p.kind == "group" || p.kind == "role") && attrs["source"] != "minio_admin" {
+		attrs["members"] = connector.MembersUnknown // IAM knows who uses an account or a role; a policy does not say
 	}
 	return a.emit(connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{ID: p.id, Path: p.name}, Kind: p.kind, Name: p.name, Attributes: attrs}})
 }
@@ -181,7 +187,7 @@ func (a *accessEmitter) bucket(ctx context.Context, c *awss3.Client, b bucketInf
 	acl, err := c.GetBucketAcl(ctx, &awss3.GetBucketAclInput{Bucket: bkt})
 	if err != nil {
 		a.unreadable("bucket "+b.Name+" acl", err)
-	} else if err := a.acl(b.Name, acl.Grants, attrs); err != nil {
+	} else if err := a.acl(b.Name, acl, attrs); err != nil {
 		return err
 	}
 	if a.s.set.isAWS() {
@@ -206,8 +212,12 @@ var aclActions = map[types.Permission][]string{
 	types.PermissionFullControl: {"admin", "delete", "list", "write"},
 }
 
-func (a *accessEmitter) acl(bucket string, grants []types.Grant, base map[string]string) error {
-	for _, g := range grants {
+func (a *accessEmitter) acl(bucket string, acl *awss3.GetBucketAclOutput, base map[string]string) error {
+	owner := ""
+	if acl.Owner != nil {
+		owner = aws.ToString(acl.Owner.ID)
+	}
+	for _, g := range acl.Grants {
 		if g.Grantee == nil {
 			continue
 		}
@@ -225,6 +235,9 @@ func (a *accessEmitter) acl(bucket string, grants []types.Grant, base map[string
 				name = id
 			}
 			p = principalRef{id: "s3:canonical:" + id, kind: "user", name: name, attrs: map[string]string{"canonical_id": id}}
+			if owner != "" && id != owner {
+				p.attrs["outside"] = "true" // the canonical ID of another account
+			}
 		case types.TypeAmazonCustomerByEmail:
 			p = principalRef{id: "s3:email:" + aws.ToString(g.Grantee.EmailAddress), kind: "user", name: aws.ToString(g.Grantee.EmailAddress)}
 		default:
@@ -316,8 +329,12 @@ func (a *accessEmitter) statement(src grantSource, bucket string, st statement, 
 			names[i] = p.id
 		}
 		sort.Strings(names)
-		principals = []principalRef{{id: "s3:not-principal:" + strings.Join(names, ","), kind: "external",
+		// Everybody else, and that includes callers who did not sign in.
+		principals = []principalRef{{id: "s3:not-principal:" + strings.Join(names, ","), kind: "anonymous",
 			name: "Everyone except " + strings.Join(names, ", "), attrs: map[string]string{"principal_type": "not_principal", "excluded": strings.Join(names, "|")}}}
+		if alone := withoutAccount(list); effect == "deny" && len(alone) > 0 {
+			notes = append(notes, "NotPrincipal names "+strings.Join(alone, ", ")+" without the account, so AWS may deny them as well")
+		}
 	default:
 		var err error
 		if principals, err = policyPrincipals(st.Principal); err != nil {

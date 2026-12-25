@@ -6,6 +6,7 @@ A case makes sure that somebody deals with a problem. It has a number, a named p
 
 | Rule | Opens a case when | Closes when |
 |---|---|---|
+| Somebody outside can read sensitive data | An account, role or group of another organisation has a permission of its own that reaches confidential or restricted data | They cannot read it any more, or somebody responsible approved it |
 | Everybody can read sensitive data | Confidential or restricted data can be read by everybody at the source or by anybody on the network | Nobody unnamed can read it any more |
 | An AI agent can read restricted data | An account that belongs to an agent reads the source directly, past the gateway | The agent cannot read it any more |
 | More people can read restricted data | Permissions that appeared since the last look give somebody new access | A person says it was intended, or the access is gone and a person closes it |

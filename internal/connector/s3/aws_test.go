@@ -213,8 +213,11 @@ func TestReadAccessOnAWS(t *testing.T) {
 	if g := find("s3:account:333333333333", "on arn:aws:s3:::a"); g == nil || strings.Join(g.Actions, ",") != "list" {
 		t.Fatalf("account bucket-level grant %+v", g)
 	}
-	if p := principals["s3:account:444444444444"]; p.Kind != "group" || p.Attributes["same_account"] != "false" {
+	if p := principals["s3:account:444444444444"]; p.Kind != "group" || p.Attributes["same_account"] != "false" || p.Attributes["outside"] != "true" || p.Attributes["members"] != connector.MembersUnknown {
 		t.Fatalf("root principal %+v", p)
+	}
+	if p := principals["s3:arn:arn:aws:iam::222222222222:role/Reader"]; p.Kind != "role" || p.Attributes["outside"] != "true" || p.Attributes["members"] != connector.MembersUnknown {
+		t.Fatalf("a role of another account %+v", p)
 	}
 	deny := find("s3:anonymous", "s3:* on arn:aws:s3:::a/*")
 	if deny == nil || deny.Effect != "deny" || strings.Join(deny.Actions, ",") != "admin,delete,list,read,write" || deny.Attributes["cond.Bool.aws:SecureTransport"] != "false" {
@@ -224,7 +227,7 @@ func TestReadAccessOnAWS(t *testing.T) {
 		t.Fatalf("federated %+v", g)
 	}
 	notp := find("s3:not-principal:s3:arn:arn:aws:iam::123456789012:user/admin", "s3:DeleteObject")
-	if notp == nil || notp.Effect != "deny" || principals[notp.Principal].Attributes["principal_type"] != "not_principal" {
+	if notp == nil || notp.Effect != "deny" || principals[notp.Principal].Attributes["principal_type"] != "not_principal" || principals[notp.Principal].Kind != "anonymous" || !strings.Contains(notp.Attributes["notes"], "without the account") {
 		t.Fatalf("not-principal %+v", notp)
 	}
 	if find("s3:anonymous", "someotherbucket") != nil {

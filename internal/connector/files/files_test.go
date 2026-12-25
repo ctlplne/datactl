@@ -985,15 +985,20 @@ func TestMembershipFromGroupDatabase(t *testing.T) {
 	if err := os.WriteFile(gf, []byte(fmt.Sprintf("# comment\nfinance:x:%d:%s,nosuchuser\n", gid, cur.Username)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := groupFile
-	groupFile = gf
-	t.Cleanup(func() { groupFile = old })
-	members, found := membersOf(gid)
-	if !found || len(members) != 2 || members[0] != cur.Username {
-		t.Fatalf("members %v found %v", members, found)
+	pf := filepath.Join(root, "passwd")
+	if err := os.WriteFile(pf, []byte(fmt.Sprintf("# comment\nbea:x:501:%d:Bea:/home/bea:/bin/sh\nrolf:x:502:77:Rolf:/home/rolf:/bin/sh\n%s:x:503:%d::/:/bin/sh\n", gid, cur.Username, gid)), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if _, found := membersOf(999999); found {
-		t.Fatal("unknown group found")
+	oldGroup, oldPasswd := groupFile, passwdFile
+	groupFile, passwdFile = gf, pf
+	t.Cleanup(func() { groupFile, passwdFile = oldGroup, oldPasswd })
+	// Bea is in the group because it is her primary one.
+	members, complete := membersOf(gid)
+	if !slices.Equal(members, []string{cur.Username, "nosuchuser", "bea"}) || complete != (runtime.GOOS == "linux") {
+		t.Fatalf("members %v, complete %v", members, complete)
+	}
+	if members, complete := membersOf(999999); complete || len(members) != 0 {
+		t.Fatalf("a group of a directory service: %v, complete %v", members, complete)
 	}
 }
 

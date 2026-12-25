@@ -337,6 +337,12 @@ type AccessFact struct {
 	Grant      *Grant      `json:"grant,omitempty"`
 }
 
+// MembersUnknown is the value of the attribute "members" of a group or role
+// whose members the source does not reveal, such as an account of another
+// customer or a group of a directory that is not connected. It is then shown
+// as somebody who has access, not left out because nobody is known to be in it.
+const MembersUnknown = "unknown"
+
 // Principal is an identity known to the provider.
 type Principal struct {
 	Ref        Ref               `json:"ref"`
