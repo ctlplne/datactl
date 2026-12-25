@@ -60,10 +60,10 @@ func (w *Worker) do(ctx context.Context, c *remote.Call) {
 
 // configured makes a configuration from what the server says and from what the
 // operator of this host allows.
-func (w *Worker) configured(s remote.Source, c connector.Connector, purpose string) (connector.Config, reader.Source, error) {
+func (w *Worker) configured(s remote.Source, c connector.Connector, purpose string) (connector.Config, error) {
 	id, err := ids.Parse("src", s.ID)
 	if err != nil {
-		return connector.Config{}, reader.Source{}, err
+		return connector.Config{}, err
 	}
 	src := reader.Source{ID: id, Kind: s.Kind, Name: s.Name, Settings: s.Settings, Scope: s.Scope, Budget: s.Budget, ReadMode: s.ReadMode}
 	host := reader.Host{Place: w.cfg.Place, Allow: w.cfg.Allow, Observe: func(a netx.Attempt) {
@@ -71,7 +71,7 @@ func (w *Worker) configured(s remote.Source, c connector.Connector, purpose stri
 			w.log.Warn("outbound connection refused", "address", a.Address, "purpose", a.Purpose)
 		}
 	}}
-	cfg, err := host.Config(src, c, purpose, func(_ context.Context, key string) (string, error) {
+	return host.Config(src, c, purpose, func(_ context.Context, key string) (string, error) {
 		have, ok := s.Credentials[key]
 		switch {
 		case !ok:
@@ -81,7 +81,6 @@ func (w *Worker) configured(s remote.Source, c connector.Connector, purpose stri
 		}
 		return have.Value, nil
 	})
-	return cfg, src, err
 }
 
 // carryOut does what a step asks for. Everything that the server can ask of a
@@ -196,7 +195,7 @@ func (w *Worker) change(ctx context.Context, c *remote.Call) (*remote.End, error
 	if err != nil {
 		return nil, err
 	}
-	cfg, _, err := w.configured(c.Source, conn, "change of source")
+	cfg, err := w.configured(c.Source, conn, "change of source")
 	if err != nil {
 		return nil, err
 	}

@@ -458,7 +458,7 @@ findings:
     expected: "A worker role that runs near the data"
     observed: "There is no worker command; scans and changes run in the server process"
     impact: "Data must be reachable from the control plane"
-    fix: "7777777"
+    fix: "c985e7a"
     regression: [internal/worker.TestAWorkerFindsWhatTheServerWouldFind]
     remaining: "datactl worker reads the sources of its site. Needs a recorded run."
     capabilities: [sources.sites]
@@ -626,7 +626,7 @@ findings:
     expected: "The scan runs, or the console says what is missing"
     observed: "The job waits in the queue for ever. Jobs of a site are only claimed by a runner of that site, and nothing runs one. No test used a site."
     impact: "Whoever groups sources by site gets no findings for them, and nothing says why"
-    fix: "7777777"
+    fix: "c985e7a"
     regression: [internal/worker.TestAWorkerFindsWhatTheServerWouldFind, internal/sources.TestASiteThatTheServerReads]
     remaining: "The server runs the jobs of all sites now, and workers can read the sources of a site from there. Needs a recorded run."
     capabilities: [sources.manage, sources.sites]

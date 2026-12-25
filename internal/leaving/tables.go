@@ -185,6 +185,8 @@ var absent = map[string]string{
 	"sessions":          "Browser sessions. Every sign-in is in audit.jsonl.",
 	"idempotency":       "Answers kept for a few hours so that a repeated request does nothing twice.",
 	"jobs":              "The work queue.",
+	"worker_calls":      "Steps that a worker of another site carries out, kept for seconds.",
+	"worker_frames":     "What such a step found, on its way into the inventory.",
 	"activity_pending":  "Events that detection has not looked at yet; they are in activity.jsonl.",
 	"outbox":            "The queue between parts of datactl.",
 	"gateway_bundles":   "What gateways load: the policies, routes, destinations and rules of this export in compiled form.",

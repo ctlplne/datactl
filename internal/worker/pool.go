@@ -115,7 +115,7 @@ func (w *Worker) session(ctx context.Context, s remote.Source) (*opened, error) 
 	if err != nil {
 		return nil, err
 	}
-	cfg, _, err := w.configured(s, c, "source")
+	cfg, err := w.configured(s, c, "source")
 	if err != nil {
 		return nil, err
 	}

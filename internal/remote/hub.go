@@ -261,9 +261,6 @@ func (h *Hub) ask(ctx context.Context, tenant ids.UUID, src reader.Source, metho
 	return c.run(ctx, nil)
 }
 
-// errNoSite means that a worker has an identity without a site.
-var errNoSite = errors.New("remote: this identity belongs to no site")
-
 // take gives the oldest call to a worker that can do it. A call is given away
 // once. If the worker never gets the answer, the call counts as lost.
 func (h *Hub) take(ctx context.Context, p *authn.Principal, in Hello, worker ids.UUID) (*Call, error) {
