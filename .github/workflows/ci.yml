@@ -36,7 +36,8 @@ jobs:
         run: make build
       - name: Test with race detector and real PostgreSQL
         run: |
-          export PATH="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1):$PATH"
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          export PATH="$pgbin:$PATH"
           initdb --version
           go test -race -count=1 ./...
       - name: Validate qualification ledgers
