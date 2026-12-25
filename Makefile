@@ -9,7 +9,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-directories help
+.PHONY: all build test race lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories help
 
 all: build
 
@@ -24,6 +24,17 @@ test: ## Run all Go tests
 
 test-connectors: ## Run the connector tests against real MySQL, MariaDB, MongoDB and Valkey servers (Docker with local images, or DATACTL_TEST_MYSQL_DSN, DATACTL_TEST_MARIADB_DSN)
 	$(GO) test -tags connectors -race -count=1 -timeout 90m -p 1 ./internal/connector/mysql ./internal/connector/mongodb ./internal/connector/redis ./internal/connector/connectortest/...
+	$(MAKE) test-object-stores
+
+test-object-stores: ## Run the Azure Blob and Google Cloud Storage tests against Azurite and fake-gcs-server containers, one at a time (images pinned by digest and already pulled)
+	$(GO) test -tags connectors -race -count=1 -timeout 30m -p 1 ./internal/connector/azureblob ./internal/connector/gcs
+
+fuzz-connectors: ## Fuzz the parsers of provider answers of the cloud object store connectors for a short time
+	$(GO) test -run '^$$' -fuzz FuzzParseACL -fuzztime 10s ./internal/connector/azureblob
+	$(GO) test -run '^$$' -fuzz FuzzDecodeBlobList -fuzztime 10s ./internal/connector/azureblob
+	$(GO) test -run '^$$' -fuzz FuzzParseSASAndPaths -fuzztime 10s ./internal/connector/azureblob
+	$(GO) test -run '^$$' -fuzz FuzzDecodeListings -fuzztime 10s ./internal/connector/gcs
+	$(GO) test -run '^$$' -fuzz FuzzParseToken -fuzztime 10s ./internal/connector/cloudhttp
 
 test-directories: ## Run the directory tests against real OpenLDAP and Samba containers (Docker on amd64 with local images)
 	$(GO) test -tags connectors -count=1 -timeout 40m ./internal/connector/ldap

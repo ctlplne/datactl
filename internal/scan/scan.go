@@ -272,6 +272,8 @@ func Lent(place secretref.Place, d connector.Descriptor, settings map[string]str
 		switch u.Kind {
 		case connector.HostFolders:
 			err = place.Folder(u.Value)
+		case connector.HostEndpoint:
+			err = place.TokenService(u.Value)
 		case connector.HostIdentity:
 			err = place.Identity()
 		default:

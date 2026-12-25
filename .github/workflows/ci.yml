@@ -61,7 +61,7 @@ jobs:
         run: make ledgers
 
   connectors:
-    name: Connectors against real MySQL, MariaDB, MongoDB and Valkey
+    name: Connectors against real databases and object store emulators
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     # The images are pinned by digest. The servers are used as they are; the tests
@@ -109,6 +109,12 @@ jobs:
           docker pull mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
           docker pull valkey/valkey@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
           echo "127.0.0.1 node0.dev.localhost node1.dev.localhost" | sudo tee -a /etc/hosts
+      - name: Emulator images for the object store connectors
+        # Pinned by digest. The tests start their own containers, named
+        # datactl-azurite-<hex> and datactl-fakegcs-<hex>, and never pull.
+        run: |
+          docker pull mcr.microsoft.com/azure-storage/azurite@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37
+          docker pull fsouza/fake-gcs-server@sha256:d47b4cf8b87006cab8fbbecfa5f06a2a3c5722e464abddc0d107729663d40ec4
       - name: Connector tests
         # The end to end scan test needs PostgreSQL for the control plane.
         run: |

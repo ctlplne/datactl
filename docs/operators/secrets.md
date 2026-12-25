@@ -40,9 +40,10 @@ Some settings of a source name something on the server that runs datactl. The sa
 | What | Settings | Who can set it |
 |---|---|---|
 | A certificate authority, a client certificate | `sslrootcert`, `tls_ca`, `ca_file`, `tls_cert` | Everybody who may configure the source |
-| A file that signs datactl in | `tls_key`, `web_identity_token_file` | Administrators (`settings.manage`) |
+| A file that signs datactl in | `tls_key`, `web_identity_token_file`, `federated_token_file` (Azure), `subject_token_file` (Google) | Administrators (`settings.manage`) |
 | The folders to scan | `roots` of a source of the kind `files` | Everybody who may configure the source |
-| The identity that the server has at its cloud provider | `credential_mode` set to `instance_role` or `container_role` | Administrators of the organisation that runs the server |
+| The identity that the server has at its cloud provider | `credential_mode` set to `instance_role`, `container_role` (S3), `managed_identity`, `workload_identity` (Azure) or `metadata_server` (Google) | Administrators of the organisation that runs the server |
+| A token service that is not the cloud provider's own | `sts_endpoint`, `iam_credentials_endpoint` (Google federation) | The operator of the server, by listing `host:port` in `secrets.token_services` |
 
 datactl checks this when a source is saved and again whenever it is opened, so narrowing the configuration takes effect at the next scan. A source that asks for more is refused with `host_refused` and the reason. Nobody but an administrator can change the address of a source that signs in with a file or the identity of the server.
 

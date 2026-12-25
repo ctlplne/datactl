@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -20,6 +21,7 @@ const (
 	HostCredential = "credential" // a file that signs datactl in, such as a private key or a token
 	HostFolders    = "folders"    // folders to read, one per line
 	HostIdentity   = "identity"   // an option that signs in as the host itself
+	HostEndpoint   = "endpoint"   // a token service that is not the provider's own
 )
 
 // HostUse is one thing of the host that the settings of a source use.
@@ -46,6 +48,11 @@ func (d Descriptor) HostUses(values map[string]string) []HostUse {
 					add(HostFolders, line)
 				}
 			}
+		case s.Host == HostEndpoint:
+			// The provider's own hosts need nobody's permission.
+			if !ProviderURL(v, s.ProviderHosts...) {
+				add(HostEndpoint, v)
+			}
 		case s.Host != "":
 			add(s.Host, v)
 		case slices.Contains(s.HostOptions, v):
@@ -53,6 +60,17 @@ func (d Descriptor) HostUses(values map[string]string) []HostUse {
 		}
 	}
 	return out
+}
+
+// ProviderURL reports an https URL on the standard port whose host is one of
+// the domains, or lies below one of them.
+func ProviderURL(v string, domains ...string) bool {
+	u, err := url.Parse(v)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" && u.Port() != "443" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return slices.ContainsFunc(domains, func(d string) bool { return host == d || strings.HasSuffix(host, "."+d) })
 }
 
 // File reads a file of the host that a setting names.

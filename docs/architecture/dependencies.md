@@ -51,6 +51,8 @@ Pulled in by the modules above:
 | `golang.org/x/sync` | BSD-3-Clause | pgx |
 | `google.golang.org/protobuf` | BSD-3-Clause | parquet-go |
 
+The Azure Blob Storage and Google Cloud Storage connectors add no module. They speak the public REST and JSON protocols over `net/http` through `internal/netx` and the shared `internal/connector/cloudhttp`, and sign through `internal/crypto` (HMAC-SHA256 for shared keys, RSA signatures for service account keys and application certificates). The Azure SDK modules (`azcore`, `azidentity`, `azblob`) and the Google client were considered and left out: they read the environment and default credential chains by design, bring their own retry and HTTP stacks around `netx`, and add telemetry hooks and gRPC that the egress policy would have to be taught about.
+
 Avro files are read by our own bounded reader in `internal/parse/avro.go`. The common library is no longer maintained and has open denial-of-service advisories (GO-2026-5046, GO-2026-5047, GO-2026-5048).
 
 `internal/archtest` fails when the product links a module that is missing here or has another licence.
@@ -80,5 +82,6 @@ Direct runtime dependencies of the console in `web/`. Exact versions are in `web
 | `vitest`, `jsdom`, `@testing-library/*` | MIT | Unit and component tests of the console. |
 | `@playwright/test`, `@axe-core/playwright` | Apache-2.0, MPL-2.0 | Browser tests against the real binary, and accessibility checks of every screen. |
 | `eslint`, `typescript-eslint`, `eslint-plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`, `globals` | MIT, ISC | Static checks of the console. |
+| Azurite (`mcr.microsoft.com/azure-storage/azurite`, MIT) and fake-gcs-server (`fsouza/fake-gcs-server`, BSD-2-Clause) | MIT, BSD-2-Clause | Emulators of the Azure Blob service and the Google Cloud Storage JSON API for the connector tests, run as separate containers pinned by digest. Never linked, never shipped. They prove wire formats; the connector pages say what they cannot prove. |
 | MinIO server and `mc` | AGPL-3.0 | A real S3-compatible store for connector tests and the evaluation lab, run as separate programs. Never linked, never shipped. |
 | `github.com/modelcontextprotocol/go-sdk` | MIT and Apache-2.0 | `internal/mcp/conformance` only: the official Model Context Protocol SDK, used as an independent client and server to prove `internal/mcp`. No product package imports it. Its transitive modules (`google/jsonschema-go`, `golang.org/x/oauth2`, `segmentio/encoding`, `yosida95/uritemplate`) are permissive and test-only. |

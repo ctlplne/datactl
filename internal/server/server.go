@@ -24,7 +24,9 @@ import (
 	"github.com/ctlplne/datactl/internal/classifiers"
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/azureblob"
 	"github.com/ctlplne/datactl/internal/connector/files"
+	"github.com/ctlplne/datactl/internal/connector/gcs"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
 	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
@@ -64,6 +66,8 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	mysql.Register()
 	redis.Register()
 	s3.Register()
+	azureblob.Register()
+	gcs.Register()
 })
 
 // App is the assembled product.

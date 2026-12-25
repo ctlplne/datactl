@@ -61,6 +61,9 @@ type Config struct {
 		// file:/…; empty means /etc/datactl/secrets and secrets/ in the data
 		// directory. Nothing else on the host can be named.
 		Dirs []string `yaml:"dirs"`
+		// TokenServices are hosts, as host:port, that a source may send a token
+		// file of this server to, besides the cloud providers' own hosts.
+		TokenServices []string `yaml:"token_services"`
 	} `yaml:"secrets"`
 	Files struct {
 		// Roots hold the folders that sources may read as files. When empty, the
@@ -119,6 +122,9 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("DATACTL_SECRETS_DIRS"); v != "" {
 		c.Secrets.Dirs = strings.Split(v, ",")
 	}
+	if v := os.Getenv("DATACTL_SECRETS_TOKEN_SERVICES"); v != "" {
+		c.Secrets.TokenServices = strings.Split(v, ",")
+	}
 	if v := os.Getenv("DATACTL_FILES_ROOTS"); v != "" {
 		c.Files.Roots = strings.Split(v, ",")
 	}
@@ -130,7 +136,7 @@ func Load(path string) (Config, error) {
 
 // Place is what of this host the organisations may use.
 func (c *Config) Place() secretref.Place {
-	p := secretref.Place{Dirs: c.Secrets.Dirs, Folders: c.Files.Roots}
+	p := secretref.Place{Dirs: c.Secrets.Dirs, Folders: c.Files.Roots, TokenServices: c.Secrets.TokenServices}
 	if len(p.Dirs) == 0 {
 		p.Dirs = []string{secretref.SystemDir}
 		if c.DataDir != "" {

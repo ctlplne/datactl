@@ -53,8 +53,11 @@ type Setting struct {
 	// anything that changes the endpoints, needs the credentials again.
 	Binds bool `json:"binds,omitempty"`
 	// Host says that the value names something on the host that runs the
-	// connector: "file", "credential" or "folders". See HostUse.
+	// connector: "file", "credential", "folders" or "endpoint". See HostUse.
 	Host string `json:"host,omitempty"`
+	// ProviderHosts are the domains of the provider for a setting of the kind
+	// "endpoint". Another host has to be allowed by the operator of the server.
+	ProviderHosts []string `json:"-"`
 	// HostOptions are the options that sign in as that host itself, with the
 	// identity that its cloud provider gave it.
 	HostOptions []string `json:"host_options,omitempty"`

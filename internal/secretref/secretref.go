@@ -15,6 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -51,6 +53,26 @@ type Place struct {
 	// Own belongs to datactl itself: its keys, its database, the directories
 	// above. No source reads it.
 	Own []string
+	// TokenServices are hosts, as host:port, to which a file of the server may
+	// be exchanged for a token besides the provider's own hosts.
+	TokenServices []string
+}
+
+// TokenService refuses a token service that the operator has not allowed.
+func (p Place) TokenService(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return fmt.Errorf("%w: a token service needs an https URL", ErrPlace)
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	want := strings.ToLower(net.JoinHostPort(u.Hostname(), port))
+	if !slices.ContainsFunc(p.TokenServices, func(h string) bool { return strings.ToLower(strings.TrimSpace(h)) == want }) {
+		return fmt.Errorf("%w: the operator of the server has not allowed the token service %s", ErrPlace, want)
+	}
+	return nil
 }
 
 // For narrows a place to an organisation. The one that holds the platform

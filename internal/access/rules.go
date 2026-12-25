@@ -56,6 +56,10 @@ func rulesFor(kind string) *rules {
 		return &postgresRules
 	case "s3":
 		return &s3Rules
+	case "azureblob":
+		return &azureRules
+	case "gcs":
+		return &gcsRules
 	case "files":
 		return &filesRules
 	case "mysql", "mariadb":
@@ -318,6 +322,90 @@ func matchKey(pattern, key string) bool {
 		p++
 	}
 	return p == len(pattern)
+}
+
+// Azure Blob Storage ----------------------------------------------------------
+
+// Role assignments, deny assignments, stored access policies, public access
+// and the account key all grant on a container and everything in it. An ACL of
+// a Data Lake file or folder grants on that object only, and the connector has
+// already followed the execute rights on the folders above it: "traverse" is
+// ok, missing or unknown. Within ACLs the owner is judged by the owner entry
+// alone, and the entry for other never applies to the owner or to a member of
+// the owning group. An explicit denial wins.
+var azureRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) {
+			return false, ""
+		}
+		if g.Attributes["source"] != "acl" {
+			return true, g.Condition
+		}
+		if on != o {
+			return false, ""
+		}
+		switch g.Attributes["traverse"] {
+		case "missing":
+			return false, ""
+		case "unknown":
+			open := "needs execute permission on the folders above, which depends on group membership"
+			if g.Condition != "" {
+				open += "; " + g.Condition
+			}
+			return true, open
+		}
+		return true, g.Condition
+	},
+	applies: func(gr *Graph, g *Grant, p *Principal, held map[ids.UUID]hold, _ *Object) bool {
+		if holder := gr.principals[g.Principal]; holder != nil && holder.Attributes["excluded"] != "" &&
+			slices.Contains(strings.Split(holder.Attributes["excluded"], "|"), p.ProviderID) {
+			return false
+		}
+		if g.Attributes["source"] != "acl" {
+			return true
+		}
+		owner := "azure:principal:" + g.Attributes["acl_owner"]
+		class := g.Attributes["acl_class"]
+		switch {
+		case class == "owner":
+			return p.ProviderID == owner
+		case p.ProviderID == owner:
+			return false
+		case class == "other":
+			// Whoever has an entry of their own, or is in the owning group or
+			// a named group, is judged by that entry and never by other.
+			skip := strings.Split(g.Attributes["acl_named"], "|")
+			skip = append(skip, "azure:principal:"+g.Attributes["acl_group"])
+			for id := range held {
+				if h := gr.principals[id]; h != nil && slices.Contains(skip, h.ProviderID) {
+					return false
+				}
+			}
+		}
+		return true
+	},
+	denies:  true,
+	missing: "Microsoft Entra group membership, ABAC conditions, issued SAS tokens, Azure Policy and private endpoint or firewall rules are not evaluated, so further principals may have access or reach it only from some networks.",
+}
+
+// Google Cloud Storage ---------------------------------------------------------
+
+// IAM bindings on a bucket cover the bucket and every object in it; bindings on
+// a managed folder cover the objects under its prefix and are recorded on the
+// bucket with a key pattern, like S3 policies. Object ACLs grant on one object.
+// Conditions stay as text and keep the answer open. Deny policies are not read.
+var gcsRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if on != o && g.Attributes["resource_scope"] == "object" {
+			return false, "" // an ACL on one object says nothing about others
+		}
+		return s3Rules.covers(g, on, o, action)
+	},
+	applies: s3Rules.applies,
+	denies:  true,
+	missing: "Project IAM is read only where the connector was given the permission. Organisation and folder IAM, deny policies, VPC Service Controls and the members of Google groups are not read, so further principals may have access, and a deny policy may stop some that are listed.",
 }
 
 // Files -----------------------------------------------------------------------
