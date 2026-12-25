@@ -26,6 +26,7 @@ import (
 	"github.com/ctlplne/datactl/internal/decision"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/keys"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // Errors mapped to API answers.
@@ -188,7 +189,7 @@ type RouteInput struct {
 	Protocol      string               `json:"protocol" enum:"openai,anthropic,ollama,mcp,http"`
 	Upstream      string               `json:"upstream" maxLength:"2000"`
 	DestinationID string               `json:"destination_id" maxLength:"40"`
-	Credential    string               `json:"credential" maxLength:"500" doc:"env:NAME or file:/path on the gateway host; empty when the upstream needs none"`
+	Credential    string               `json:"credential" maxLength:"500" doc:"env:DATACTL_SECRET_NAME or file:/path on the gateway host; empty when the upstream needs none"`
 	Settings      bundle.RouteSettings `json:"settings"`
 	Enabled       bool                 `json:"enabled"`
 	Version       int                  `json:"version,omitempty"`
@@ -207,8 +208,8 @@ func (s *Service) SaveRoute(ctx context.Context, p *authn.Principal, id ids.UUID
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("%w: the upstream must be an http or https address without credentials or query", ErrInvalid)
 	}
-	if in.Credential != "" && !strings.HasPrefix(in.Credential, "env:") && !strings.HasPrefix(in.Credential, "file:/") {
-		return nil, fmt.Errorf("%w: give the credential as env:NAME or file:/path; the gateway reads it on its own host", ErrInvalid)
+	if in.Credential != "" && !strings.HasPrefix(in.Credential, "env:"+secretref.EnvPrefix) && !strings.HasPrefix(in.Credential, "file:/") {
+		return nil, fmt.Errorf("%w: give the credential as env:%sNAME or file:/path; the gateway reads it on its own host, from the places set aside there", ErrInvalid, secretref.EnvPrefix)
 	}
 	dst, err := ids.Parse("dst", in.DestinationID)
 	if err != nil {

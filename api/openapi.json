@@ -2641,7 +2641,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Secrets by name, as plain values or env:NAME / file:/path references. smtp: password. webhook: signing (generated when left out). slack and teams: url. pagerduty: routing_key",
+            "description": "Secrets by name, as plain values or env:DATACTL_SECRET_NAME / file:/path references. smtp: password. webhook: signing (generated when left out). slack and teams: url. pagerduty: routing_key",
             "type": "object"
           },
           "settings": {
@@ -3168,6 +3168,9 @@
       "ConnectorSetting": {
         "additionalProperties": false,
         "properties": {
+          "binds": {
+            "type": "boolean"
+          },
           "default": {
             "type": "string"
           },
@@ -7080,7 +7083,7 @@
             "type": "string"
           },
           "reference": {
-            "description": "env:NAME or file:/path when the secret is kept outside datactl",
+            "description": "env:DATACTL_SECRET_NAME or file:/path when the secret is kept outside datactl",
             "type": "string"
           },
           "set": {
@@ -9687,7 +9690,7 @@
         "additionalProperties": false,
         "properties": {
           "credential": {
-            "description": "env:NAME or file:/path on the gateway host; empty when the upstream needs none",
+            "description": "env:DATACTL_SECRET_NAME or file:/path on the gateway host; empty when the upstream needs none",
             "maxLength": 500,
             "type": "string"
           },
@@ -26742,7 +26745,7 @@
         "x-datactl-permission": "sources.read"
       },
       "post": {
-        "description": "Secrets may be plain values, which are sealed, or references such as env:NAME or file:/path, which stay on the worker host.",
+        "description": "Secrets may be plain values, which are sealed, or references such as env:DATACTL_SECRET_NAME or file:/path, which stay on the worker host.",
         "operationId": "create-source",
         "requestBody": {
           "content": {

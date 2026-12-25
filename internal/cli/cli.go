@@ -21,6 +21,7 @@ import (
 	"github.com/ctlplne/datactl/internal/evalpg"
 	"github.com/ctlplne/datactl/internal/gateway"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
+	"github.com/ctlplne/datactl/internal/secretref"
 	"github.com/ctlplne/datactl/internal/server"
 	"github.com/ctlplne/datactl/internal/version"
 )
@@ -272,6 +273,8 @@ func runGateway(ctx context.Context, args []string) error {
 	listen := fs.String("listen", "127.0.0.1:8480", "address for agents and applications")
 	public := fs.String("public-url", "", "address agents use, shown to operators")
 	trust := fs.String("trust", "", "file with bundle keys, one per line; empty trusts the keys seen on first contact")
+	var secrets many
+	fs.Var(&secrets, "secrets", "directory with credentials that routes may name as file:/…; repeat it for more (default "+secretref.SystemDir+" and secrets/ in the state directory)")
 	level := fs.String("log-level", "info", "debug, info, warn or error")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -283,6 +286,13 @@ func runGateway(ctx context.Context, args []string) error {
 			return err
 		}
 		token = strings.TrimSpace(string(b))
+	}
+	place := secretref.Place{Dirs: secrets}
+	if len(secrets) == 0 {
+		place.Dirs = []string{secretref.SystemDir, filepath.Join(*dir, "secrets")}
+	}
+	if err := place.Exposes(*tokenFile, filepath.Join(*dir, "bundle")); err != nil {
+		return err
 	}
 	cfg := server.Defaults()
 	cfg.Log.Level = *level
@@ -302,7 +312,7 @@ func runGateway(ctx context.Context, args []string) error {
 	if *public == "" {
 		*public = "http://" + *listen
 	}
-	g, err := gateway.New(gateway.Config{ServerURL: strings.TrimRight(*srv, "/"), Token: token, StateDir: *dir, PublicURL: *public, TrustedKeys: keys, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Log: log})
+	g, err := gateway.New(gateway.Config{ServerURL: strings.TrimRight(*srv, "/"), Token: token, StateDir: *dir, PublicURL: *public, TrustedKeys: keys, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Secrets: place, Log: log})
 	if err != nil {
 		return err
 	}

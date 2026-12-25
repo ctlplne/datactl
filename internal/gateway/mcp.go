@@ -61,7 +61,7 @@ func (s *mcpServers) front(rt *route) (*mcpFront, error) {
 		}
 		f.server.Close()
 	}
-	client, err := mcp.NewStreamableClient(mcp.StreamableClientOptions{URL: rt.Upstream, RoundTripper: &credentialTransport{base: s.g.upstream, route: rt.Route}})
+	client, err := mcp.NewStreamableClient(mcp.StreamableClientOptions{URL: rt.Upstream, RoundTripper: &credentialTransport{base: s.g.upstream, route: rt.Route, secrets: s.g.cfg.Secrets}})
 	if err != nil {
 		return nil, err
 	}
@@ -74,13 +74,14 @@ func (s *mcpServers) front(rt *route) (*mcpFront, error) {
 // credentialTransport adds the upstream credential of the route. The caller's
 // own credential never goes upstream.
 type credentialTransport struct {
-	base  http.RoundTripper
-	route bundle.Route
+	base    http.RoundTripper
+	route   bundle.Route
+	secrets secretref.Place
 }
 
 func (t *credentialTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.route.Credential != "" {
-		v, err := secretref.Resolve(t.route.Credential)
+		v, err := t.secrets.Resolve(t.route.Credential)
 		if err != nil {
 			return nil, fmt.Errorf("upstream credential: %w", err)
 		}

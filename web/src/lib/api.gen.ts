@@ -2215,7 +2215,7 @@ export interface paths {
         put?: never;
         /**
          * Add a source as a draft
-         * @description Secrets may be plain values, which are sealed, or references such as env:NAME or file:/path, which stay on the worker host.
+         * @description Secrets may be plain values, which are sealed, or references such as env:DATACTL_SECRET_NAME or file:/path, which stay on the worker host.
          */
         post: operations["create-source"];
         delete?: never;
@@ -3343,7 +3343,7 @@ export interface components {
              * @enum {string}
              */
             scope: "personal" | "shared";
-            /** @description Secrets by name, as plain values or env:NAME / file:/path references. smtp: password. webhook: signing (generated when left out). slack and teams: url. pagerduty: routing_key */
+            /** @description Secrets by name, as plain values or env:DATACTL_SECRET_NAME / file:/path references. smtp: password. webhook: signing (generated when left out). slack and teams: url. pagerduty: routing_key */
             secrets?: {
                 [key: string]: string;
             };
@@ -3490,6 +3490,7 @@ export interface components {
             why: string;
         };
         ConnectorSetting: {
+            binds?: boolean;
             default?: string;
             example?: string;
             group?: string;
@@ -4603,7 +4604,7 @@ export interface components {
         };
         NotifySecretState: {
             key: string;
-            /** @description env:NAME or file:/path when the secret is kept outside datactl */
+            /** @description env:DATACTL_SECRET_NAME or file:/path when the secret is kept outside datactl */
             reference?: string;
             set: boolean;
             /** Format: date-time */
@@ -5338,7 +5339,7 @@ export interface components {
             secret?: string;
         };
         RouteInput: {
-            /** @description env:NAME or file:/path on the gateway host; empty when the upstream needs none */
+            /** @description env:DATACTL_SECRET_NAME or file:/path on the gateway host; empty when the upstream needs none */
             credential: string;
             destination_id: string;
             enabled: boolean;

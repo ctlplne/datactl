@@ -6,10 +6,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/api/apitest"
@@ -17,10 +21,15 @@ import (
 	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/connectortest"
+	"github.com/ctlplne/datactl/internal/connector/ldap"
+	"github.com/ctlplne/datactl/internal/connector/mysql"
+	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/scan"
+	"github.com/ctlplne/datactl/internal/secretref"
 	"github.com/ctlplne/datactl/internal/sources"
 )
 
@@ -253,5 +262,122 @@ func TestSchedulerQueuesDueSourcesOnce(t *testing.T) {
 	}
 	if page.Items[0].Trigger != "schedule" {
 		t.Fatalf("trigger %q", page.Items[0].Trigger)
+	}
+}
+
+// TestAStoredCredentialNeverGoesSomewhereElse is about a person who may change
+// a source and wants its password: they point it at a server of their own.
+func TestAStoredCredentialNeverGoesSomewhereElse(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	input := func(settings, secrets map[string]string, version int) map[string]any {
+		return map[string]any{"kind": "shelf", "name": "Shelf", "description": "", "site_id": "", "environment": "production", "settings": settings, "secrets": secrets,
+			"scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "version": version}
+	}
+	home := map[string]string{"host": "db.halden.example", "tls_mode": "verify"}
+	var src sources.Source
+	admin.Must("POST", "/api/v1/sources", input(home, map[string]string{"password": "copper-22"}, 0), &src)
+	engineer := admin.Join("eng@halden.example", apitest.Role("data_engineer"))
+	path := "/api/v1/sources/" + src.ID
+	for name, s := range map[string]map[string]string{
+		"another server":          {"host": "collector.example", "tls_mode": "verify"},
+		"no check of the server":  {"host": "db.halden.example", "tls_mode": "off"},
+		"no server, no TLS mode":  {},
+		"another server, no word": {"host": "collector.example"},
+	} {
+		// Without a server there is no new endpoint, but the TLS mode is gone.
+		if status, code := engineer.Do("PUT", path, input(s, map[string]string{}, src.Version), nil); status != http.StatusConflict || code != "credential_required" {
+			t.Errorf("%s: %d %s", name, status, code)
+		}
+	}
+	var now sources.Source
+	admin.Must("GET", path, nil, &now)
+	if now.Settings["host"] != home["host"] || now.Version != src.Version {
+		t.Fatalf("a refused change was stored: %+v", now)
+	}
+	// Anything that does not move the credential needs nothing.
+	engineer.Must("PUT", path, input(map[string]string{"host": "db.halden.example", "tls_mode": "verify", "label": "new"}, map[string]string{}, now.Version), &now)
+	var chk sources.CheckResult
+	admin.Must("POST", path+"/check", map[string]any{}, &chk)
+	if store.Password != "copper-22" {
+		t.Errorf("the kept password is %q", store.Password)
+	}
+	// With the credential in hand the source can move, and it can be cleared.
+	engineer.Must("PUT", path, input(map[string]string{"host": "db2.halden.example", "tls_mode": "verify"}, map[string]string{"password": "copper-23"}, now.Version), &now)
+	admin.Must("POST", path+"/check", map[string]any{}, &chk)
+	if store.Password != "copper-23" {
+		t.Errorf("the new password is %q", store.Password)
+	}
+	engineer.Must("PUT", path, input(map[string]string{"host": "db3.halden.example", "tls_mode": "verify"}, map[string]string{"password": ""}, now.Version), &now)
+	if len(now.Secrets) != 0 {
+		t.Errorf("secrets after clearing: %+v", now.Secrets)
+	}
+}
+
+// TestSecretsOfTheHost is about references: only an administrator names one,
+// and only from the directory that the operator of the host set aside.
+func TestSecretsOfTheHost(t *testing.T) {
+	w := start(t)
+	dir := t.TempDir()
+	for name, text := range map[string]string{"secrets/orders": "from the host\n", "root.key": "the key of everything"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.svc.Secrets = secretref.Place{Dirs: []string{filepath.Join(dir, "secrets")}}
+	w.svc.Exec.Secrets = w.svc.Secrets
+	admin := w.Admin(t)
+	engineer := admin.Join("eng@halden.example", apitest.Role("data_engineer"))
+	input := func(name, ref string) map[string]any {
+		return map[string]any{"kind": "shelf", "name": name, "description": "", "site_id": "", "environment": "production", "settings": map[string]string{"host": "db.example"}, "secrets": map[string]string{"password": ref},
+			"scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "version": 0}
+	}
+	good, key := "file:"+filepath.Join(dir, "secrets", "orders"), "file:"+filepath.Join(dir, "root.key")
+	if status, code := engineer.Do("POST", "/api/v1/sources", input("A", good), nil); status != http.StatusForbidden || code != "forbidden" {
+		t.Errorf("an engineer named a secret of the host: %d %s", status, code)
+	}
+	for _, ref := range []string{key, "file:" + filepath.Join(dir, "secrets") + "/../root.key", "env:PATH", "env:DATACTL_DATABASE_URL"} {
+		var p struct{ Detail string }
+		if status, code := admin.Do("POST", "/api/v1/sources", input("B", ref), &p); status != http.StatusBadRequest || code != "invalid_request" || !strings.Contains(p.Detail, "set aside") {
+			t.Errorf("%s: %d %s %s", ref, status, code, p.Detail)
+		}
+	}
+	var src sources.Source
+	admin.Must("POST", "/api/v1/sources", input("C", good), &src)
+	var chk sources.CheckResult
+	admin.Must("POST", "/api/v1/sources/"+src.ID+"/check", map[string]any{}, &chk)
+	if store.Password != "from the host" {
+		t.Errorf("the password is %q", store.Password)
+	}
+	// A reference that was stored before the limit existed is not followed.
+	conn, err := pgx.Connect(context.Background(), w.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), "UPDATE datactl.source_secrets SET reference = $1", key); err != nil {
+		t.Fatal(err)
+	}
+	store.Password = ""
+	admin.Do("POST", "/api/v1/sources/"+src.ID+"/check", map[string]any{}, &chk)
+	if store.Password != "" || chk.OK {
+		t.Errorf("the root key went out as a password (%q)", store.Password)
+	}
+}
+
+// TestSettingsThatGuardCredentials fails for a connector that forgets to mark
+// a setting which decides who can see its credentials.
+func TestSettingsThatGuardCredentials(t *testing.T) {
+	guards := regexp.MustCompile(`tls|ssl|(^|_)ca(_|$)|cleartext|insecure|endpoint|^servers?$|^hosts?$|_uri$|_url$`)
+	for _, c := range []connector.Connector{postgres.New(), mysql.New(mysql.KindMySQL), mysql.New(mysql.KindMariaDB), s3.New(), ldap.New(ldap.KindLDAP), ldap.New(ldap.KindAD)} {
+		d := c.Descriptor()
+		for _, s := range d.Settings {
+			if guards.MatchString(s.Key) && !s.Secret && !s.Binds && s.Key != "tls_cert" && s.Key != "tls_key" {
+				t.Errorf("%s: %s decides who can see the credentials and is not marked", d.Kind, s.Key)
+			}
+		}
 	}
 }

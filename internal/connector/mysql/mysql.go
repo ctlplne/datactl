@@ -70,16 +70,16 @@ func isSystemSchema(name string) bool {
 
 func commonSettings(defaultPort string) []connector.Setting {
 	return []connector.Setting{
-		{Key: "hosts", Title: "Host or hosts", Required: true, Example: "db1.internal.example,db2.internal.example:3307",
+		{Key: "hosts", Binds: true, Title: "Host or hosts", Required: true, Example: "db1.internal.example,db2.internal.example:3307",
 			Help: "Comma separated host names or addresses, each with an optional :port. Unix sockets are not supported because every connection passes the egress policy."},
-		{Key: "port", Title: "Default port", Default: defaultPort},
+		{Key: "port", Binds: true, Title: "Default port", Default: defaultPort},
 		{Key: "databases", Title: "Databases", Required: true, Example: "appdb,billing",
 			Help: "Comma separated database names, or * for every database the account can see. The system schemas mysql, information_schema, performance_schema and sys are never read."},
 		{Key: "user", Title: "User", Required: true, Example: "datactl_scan"},
 		{Key: "password", Title: "Password", Secret: true, Required: true},
-		{Key: "tls_mode", Title: "TLS mode", Default: "verify-full", Options: []string{"verify-full", "verify-ca", "require", "disable"},
+		{Key: "tls_mode", Binds: true, Title: "TLS mode", Default: "verify-full", Options: []string{"verify-full", "verify-ca", "require", "disable"},
 			Help: "verify-full checks the certificate chain and the host name, verify-ca the chain only, require encrypts without verifying the server, disable sends credentials and rows in clear text. Nothing falls back to a weaker mode silently. Anything but verify-full is reported as a warning by every check."},
-		{Key: "tls_ca", Title: "CA certificate file", Example: "/etc/datactl/mysql-ca.pem", Help: "PEM file with the authority that signed the server certificate. Empty uses the system roots."},
+		{Key: "tls_ca", Binds: true, Title: "CA certificate file", Example: "/etc/datactl/mysql-ca.pem", Help: "PEM file with the authority that signed the server certificate. Empty uses the system roots."},
 		{Key: "tls_cert", Title: "Client certificate file", Help: "PEM client certificate, for accounts created with REQUIRE X509 or REQUIRE SUBJECT. Needs tls_key."},
 		{Key: "tls_key", Title: "Client key file", Help: "PEM private key of the client certificate."},
 		{Key: "statistics", Title: "Table statistics", Default: "fresh", Options: []string{"fresh", "cached"},

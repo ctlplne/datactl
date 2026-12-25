@@ -106,7 +106,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.gwctl = &gatewayctl.Service{DB: d, Keys: km, Loader: loader, Bus: a.bus}
 	a.auth.OnServiceChange(a.gwctl.ServiceChanged)
 	host, _ := os.Hostname()
-	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Worker: host,
+	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Worker: host, Secrets: cfg.Place(),
 		Observe: func(at netx.Attempt) {
 			if !at.Allowed {
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
@@ -124,12 +124,12 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	}
 	exec.AfterScan = look
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
-	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec}
+	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec, Secrets: cfg.Place()}
 	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
 	a.evidence = &evidence.Service{DB: d, Keys: km, Log: log, Retention: cfg.Evidence.Retention, Sections: []evidence.Section{cases.Evidence{}, stewards.Evidence{}, access.Evidence{}}}
 	a.owners = &stewards.Service{DB: d, Changed: look}
 	a.access = &access.Service{DB: d, Changed: look}
-	a.notify = &notify.Service{DB: d, Keys: km, Log: log, PublicURL: cfg.PublicURL,
+	a.notify = &notify.Service{DB: d, Keys: km, Log: log, PublicURL: cfg.PublicURL, Secrets: cfg.Place(),
 		Observe: func(at netx.Attempt) {
 			if !at.Allowed {
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
@@ -449,7 +449,7 @@ func (a *App) localGateway(ctx context.Context) error {
 	if _, port, err := net.SplitHostPort(a.cfg.Listen); err == nil && a.cfg.TLS.CertFile == "" {
 		server = "http://127.0.0.1:" + port
 	}
-	g, err := gateway.New(gateway.Config{ServerURL: server, Token: token, StateDir: dir, PublicURL: "http://" + a.cfg.Gateway.Listen, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Log: a.log.With("role", "gateway")})
+	g, err := gateway.New(gateway.Config{ServerURL: server, Token: token, StateDir: dir, PublicURL: "http://" + a.cfg.Gateway.Listen, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Secrets: a.cfg.Place(), Log: a.log.With("role", "gateway")})
 	if err != nil {
 		return err
 	}

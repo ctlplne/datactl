@@ -18,6 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // Config is the server configuration. Every field can come from the YAML file
@@ -54,6 +55,12 @@ type Config struct {
 		Every time.Duration `yaml:"every"`
 		Dir   string        `yaml:"dir"` // copies of signed audit checkpoints, ideally on another system
 	} `yaml:"checkpoints"`
+	Secrets struct {
+		// Dirs hold secrets that sources, channels and routes may name as
+		// file:/…; empty means /etc/datactl/secrets and secrets/ in the data
+		// directory. Nothing else on the host can be named.
+		Dirs []string `yaml:"dirs"`
+	} `yaml:"secrets"`
 	Evidence struct {
 		Retention time.Duration `yaml:"retention"` // how long a built evidence bundle is kept; 7 days when zero
 	} `yaml:"evidence"`
@@ -98,14 +105,41 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("DATACTL_TRUSTED_PROXIES"); v != "" {
 		c.TrustedProxies = strings.Split(v, ",")
 	}
+	if v := os.Getenv("DATACTL_SECRETS_DIRS"); v != "" {
+		c.Secrets.Dirs = strings.Split(v, ",")
+	}
 	if v := os.Getenv("DATACTL_DATABASE_MIGRATE"); v != "" {
 		c.Database.Migrate = v == "true" || v == "1"
 	}
 	return c, nil
 }
 
+// Place is where references to secrets may lead.
+func (c *Config) Place() secretref.Place {
+	if len(c.Secrets.Dirs) > 0 {
+		return secretref.Place{Dirs: c.Secrets.Dirs}
+	}
+	p := secretref.Place{Dirs: []string{secretref.SystemDir}}
+	if c.DataDir != "" {
+		p.Dirs = append(p.Dirs, filepath.Join(c.DataDir, "secrets"))
+	}
+	return p
+}
+
 // Check validates what cannot be corrected later and returns warnings.
 func (c *Config) Check() (warnings []string, err error) {
+	for _, d := range c.Secrets.Dirs {
+		if !filepath.IsAbs(d) {
+			return nil, fmt.Errorf("secrets.dirs: %q is not an absolute path", d)
+		}
+	}
+	own := []string{c.RootKeyFile, c.TLS.KeyFile}
+	if c.DataDir != "" {
+		own = append(own, filepath.Join(c.DataDir, "root.key"), filepath.Join(c.DataDir, "postgres", "owner.password"))
+	}
+	if err := c.Place().Exposes(own...); err != nil {
+		return nil, fmt.Errorf("secrets.dirs: %w", err)
+	}
 	host, _, err := net.SplitHostPort(c.Listen)
 	if err != nil {
 		return nil, fmt.Errorf("listen: %w", err)

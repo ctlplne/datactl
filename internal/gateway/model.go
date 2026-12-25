@@ -15,7 +15,6 @@ import (
 	"github.com/ctlplne/datactl/internal/decision"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/policy"
-	"github.com/ctlplne/datactl/internal/secretref"
 	"github.com/ctlplne/datactl/internal/taxonomy"
 )
 
@@ -430,7 +429,7 @@ func (g *Gateway) upstreamRequest(ctx context.Context, rt *route, method, path s
 	req.Header.Set("User-Agent", "datactl-gateway")
 	req.Header.Set("Accept-Encoding", "identity")
 	if rt.Credential != "" {
-		v, err := secretref.Resolve(rt.Credential)
+		v, err := g.cfg.Secrets.Resolve(rt.Credential)
 		if err != nil {
 			return nil, errors.Join(errNotSent, fmt.Errorf("upstream credential: %w", err))
 		}

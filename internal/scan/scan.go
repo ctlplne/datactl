@@ -55,6 +55,9 @@ type Executor struct {
 	Limits  parse.Limits
 	Observe netx.Observer // receives every outbound connection attempt
 	Worker  string
+	// Secrets is where references to secrets outside datactl may lead on the
+	// host of this worker.
+	Secrets secretref.Place
 	// AfterAccess runs in the transaction that completes a permission
 	// collection, for example to link accounts with people.
 	AfterAccess func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
@@ -321,7 +324,14 @@ func (x *Executor) secrets(tenant ids.UUID, src Source) func(context.Context, st
 			return "", nil
 		}
 		if s.Reference != "" {
-			return secretref.Resolve(s.Reference)
+			var place secretref.Place
+			if err := x.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) (err error) {
+				place, err = x.Secrets.ForTenant(ctx, tx)
+				return err
+			}); err != nil {
+				return "", err
+			}
+			return place.Resolve(s.Reference)
 		}
 		var out []byte
 		err := x.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {

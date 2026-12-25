@@ -301,9 +301,9 @@ func TestSecretsNeverLeaveTheDatabaseInTheClear(t *testing.T) {
 		}
 	}
 	// Secrets that live outside datactl are referenced, not stored.
-	t.Setenv("DATACTL_TEST_HOOK_SECRET", token("whk"))
+	t.Setenv("DATACTL_SECRET_TEST_HOOK", token("whk"))
 	c, _ := w.createChannel(notify.ChannelInput{Kind: "webhook", Name: "Referenced", Scope: "shared", Settings: notify.Settings{URL: rcv.URL + "/h", AllowCleartext: true, AllowPrivate: true},
-		Secrets: map[string]string{"signing": "env:DATACTL_TEST_HOOK_SECRET"}})
+		Secrets: map[string]string{"signing": "env:DATACTL_SECRET_TEST_HOOK"}})
 	id := w.enqueue(caseMsg(chanUUID(t, c.ID), "ref"))
 	w.work()
 	if d := w.delivery(id); d.State != notify.Accepted {

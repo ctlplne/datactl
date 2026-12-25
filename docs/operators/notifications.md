@@ -45,7 +45,7 @@ Every channel is **personal** or **shared**.
 - A *personal* channel is for addresses that belong to people. Each person adds and confirms their own address (see Contact points). Mail and webhook channels can be personal. A personal webhook is the way to text messages, push services and pagers: the request names the person's address in `to`, and your gateway decides what to do with it. Give people who are on call a second channel, so that a broken mail server does not silence them.
 - A *shared* channel is one destination for a team: a mailing list, a Slack room, a PagerDuty service.
 
-Secrets are sealed with the tenant's key, or you can keep them outside datactl and give `env:NAME` or `file:/absolute/path`. They are never shown again. The channel shows only whether a secret is set.
+Secrets are sealed with the tenant's key, or you can keep them outside datactl and give a reference such as `file:/etc/datactl/secrets/mail`; see [secrets.md](secrets.md). They are never shown again. The channel shows only whether a secret is set.
 
 Each channel connects to exactly one host and port. It refuses to connect to a loopback, private or link-local address (the check uses the address that the name resolves to at the moment of connecting, so a name that changes its answer cannot lead into your network). If the destination is inside your network on purpose, switch on **allow private addresses** for that channel only. Redirects are never followed.
 

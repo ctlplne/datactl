@@ -48,6 +48,10 @@ type Setting struct {
 	Options  []string `json:"options,omitempty"`
 	Example  string   `json:"example,omitempty"`
 	Group    string   `json:"group,omitempty"` // "changes" for the account that makes reviewed changes; empty for scanning
+	// Binds marks a value that decides who can see the stored credentials, such
+	// as the TLS mode or the authority that signs the server. Changing it, or
+	// anything that changes the endpoints, needs the credentials again.
+	Binds bool `json:"binds,omitempty"`
 }
 
 // Permission is one least-privilege requirement.

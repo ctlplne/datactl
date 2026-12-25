@@ -16,6 +16,7 @@ import (
 
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/authz"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
@@ -57,7 +58,7 @@ type Settings struct {
 type SecretState struct {
 	Key       string    `json:"key"`
 	Set       bool      `json:"set"`
-	Reference string    `json:"reference,omitempty" doc:"env:NAME or file:/path when the secret is kept outside datactl"`
+	Reference string    `json:"reference,omitempty" doc:"env:DATACTL_SECRET_NAME or file:/path when the secret is kept outside datactl"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
@@ -187,7 +188,11 @@ func (s *Service) secret(ctx context.Context, tx db.Tx, tenant, channel ids.UUID
 		return "", false, err
 	}
 	if ref != nil {
-		v, err := secretref.Resolve(*ref)
+		place, err := s.Secrets.ForTenant(ctx, tx)
+		if err != nil {
+			return "", false, err
+		}
+		v, err := place.Resolve(*ref)
 		if err != nil {
 			return "", false, fmt.Errorf("the %s of channel %s: %w", key, ids.Format("ntc", channel), err)
 		}
@@ -445,7 +450,7 @@ type ChannelInput struct {
 	Name     string            `json:"name" minLength:"1" maxLength:"120"`
 	Scope    string            `json:"scope" enum:"personal,shared" doc:"Mail and webhook channels can be personal. A personal webhook gets the address of the person, for example a phone number for a text message gateway"`
 	Settings Settings          `json:"settings"`
-	Secrets  map[string]string `json:"secrets,omitempty" doc:"Secrets by name, as plain values or env:NAME / file:/path references. smtp: password. webhook: signing (generated when left out). slack and teams: url. pagerduty: routing_key"`
+	Secrets  map[string]string `json:"secrets,omitempty" doc:"Secrets by name, as plain values or env:DATACTL_SECRET_NAME / file:/path references. smtp: password. webhook: signing (generated when left out). slack and teams: url. pagerduty: routing_key"`
 }
 
 // Created is the answer to creating a channel.
@@ -462,6 +467,39 @@ func normaliseName(n string) (string, error) {
 	return n, nil
 }
 
+// references checks secrets that are named instead of given and returns how to
+// read them. The operator of the host keeps them for datactl, so only an
+// administrator of the organisation can use one.
+func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, secrets map[string]string) (func(string) (string, error), error) {
+	place, err := s.Secrets.ForTenant(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range secrets {
+		if !secretref.Valid(v) {
+			continue
+		}
+		if !p.Access.Can(authz.SettingsManage) {
+			return nil, fmt.Errorf("%w: only an administrator can name a secret that is kept on the host; type the %s instead", authn.ErrForbidden, k)
+		}
+		if err := place.Check(v); err != nil {
+			return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, k, err)
+		}
+	}
+	return place.Resolve, nil
+}
+
+// exposed tells which stored secret the new settings would send somewhere it
+// was not given for. A signing secret never leaves, and the address of a chat
+// channel is itself the secret.
+func exposed(kind string, old Settings, oldTarget string, now prepared) string {
+	key := map[string]string{KindSMTP: "password", KindPagerDuty: "routing_key"}[kind]
+	if key == "" || now.target == oldTarget && now.settings.URL == old.URL && now.settings.Security == old.Security && now.settings.AllowCleartext == old.AllowCleartext && now.settings.CAPEM == old.CAPEM {
+		return ""
+	}
+	return key
+}
+
 // CreateChannel adds a channel. It does not test it.
 func (s *Service) CreateChannel(ctx context.Context, p *authn.Principal, in ChannelInput) (*Created, error) {
 	name, err := normaliseName(in.Name)
@@ -474,8 +512,15 @@ func (s *Service) CreateChannel(ctx context.Context, p *authn.Principal, in Chan
 	if in.Scope != "personal" && in.Scope != "shared" || in.Scope == "personal" && in.Kind != KindSMTP && in.Kind != KindWebhook {
 		return nil, fmt.Errorf("%w: scope is personal or shared, and only mail and webhook channels can be personal", ErrInvalid)
 	}
-	pre, err := prepare(in.Kind, in.Scope, in.Settings, in.Secrets, nil, secretref.Resolve)
-	if err != nil {
+	var pre prepared
+	if err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		resolve, err := s.references(ctx, tx, p, in.Secrets)
+		if err != nil {
+			return err
+		}
+		pre, err = prepare(in.Kind, in.Scope, in.Settings, in.Secrets, nil, resolve)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	out := &Created{}
@@ -622,12 +667,21 @@ func (s *Service) RetargetChannel(ctx context.Context, p *authn.Principal, id id
 		for _, x := range cur.Secrets {
 			have = append(have, x.Key)
 		}
-		pre, err := prepare(cur.Kind, cur.Scope, in.Settings, in.Secrets, have, secretref.Resolve)
+		resolve, err := s.references(ctx, tx, p, in.Secrets)
+		if err != nil {
+			return err
+		}
+		pre, err := prepare(cur.Kind, cur.Scope, in.Settings, in.Secrets, have, resolve)
 		if err != nil {
 			return err
 		}
 		if pre.target == "" {
 			pre.target = cur.Target
+		}
+		if key := exposed(cur.Kind, cur.Settings, cur.Target, pre); key != "" && slices.Contains(have, key) {
+			if _, given := in.Secrets[key]; !given {
+				return fmt.Errorf("%w: the destination or its protection changed, so enter the %s again; a stored credential is never sent to a place it was not given for", ErrCredential, key)
+			}
 		}
 		raw, _ := json.Marshal(pre.settings)
 		var changed []string

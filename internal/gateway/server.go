@@ -23,6 +23,7 @@ import (
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/parse"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // Config configures a gateway.
@@ -39,7 +40,8 @@ type Config struct {
 	// Parse reads attachments. Nil parses in this process; the product gives
 	// the sandboxed parser, because attachments are not trusted.
 	Parse   func(ctx context.Context, name string, r io.Reader, lim parse.Limits, sink parse.Sink) (parse.Result, error)
-	Control *http.Client // client for the control plane; nil uses TLS with system roots
+	Control *http.Client    // client for the control plane; nil uses TLS with system roots
+	Secrets secretref.Place // where the credentials that routes name are kept on this host
 	Log     *slog.Logger
 	Now     func() time.Time
 }

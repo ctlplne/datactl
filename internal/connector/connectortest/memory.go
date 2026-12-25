@@ -17,12 +17,13 @@ import (
 
 // Memory is a connector over an in-memory store that a test can change.
 type Memory struct {
-	mu     sync.Mutex
-	kind   string
-	Files  map[string]string
-	Denied map[string]bool
-	Tables map[string][][]string // the first column is Name, the second Card
-	Broken error
+	mu       sync.Mutex
+	kind     string
+	Files    map[string]string
+	Denied   map[string]bool
+	Tables   map[string][][]string // the first column is Name, the second Card
+	Broken   error
+	Password string // the password that the last session was opened with
 	// Page makes listings checkpoint after this many objects; 0 checkpoints once
 	// at the end.
 	Page int
@@ -50,18 +51,32 @@ func (m *Memory) Set(f func(*Memory)) {
 // Descriptor implements connector.Connector.
 func (m *Memory) Descriptor() connector.Descriptor {
 	return connector.Descriptor{Kind: m.kind, Title: "Memory", Family: "file",
-		Settings:    []connector.Setting{{Key: "label", Title: "Label"}, {Key: "password", Title: "Password", Secret: true}},
+		Settings: []connector.Setting{{Key: "label", Title: "Label"}, {Key: "host", Title: "Host"}, {Key: "tls_mode", Title: "TLS mode", Binds: true},
+			{Key: "password", Title: "Password", Secret: true}},
 		Permissions: []connector.Permission{{Operation: "discover", Grant: "read", Why: "lists objects"}},
 		Operations:  []connector.Operation{{Name: "discover", Support: "yes"}, {Name: "sample", Support: "yes"}, {Name: "full_read", Support: "yes"}}}
 }
 
 // Endpoints implements connector.Connector.
-func (m *Memory) Endpoints(connector.Config) ([]netx.Rule, error) { return nil, nil }
+func (m *Memory) Endpoints(cfg connector.Config) ([]netx.Rule, error) {
+	if h := cfg.Settings["host"]; h != "" {
+		return []netx.Rule{{Host: h, Port: 443, Purpose: "memory"}}, nil
+	}
+	return nil, nil
+}
 
 // Open implements connector.Connector.
-func (m *Memory) Open(context.Context, connector.Config) (connector.Session, error) {
+func (m *Memory) Open(ctx context.Context, cfg connector.Config) (connector.Session, error) {
+	var seen string
+	if cfg.Secrets != nil {
+		var err error
+		if seen, err = cfg.Secrets(ctx, "password"); err != nil {
+			return nil, err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.Password = seen
 	return &session{m}, m.Broken
 }
 

@@ -17,6 +17,7 @@ func init() {
 	api.MapError(ErrInvalid, http.StatusBadRequest, "invalid_request")
 	api.MapError(ErrVersion, http.StatusConflict, "version_conflict")
 	api.MapError(ErrBusy, http.StatusConflict, "scan_running")
+	api.MapError(ErrCredential, http.StatusConflict, "credential_required")
 	api.MapError(ErrConflict, http.StatusConflict, "conflict")
 }
 
@@ -56,7 +57,7 @@ func (s *Service) Register(a *api.API) {
 		})
 	type createIn struct{ Body Input }
 	api.Register(a, api.Op{ID: "create-source", Method: http.MethodPost, Path: "/api/v1/sources", Tag: tag, Permission: authz.SourcesManage, Scoped: true, Status: http.StatusCreated,
-		Summary: "Add a source as a draft", Description: "Secrets may be plain values, which are sealed, or references such as env:NAME or file:/path, which stay on the worker host."},
+		Summary: "Add a source as a draft", Description: "Secrets may be plain values, which are sealed, or references such as env:DATACTL_SECRET_NAME or file:/path, which stay on the worker host."},
 		func(ctx context.Context, p *authn.Principal, in *createIn) (*body[Source], error) {
 			src, err := s.Create(ctx, p, in.Body)
 			if err != nil {

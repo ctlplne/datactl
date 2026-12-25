@@ -28,6 +28,7 @@ import (
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/netx"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // Errors mapped to API answers.
@@ -38,12 +39,16 @@ var (
 	ErrRate     = errors.New("notify: too many requests")
 	ErrCode     = errors.New("notify: the code is wrong or has expired")
 	ErrReceipt  = errors.New("notify: the receipt is not valid")
+	// ErrCredential protects stored credentials: whoever may change a channel
+	// could otherwise send its password to a server of their own.
+	ErrCredential = errors.New("notify: the credentials are needed again")
 )
 
 func init() {
 	api.MapError(ErrInvalid, http.StatusBadRequest, "invalid_request")
 	api.MapError(ErrNotFound, http.StatusNotFound, "not_found")
 	api.MapError(ErrConflict, http.StatusConflict, "conflict")
+	api.MapError(ErrCredential, http.StatusConflict, "credential_required")
 	api.MapError(ErrRate, http.StatusTooManyRequests, "rate_limited")
 	api.MapError(ErrCode, http.StatusBadRequest, "code_invalid")
 	api.MapError(ErrReceipt, http.StatusUnauthorized, "receipt_invalid")
@@ -151,6 +156,8 @@ type Service struct {
 	PublicURL string
 	// Observe receives every outbound connection attempt.
 	Observe netx.Observer
+	// Secrets is where references to secrets outside datactl may lead.
+	Secrets secretref.Place
 	// Resolve looks up a host name. Tests replace it; the default uses the
 	// system resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)

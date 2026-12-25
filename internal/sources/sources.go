@@ -20,6 +20,7 @@ import (
 	"github.com/ctlplne/datactl/internal/inventory"
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/keys"
+	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/scan"
 	"github.com/ctlplne/datactl/internal/secretref"
 )
@@ -31,6 +32,9 @@ var (
 	ErrConflict = errors.New("sources: conflict")
 	ErrVersion  = errors.New("sources: someone else changed this source; reload and try again")
 	ErrBusy     = errors.New("sources: a scan of this source is already running")
+	// ErrCredential protects stored credentials: whoever may change a source
+	// could otherwise send its password to a server of their own.
+	ErrCredential = errors.New("sources: the credentials are needed again")
 )
 
 // Service implements source management.
@@ -38,6 +42,8 @@ type Service struct {
 	DB   *db.DB
 	Keys *keys.Manager
 	Exec *scan.Executor
+	// Secrets is where references to secrets outside datactl may lead.
+	Secrets secretref.Place
 	// Now allows tests to control time.
 	Now func() time.Time
 }
@@ -120,7 +126,7 @@ type Input struct {
 	SiteID      string               `json:"site_id"`
 	Environment string               `json:"environment"`
 	Settings    map[string]string    `json:"settings"`
-	Secrets     map[string]string    `json:"secrets"` // plain value, or env:NAME or file:/path to keep it outside datactl
+	Secrets     map[string]string    `json:"secrets"` // plain value, or env:DATACTL_SECRET_NAME or file:/path to keep it outside datactl
 	Scope       connector.Scope      `json:"scope"`
 	Budget      connector.BudgetSpec `json:"budget"`
 	ReadMode    string               `json:"read_mode"`
@@ -207,6 +213,50 @@ func validate(in *Input) (connector.Descriptor, error) {
 	return d, nil
 }
 
+// references checks the secrets that are named instead of given. The operator
+// of the host keeps them for datactl, so only an administrator of the
+// organisation can use one, and only from the places set aside.
+func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, secrets map[string]string) error {
+	place, err := s.Secrets.ForTenant(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for key, v := range secrets {
+		if !secretref.Valid(v) {
+			continue
+		}
+		if !p.Access.Can(authz.SettingsManage) {
+			return fmt.Errorf("%w: only an administrator can name a secret that is kept on the host; type the %s instead", authn.ErrForbidden, key)
+		}
+		if err := place.Check(v); err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrInvalid, key, err)
+		}
+	}
+	return nil
+}
+
+// moved tells which setting would show the stored credentials to another
+// server, or to the same one with less protection.
+func moved(c connector.Connector, old, now map[string]string) (string, bool) {
+	before, err1 := c.Endpoints(connector.Config{Settings: old})
+	after, err2 := c.Endpoints(connector.Config{Settings: now})
+	if err1 != nil || err2 != nil {
+		return "the address", true
+	}
+	for _, r := range after {
+		if !slices.ContainsFunc(before, func(o netx.Rule) bool { return o.Host == r.Host && o.Port == r.Port }) {
+			return "the address", true
+		}
+	}
+	d := c.Descriptor()
+	for _, set := range d.Settings {
+		if set.Binds && (connector.Config{Settings: old}).Setting(d, set.Key) != (connector.Config{Settings: now}).Setting(d, set.Key) {
+			return "the setting " + set.Title, true
+		}
+	}
+	return "", false
+}
+
 // Create stores a new source as a draft.
 func (s *Service) Create(ctx context.Context, p *authn.Principal, in Input) (*Source, error) {
 	if err := in.normalise(); err != nil {
@@ -228,6 +278,9 @@ func (s *Service) Create(ctx context.Context, p *authn.Principal, in Input) (*So
 	id := ids.New()
 	var out *Source
 	err = s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		if err := s.references(ctx, tx, p, in.Secrets); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sources (tenant_id, id, kind, name, description, site_id, environment, settings, scope, budget, read_mode, schedule, quiet_hours, created_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, p.Tenant.String(), id.String(), in.Kind, in.Name, in.Description, nilText(site), in.Environment,
 			mustJSON(in.Settings), mustJSON(in.Scope), mustJSON(in.Budget), in.ReadMode, in.Schedule, mustJSON(in.QuietHours), p.ID.String()); err != nil {
@@ -304,6 +357,17 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 		}
 		if in.Version != cur.Version {
 			return ErrVersion
+		}
+		if err := s.references(ctx, tx, p, in.Secrets); err != nil {
+			return err
+		}
+		c, _ := connector.Lookup(cur.Kind)
+		if what, yes := moved(c, cur.Settings, in.Settings); yes {
+			for _, st := range cur.Secrets {
+				if _, given := in.Secrets[st.Key]; !given {
+					return fmt.Errorf("%w: %s changed, so enter %s again; a stored credential is never sent to a place it was not given for", ErrCredential, what, st.Key)
+				}
+			}
 		}
 		// A new identity or address means the old check no longer proves
 		// anything, and a different scope means the old listing is not complete.

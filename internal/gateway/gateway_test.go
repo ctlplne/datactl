@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +31,7 @@ import (
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/policies"
 	"github.com/ctlplne/datactl/internal/policy"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // receiver records every byte an upstream got, before anything else happens.
@@ -690,5 +693,55 @@ func TestStreamsNeverLeakSplitValues(t *testing.T) {
 		if !strings.Contains(a.body, "[DONE]") {
 			t.Fatal("the stream did not end cleanly")
 		}
+	}
+}
+
+// TestARouteUsesOnlySecretsSetAside gives a route a credential that is kept on
+// the host of the gateway, and then names a file that is not meant for it.
+func TestARouteUsesOnlySecretsSetAside(t *testing.T) {
+	w := start(t)
+	dir := t.TempDir()
+	for name, text := range map[string]string{"secrets/model": "key-for-the-model\n", "gateway.token": "token-of-the-gateway"} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.stop()
+	w.cfg.Secrets = secretref.Place{Dirs: []string{filepath.Join(dir, "secrets")}}
+	w.boot()
+	var routes api.Page[gatewayctl.Route]
+	w.admin.Must("GET", "/api/v1/gateway-routes", nil, &routes)
+	i := slices.IndexFunc(routes.Items, func(r gatewayctl.Route) bool { return r.Name == "local-model" })
+	name := func(ref string) {
+		var r gatewayctl.Route
+		w.admin.Must("GET", "/api/v1/gateway-routes", nil, &routes)
+		r = routes.Items[i]
+		w.admin.Must("PUT", "/api/v1/gateway-routes/"+r.ID, map[string]any{"version": r.Version, "name": r.Name, "kind": r.Kind, "protocol": r.Protocol, "upstream": r.Upstream, "destination_id": r.DestinationID, "credential": ref, "settings": map[string]any{}, "enabled": true}, nil)
+		w.eventually("the gateway has the new bundle", func() bool {
+			var gs api.Page[gatewayctl.Group]
+			w.admin.Must("GET", "/api/v1/gateway-groups", nil, &gs)
+			return len(gs.Items) == 1 && len(gs.Items[0].Gateways) == 1 && gs.Items[0].Gateways[0].Current
+		})
+	}
+	name("file:" + filepath.Join(dir, "secrets", "model"))
+	if a := w.post("/model/local-model/v1/chat/completions", chat("Status of HO-1001?"), "application/json"); a.status != http.StatusOK {
+		t.Fatalf("with a credential from its place: %d %s", a.status, a.body)
+	}
+	if last := w.model.auth[len(w.model.auth)-1]; !strings.Contains(last, "Bearer key-for-the-model") {
+		t.Errorf("the model saw %q", last)
+	}
+	before := w.model.count()
+	for _, ref := range []string{"file:" + filepath.Join(dir, "gateway.token"), "env:HOME"} {
+		name(ref)
+		if a := w.post("/model/local-model/v1/chat/completions", chat("Status of HO-1001?"), "application/json"); a.status < 500 || strings.Contains(a.body, "token-of-the-gateway") {
+			t.Errorf("%s: %d %s", ref, a.status, a.body)
+		}
+	}
+	if w.model.count() != before {
+		t.Error("the model received a request with a file of the host as its credential")
 	}
 }
