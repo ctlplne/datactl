@@ -1,0 +1,220 @@
+package access
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/ids"
+	"github.com/ctlplne/datactl/internal/inventory"
+)
+
+// Removal is a set of permissions that a change would take away.
+type Removal struct {
+	Memberships []ids.UUID
+	Grants      []ids.UUID
+}
+
+// Loss is one access that a change would end or narrow.
+type Loss struct {
+	Principal PrincipalBrief `json:"principal"`
+	Object    string         `json:"object_id"`
+	Path      string         `json:"path"`
+	Tier      string         `json:"tier"`
+	Before    State          `json:"before"`
+	After     State          `json:"after"`
+}
+
+// Impact is everything a removal would change in its source.
+type Impact struct {
+	Losses     []Loss `json:"losses" doc:"The first 500, most sensitive objects first"`
+	Total      int    `json:"total"`
+	Identities int    `json:"identities"`
+	Objects    int    `json:"objects"`
+	Examined   int    `json:"examined" doc:"Objects that were compared"`
+	Complete   bool   `json:"complete" doc:"False when the source was too large to compare everything; the numbers are then a lower bound"`
+}
+
+const (
+	impactObjects    = 5000
+	impactIdentities = 5000
+	shownLosses      = 500
+)
+
+// ImpactOf compares every object that the removed permissions lead to, for
+// every identity that uses them, before and after the removal.
+func ImpactOf(ctx context.Context, tx db.Tx, g *Graph, action string, rm Removal) (*Impact, error) {
+	out := &Impact{Losses: []Loss{}, Complete: true}
+	who := map[ids.UUID]bool{}   // identities that may lose something
+	holds := map[ids.UUID]bool{} // principals whose rights are affected
+	objects := map[string]bool{} // objects with affected grants
+	for _, id := range rm.Memberships {
+		for _, es := range g.up {
+			for _, e := range es {
+				if e.ID != id {
+					continue
+				}
+				g.below(e.Member, who)
+				holds[e.Group] = true
+				stack := []ids.UUID{e.Group}
+				for len(stack) > 0 {
+					cur := stack[len(stack)-1]
+					stack = stack[:len(stack)-1]
+					for _, up := range g.up[cur] {
+						if !holds[up.Group] {
+							holds[up.Group] = true
+							stack = append(stack, up.Group)
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(rm.Grants) > 0 {
+		rows, err := tx.Query(ctx, "SELECT object_id::text, principal_id::text FROM grants WHERE id = ANY($1::uuid[])", texts(rm.Grants))
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var o, p string
+			if err := rows.Scan(&o, &p); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			objects[o] = true
+			u, err := ids.ParseUUID(p)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if h := g.principals[u]; h != nil && h.Broad() {
+				for id := range g.principals {
+					who[id] = true
+				}
+			}
+			g.below(u, who)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if len(holds) > 0 {
+		var list []string
+		for h := range holds {
+			list = append(list, h.String())
+		}
+		rows, err := tx.Query(ctx, "SELECT DISTINCT object_id::text FROM grants WHERE principal_id = ANY($1::uuid[]) AND ended_at IS NULL LIMIT $2", list, impactObjects+1)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var o string
+			if err := rows.Scan(&o); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			objects[o] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	var actors []*Principal
+	for id := range who {
+		if p := g.principals[id]; p != nil && p.Actor() {
+			actors = append(actors, p)
+		}
+	}
+	slices.SortFunc(actors, func(a, b *Principal) int { return strings.Compare(a.Name+a.ID.String(), b.Name+b.ID.String()) })
+	if len(actors) > impactIdentities {
+		actors, out.Complete = actors[:impactIdentities], false
+	}
+	if len(actors) == 0 || len(objects) == 0 {
+		return out, nil
+	}
+	roots := make([]string, 0, len(objects))
+	for o := range objects {
+		roots = append(roots, o)
+	}
+	// A grant on a container reaches what is inside it.
+	var list []string
+	rows, err := tx.Query(ctx, `WITH RECURSIVE down AS (
+			SELECT id FROM objects WHERE id = ANY($1::uuid[])
+			UNION SELECT o.id FROM objects o JOIN down ON o.parent_id = down.id WHERE o.removed_at IS NULL)
+		SELECT o.id::text FROM objects o JOIN down USING (id) WHERE o.kind = ANY($2) AND o.removed_at IS NULL
+		ORDER BY array_position(ARRAY['restricted','confidential','internal','public',''], o.max_tier), o.path LIMIT $3`, roots, inventory.ContentKinds, impactObjects+1)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var o string
+		if err := rows.Scan(&o); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(list) > impactObjects {
+		list, out.Complete = list[:impactObjects], false
+	}
+	after := g.Without(rm.Memberships...)
+	losers, lost := map[ids.UUID]bool{}, map[ids.UUID]bool{}
+	for chunk := range slices.Chunk(list, reachBatch) {
+		objs, levels, err := loadObjects(ctx, tx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		var all []ids.UUID
+		seen := map[ids.UUID]bool{}
+		for _, o := range objs {
+			for _, x := range objectIDs(o) {
+				if !seen[x] {
+					seen[x] = true
+					all = append(all, x)
+				}
+			}
+		}
+		grants, err := LoadGrants(ctx, tx, all, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		for i, o := range objs {
+			out.Examined++
+			was := NewEvaluator(g, o, action, grants)
+			will := was.WithoutGrants(rm.Grants...).WithGraph(after)
+			for _, p := range actors {
+				b := was.For(p)
+				if stateRank[b.State] < stateRank[Possible] {
+					continue
+				}
+				a := will.For(p)
+				if a.State == b.State && slices.Equal(a.Columns, b.Columns) {
+					continue
+				}
+				out.Total++
+				losers[p.ID], lost[o.ID] = true, true
+				if len(out.Losses) < shownLosses {
+					out.Losses = append(out.Losses, Loss{Principal: brief(p), Object: ids.Format("obj", o.ID), Path: o.Path, Tier: levels[i], Before: b.State, After: a.State})
+				}
+			}
+		}
+	}
+	out.Identities, out.Objects = len(losers), len(lost)
+	return out, nil
+}
+
+func texts(list []ids.UUID) []string {
+	out := make([]string, len(list))
+	for i, u := range list {
+		out[i] = u.String()
+	}
+	return out
+}

@@ -272,6 +272,24 @@ CALL datactl.protect('datactl.stewardships');
 
 -- Access graph -----------------------------------------------------------------
 
+-- One person, service or agent can have accounts in many sources.
+CREATE TABLE datactl.identities (
+  tenant_id   uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  id          uuid NOT NULL,
+  kind        text NOT NULL CHECK (kind IN ('person','service','agent','shared')),
+  name        text NOT NULL,
+  email       text NOT NULL DEFAULT '',
+  user_id     uuid,
+  service_id  uuid,
+  created_by  uuid,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX identities_email ON datactl.identities (tenant_id, email) WHERE email <> '';
+CREATE UNIQUE INDEX identities_service ON datactl.identities (tenant_id, service_id) WHERE service_id IS NOT NULL;
+CREATE INDEX identities_name ON datactl.identities (tenant_id, lower(name));
+CALL datactl.protect('datactl.identities');
+
 CREATE TABLE datactl.principals (
   tenant_id      uuid NOT NULL,
   id             uuid NOT NULL,
@@ -282,7 +300,10 @@ CREATE TABLE datactl.principals (
   email          text NOT NULL DEFAULT '',
   enabled        boolean,
   attributes     jsonb NOT NULL DEFAULT '{}',
-  identity_id    uuid,
+  identity_id    uuid,             -- the person, service or agent behind the account
+  identity_basis text NOT NULL DEFAULT '' CHECK (identity_basis IN ('','email','login','confirmed')),
+  identity_by    uuid,
+  identity_at    timestamptz,
   first_seen_at  timestamptz NOT NULL DEFAULT now(),
   last_seen_at   timestamptz NOT NULL DEFAULT now(),
   ended_at       timestamptz,
@@ -303,6 +324,8 @@ CREATE TABLE datactl.memberships (
   inherits       boolean NOT NULL DEFAULT true,
   condition      text NOT NULL DEFAULT '',
   expires_at     timestamptz,
+  change_ref     text NOT NULL DEFAULT '',  -- provider handle that removes exactly this membership
+  attributes     jsonb NOT NULL DEFAULT '{}',
   first_seen_at  timestamptz NOT NULL DEFAULT now(),
   last_seen_at   timestamptz NOT NULL DEFAULT now(),
   ended_at       timestamptz,

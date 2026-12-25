@@ -1,0 +1,516 @@
+package access
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/api"
+	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/authz"
+	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/ids"
+)
+
+// ErrInvalid means a question that cannot be answered as asked.
+var ErrInvalid = errors.New("access: invalid input")
+
+func init() {
+	api.MapError(ErrNotFound, http.StatusNotFound, "not_found")
+	api.MapError(ErrInvalid, http.StatusBadRequest, "invalid_request")
+	api.MapError(ErrTooLarge, http.StatusUnprocessableEntity, "source_too_large")
+}
+
+// Service answers access questions.
+type Service struct {
+	DB *db.DB
+
+	mu     sync.Mutex
+	graphs map[graphKey]*Graph
+	order  []graphKey
+}
+
+type graphKey struct {
+	tenant, source ids.UUID
+	collected      int64
+}
+
+const keptGraphs = 32
+
+// graph returns the current graph of a source, kept in memory until the next
+// permission collection.
+func (s *Service) graph(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at time.Time) (*Graph, error) {
+	if !at.IsZero() {
+		return LoadGraph(ctx, tx, source, at)
+	}
+	var collected *time.Time
+	if err := tx.QueryRow(ctx, "SELECT access_at FROM sources WHERE id = $1", source.String()).Scan(&collected); err != nil {
+		if db.IsNoRows(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	key := graphKey{tenant: tenant, source: source}
+	if collected != nil {
+		key.collected = collected.UnixMicro()
+	}
+	s.mu.Lock()
+	g := s.graphs[key]
+	s.mu.Unlock()
+	// Expiries pass while a graph is kept, so it never gets old.
+	if g != nil && time.Since(g.at) < 5*time.Minute {
+		return g, nil
+	}
+	g, err := LoadGraph(ctx, tx, source, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.graphs == nil {
+		s.graphs = map[graphKey]*Graph{}
+	}
+	if _, ok := s.graphs[key]; !ok {
+		s.order = append(s.order, key)
+	}
+	s.graphs[key] = g
+	for len(s.order) > keptGraphs {
+		delete(s.graphs, s.order[0])
+		s.order = s.order[1:]
+	}
+	return g, nil
+}
+
+func (s *Service) evaluator(ctx context.Context, tx db.Tx, tenant ids.UUID, object ids.UUID, action string, at time.Time) (*Evaluator, error) {
+	o, source, err := LoadObject(ctx, tx, object)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.graph(ctx, tx, tenant, source, at)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := LoadGrants(ctx, tx, objectIDs(o), at)
+	if err != nil {
+		return nil, err
+	}
+	return NewEvaluator(g, o, action, grants), nil
+}
+
+// PrincipalBrief names an account, group or role.
+type PrincipalBrief struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Email    string `json:"email,omitempty"`
+	Enabled  *bool  `json:"enabled,omitempty" doc:"Absent when the provider does not say"`
+	Identity string `json:"identity_id,omitempty" doc:"The person, service or agent behind the account, when known"`
+}
+
+func brief(p *Principal) PrincipalBrief {
+	b := PrincipalBrief{ID: ids.Format("prn", p.ID), Name: p.Name, Kind: p.Kind, Email: p.Email, Enabled: p.Enabled}
+	if !p.Identity.IsNil() {
+		b.Identity = ids.Format("idn", p.Identity)
+	}
+	return b
+}
+
+// Reader is one identity that can reach an object, or nearly can.
+type Reader struct {
+	Principal  PrincipalBrief `json:"principal"`
+	State      State          `json:"state" enum:"allowed,limited,possible,blocked"`
+	Summary    string         `json:"summary" doc:"The shortest way, in words"`
+	Columns    []string       `json:"columns,omitempty" doc:"Present when only these columns are readable"`
+	Conditions []string       `json:"conditions,omitempty" doc:"Row conditions, or what has to be true or done first"`
+	Paths      int            `json:"paths" doc:"Number of ways that lead there"`
+	Since      time.Time      `json:"since" doc:"When datactl first saw the grant of the shortest way"`
+	LastUsed   *time.Time     `json:"last_used,omitempty" doc:"Last observed use; absent when the source reports no activity"`
+}
+
+// ObjectAccess answers who can reach an object.
+type ObjectAccess struct {
+	Object      string           `json:"object_id"`
+	Path        string           `json:"path"`
+	Action      string           `json:"action"`
+	AsOf        *time.Time       `json:"as_of,omitempty"`
+	CollectedAt *time.Time       `json:"collected_at,omitempty" doc:"When the permissions were last read; absent means never"`
+	Everybody   bool             `json:"everybody" doc:"A grant to everybody of the source applies"`
+	Limits      []string         `json:"limits" doc:"What this answer cannot see"`
+	Counts      map[string]int64 `json:"counts" doc:"Identities by state, and by kind for those who can reach the object"`
+	Items       []Reader         `json:"items"`
+	Next        string           `json:"next,omitempty"`
+}
+
+// visible checks that the caller may see an object's source.
+func visible(ctx context.Context, tx db.Tx, p *authn.Principal, perm authz.Permission, object ids.UUID) error {
+	all, sources, sites := p.Access.Filter(perm)
+	var ok bool
+	err := tx.QueryRow(ctx, `SELECT $2 OR s.id = ANY($3::uuid[]) OR s.site_id = ANY($4::uuid[]) FROM objects o JOIN sources s ON s.id = o.source_id WHERE o.id = $1`,
+		object.String(), all, sources, sites).Scan(&ok)
+	if db.IsNoRows(err) || err == nil && !ok {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Query narrows a list of readers.
+type Query struct {
+	Action string
+	State  string
+	Kind   string
+	At     time.Time
+	After  string
+	Limit  int
+}
+
+var actions = []string{"read", "write", "delete", "admin", "share", "list"}
+
+// Readers answers who can perform an action on an object.
+func (s *Service) Readers(ctx context.Context, p *authn.Principal, object ids.UUID, q Query) (*ObjectAccess, error) {
+	if q.Action == "" {
+		q.Action = "read"
+	}
+	if !slices.Contains(actions, q.Action) {
+		return nil, fmt.Errorf("%w: unknown action %q", ErrInvalid, q.Action)
+	}
+	var out *ObjectAccess
+	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		if err := visible(ctx, tx, p, authz.AccessRead, object); err != nil {
+			return err
+		}
+		e, err := s.evaluator(ctx, tx, p.Tenant, object, q.Action, q.At)
+		if err != nil {
+			return err
+		}
+		out = describeObject(e, object, q)
+		used, err := lastUse(ctx, tx, object, out.Items)
+		if err != nil {
+			return err
+		}
+		for i := range out.Items {
+			if t, ok := used[out.Items[i].Principal.ID]; ok {
+				out.Items[i].LastUsed = &t
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func describeObject(e *Evaluator, object ids.UUID, q Query) *ObjectAccess {
+	out := &ObjectAccess{Object: ids.Format("obj", object), Path: e.o.Path, Action: q.Action, Limits: []string{}, Counts: map[string]int64{}, Items: []Reader{}}
+	if !q.At.IsZero() {
+		at := q.At
+		out.AsOf = &at
+	}
+	if e.g.Complete {
+		at := e.g.CollectedAt
+		out.CollectedAt = &at
+	} else {
+		out.Limits = append(out.Limits, "The permissions of this source were never read completely. Run an access scan.")
+	}
+	if e.r.missing != "" {
+		out.Limits = append(out.Limits, e.r.missing)
+	}
+	_, out.Everybody = e.Actors()
+	var all []Access
+	for _, a := range e.All() {
+		out.Counts[string(a.State)]++
+		if stateRank[a.State] >= stateRank[Limited] {
+			out.Counts["kind."+a.Principal.Kind]++
+		}
+		if (q.State == "" || string(a.State) == q.State) && (q.Kind == "" || a.Principal.Kind == q.Kind) {
+			all = append(all, a)
+		}
+	}
+	slices.SortFunc(all, func(a, b Access) int {
+		if c := stateRank[b.State] - stateRank[a.State]; c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Principal.Name, b.Principal.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Principal.ID.String(), b.Principal.ID.String())
+	})
+	from := 0
+	if q.After != "" {
+		for i, a := range all {
+			if ids.Format("prn", a.Principal.ID) == q.After {
+				from = i + 1
+			}
+		}
+	}
+	for _, a := range all[from:] {
+		if len(out.Items) == q.Limit {
+			out.Next = out.Items[len(out.Items)-1].Principal.ID
+			break
+		}
+		out.Items = append(out.Items, e.reader(a))
+	}
+	return out
+}
+
+func (e *Evaluator) reader(a Access) Reader {
+	best := a.Paths[0]
+	r := Reader{Principal: brief(a.Principal), State: a.State, Summary: e.words(best), Columns: a.Columns, Paths: len(a.Paths), Since: best.Grant.Since}
+	r.Conditions = append(append(r.Conditions, best.Limits...), best.Open...)
+	if best.Why != "" {
+		r.Conditions = append(r.Conditions, best.Why)
+	}
+	return r
+}
+
+// words tells a path in one sentence.
+func (e *Evaluator) words(pa Path) string {
+	var chain []string
+	for _, s := range pa.Steps {
+		if g := e.g.principals[s.Group]; g != nil {
+			chain = append(chain, g.Name)
+		}
+	}
+	native := pa.Grant.Native
+	on := ""
+	if pa.On.ID != e.o.ID {
+		on = " on " + pa.On.Kind + " " + pa.On.Name
+	}
+	switch {
+	case pa.Broad:
+		return "everybody has " + native + on
+	case len(chain) == 0:
+		return "has " + native + on + " directly"
+	}
+	return "member of " + strings.Join(chain, ", then ") + ", which has " + native + on
+}
+
+func lastUse(ctx context.Context, tx db.Tx, object ids.UUID, items []Reader) (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	if len(items) == 0 {
+		return out, nil
+	}
+	var list []string
+	for _, r := range items {
+		u, err := ids.Parse("prn", r.Principal.ID)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, u.String())
+	}
+	rows, err := tx.Query(ctx, "SELECT principal_id::text, max(at) FROM activity WHERE object_id = $1 AND principal_id = ANY($2::uuid[]) AND outcome = 'success' GROUP BY 1", object.String(), list)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		u, err := ids.ParseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		out[ids.Format("prn", u)] = at
+	}
+	return out, rows.Err()
+}
+
+// StepInfo is one membership on a path.
+type StepInfo struct {
+	ID        string         `json:"id"`
+	Member    PrincipalBrief `json:"member"`
+	Group     PrincipalBrief `json:"group"`
+	Inherits  bool           `json:"inherits"`
+	Condition string         `json:"condition,omitempty" doc:"Provider wording"`
+	Since     time.Time      `json:"since"`
+	Removable bool           `json:"removable" doc:"datactl knows how to remove exactly this membership"`
+}
+
+// GrantInfo is the permission at the end of a path.
+type GrantInfo struct {
+	ID        string         `json:"id"`
+	Holder    PrincipalBrief `json:"holder"`
+	On        string         `json:"on" doc:"The object or container that carries the grant"`
+	OnID      string         `json:"on_id"`
+	Native    string         `json:"native" doc:"Provider wording"`
+	Deny      bool           `json:"deny,omitempty"`
+	Columns   []string       `json:"columns,omitempty"`
+	Condition string         `json:"condition,omitempty"`
+	Since     time.Time      `json:"since"`
+	Removable bool           `json:"removable"`
+}
+
+// PathInfo is one explained way.
+type PathInfo struct {
+	State  State      `json:"state"`
+	Steps  []StepInfo `json:"steps"`
+	Grant  GrantInfo  `json:"grant"`
+	Limits []string   `json:"limits,omitempty" doc:"Conditions on the rows"`
+	Open   []string   `json:"open,omitempty" doc:"What has to be true or done first"`
+	Why    string     `json:"why,omitempty" doc:"Why this way does not work"`
+}
+
+// Explanation answers why one identity can or cannot reach an object.
+type Explanation struct {
+	Object    string         `json:"object_id"`
+	Path      string         `json:"path"`
+	Action    string         `json:"action"`
+	Principal PrincipalBrief `json:"principal"`
+	State     State          `json:"state" enum:"allowed,limited,possible,blocked,none"`
+	Summary   string         `json:"summary"`
+	Columns   []string       `json:"columns,omitempty"`
+	Paths     []PathInfo     `json:"paths"`
+	Denials   []PathInfo     `json:"denials"`
+	Fixes     []Fix          `json:"fixes" doc:"Single removals that end this access, those with the fewest side effects first"`
+	Limits    []string       `json:"limits"`
+}
+
+// Fix is one removal that would end an unwanted access.
+type Fix struct {
+	Kind     string           `json:"kind" enum:"membership,grant"`
+	ID       string           `json:"id" doc:"The membership or grant to remove"`
+	Text     string           `json:"text"`
+	Others   []PrincipalBrief `json:"others" doc:"Other identities that would also lose access to this object"`
+	Keeps    int              `json:"keeps" doc:"Identities that keep their access to this object"`
+	Impact   *Impact          `json:"impact,omitempty" doc:"Everything else the removal changes in this source"`
+	Possible bool             `json:"possible" doc:"datactl knows how to make exactly this change"`
+
+	removal Removal
+}
+
+func (e *Evaluator) pathInfo(pa Path) PathInfo {
+	out := PathInfo{State: pa.State, Steps: []StepInfo{}, Limits: pa.Limits, Open: pa.Open, Why: pa.Why}
+	for _, s := range pa.Steps {
+		out.Steps = append(out.Steps, StepInfo{ID: ids.Format("mem", s.ID), Member: brief(e.g.principals[s.Member]), Group: brief(e.g.principals[s.Group]), Inherits: s.Inherits,
+			Condition: s.Condition, Since: s.Since, Removable: s.ChangeRef != ""})
+	}
+	g := pa.Grant
+	out.Grant = GrantInfo{ID: ids.Format("agr", g.ID), Holder: brief(e.g.principals[g.Principal]), On: strings.TrimSpace(pa.On.Kind + " " + pa.On.Name), OnID: ids.Format("obj", pa.On.ID),
+		Native: g.Native, Deny: g.Deny, Columns: g.Columns, Condition: g.Condition, Since: g.Since, Removable: g.ChangeRef != ""}
+	return out
+}
+
+// Explain answers why an identity can or cannot act on an object.
+func (s *Service) Explain(ctx context.Context, p *authn.Principal, object, principal ids.UUID, action string, at time.Time) (*Explanation, error) {
+	if action == "" {
+		action = "read"
+	}
+	if !slices.Contains(actions, action) {
+		return nil, fmt.Errorf("%w: unknown action %q", ErrInvalid, action)
+	}
+	var out *Explanation
+	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		if err := visible(ctx, tx, p, authz.AccessRead, object); err != nil {
+			return err
+		}
+		e, err := s.evaluator(ctx, tx, p.Tenant, object, action, at)
+		if err != nil {
+			return err
+		}
+		who := e.g.principals[principal]
+		if who == nil {
+			return ErrNotFound
+		}
+		a := e.For(who)
+		out = &Explanation{Object: ids.Format("obj", object), Path: e.o.Path, Action: action, Principal: brief(who), State: a.State, Columns: a.Columns,
+			Paths: []PathInfo{}, Denials: []PathInfo{}, Fixes: []Fix{}, Limits: []string{}}
+		for _, pa := range a.Paths {
+			out.Paths = append(out.Paths, e.pathInfo(pa))
+		}
+		for _, pa := range a.Denied {
+			out.Denials = append(out.Denials, e.pathInfo(pa))
+		}
+		if a.Missing != "" {
+			out.Limits = append(out.Limits, a.Missing)
+		}
+		if len(a.Paths) > 0 {
+			out.Summary = who.Name + " " + e.words(a.Paths[0])
+		} else {
+			out.Summary = "No permission leads from " + who.Name + " to " + e.o.Path + "."
+		}
+		if stateRank[a.State] < stateRank[Possible] || !at.IsZero() {
+			return nil
+		}
+		out.Fixes = e.fixes(who)
+		for i := range out.Fixes {
+			if out.Fixes[i].Impact, err = ImpactOf(ctx, tx, e.g, action, out.Fixes[i].removal); err != nil {
+				return err
+			}
+		}
+		slices.SortStableFunc(out.Fixes, func(a, b Fix) int {
+			if a.Possible != b.Possible {
+				if a.Possible {
+					return -1
+				}
+				return 1
+			}
+			if c := cmp.Compare(len(a.Others), len(b.Others)); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.Impact.Total, b.Impact.Total)
+		})
+		return nil
+	})
+	return out, err
+}
+
+// fixes tries every single removal on the ways of an identity and keeps those
+// that end its access. Nobody has to guess what else a removal does: each one
+// is evaluated for everybody who can reach the object.
+func (e *Evaluator) fixes(who *Principal) []Fix {
+	before := map[ids.UUID]State{}
+	for _, a := range e.All() {
+		before[a.Principal.ID] = a.State
+	}
+	tried := map[ids.UUID]bool{}
+	var out []Fix
+	try := func(id ids.UUID, kind, text string, possible bool, after *Evaluator) {
+		if tried[id] {
+			return
+		}
+		tried[id] = true
+		if stateRank[after.For(who).State] >= stateRank[Possible] {
+			return // another way remains
+		}
+		f := Fix{Kind: kind, Text: text, Others: []PrincipalBrief{}, Possible: possible}
+		if kind == "membership" {
+			f.ID, f.removal.Memberships = ids.Format("mem", id), []ids.UUID{id}
+		} else {
+			f.ID, f.removal.Grants = ids.Format("agr", id), []ids.UUID{id}
+		}
+		still := map[ids.UUID]State{}
+		for _, a := range after.All() {
+			still[a.Principal.ID] = a.State
+		}
+		for pid, was := range before {
+			if pid == who.ID || stateRank[was] < stateRank[Possible] {
+				continue
+			}
+			if stateRank[still[pid]] < stateRank[was] {
+				f.Others = append(f.Others, brief(e.g.principals[pid]))
+			} else {
+				f.Keeps++
+			}
+		}
+		slices.SortFunc(f.Others, func(a, b PrincipalBrief) int { return strings.Compare(a.Name, b.Name) })
+		out = append(out, f)
+	}
+	for _, pa := range e.For(who).Paths {
+		if stateRank[pa.State] < stateRank[Possible] {
+			continue
+		}
+		for _, s := range pa.Steps {
+			m, g := e.g.principals[s.Member], e.g.principals[s.Group]
+			try(s.ID, "membership", "Remove "+m.Name+" from "+g.Name, s.ChangeRef != "", e.WithGraph(e.g.Without(s.ID)))
+		}
+		h := e.g.principals[pa.Grant.Principal]
+		try(pa.Grant.ID, "grant", "Remove "+pa.Grant.Native+" on "+pa.On.Name+" from "+h.Name, pa.Grant.ChangeRef != "", e.WithoutGrants(pa.Grant.ID))
+	}
+	return out
+}

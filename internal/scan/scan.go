@@ -55,6 +55,9 @@ type Executor struct {
 	Limits  parse.Limits
 	Observe netx.Observer // receives every outbound connection attempt
 	Worker  string
+	// AfterAccess runs in the transaction that completes a permission
+	// collection, for example to link accounts with people.
+	AfterAccess func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
 	// Now allows tests to control time.
 	Now func() time.Time
 }
@@ -425,6 +428,11 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
 		if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, at); err != nil {
 			return err
+		}
+		if r.x.AfterAccess != nil {
+			if err := r.x.AfterAccess(ctx, tx, r.tenant, r.src.ID); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, "UPDATE sources SET access_at = $1 WHERE id = $2", at, r.src.ID.String())
 		return err

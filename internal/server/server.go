@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/access"
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
@@ -91,12 +92,16 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
 			}
 		}}
+	exec.AfterAccess = func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+		_, err := access.LinkByEmail(ctx, tx, tenant, source)
+		return err
+	}
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec}
 	exp := &explorer.Service{DB: d, Classifiers: cls}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(),
-		Extensions: []api.Extension{a.sources, exp, cls, &policies.Service{DB: d}, a.gwctl}})
+		Extensions: []api.Extension{a.sources, exp, &access.Service{DB: d}, cls, &policies.Service{DB: d}, a.gwctl}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)

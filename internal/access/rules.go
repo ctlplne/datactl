@@ -1,0 +1,238 @@
+package access
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/ctlplne/datactl/internal/ids"
+)
+
+// rules are what one kind of source does with its permission facts.
+type rules struct {
+	// edge reports whether a membership counts for an object, whether the member
+	// has to take a step to use it, and a condition that stays open.
+	edge func(e *Edge, o *Object) (counts, step bool, open string)
+	// become reports whether the member can act as the group instead of itself.
+	// It then has the group's rights and no longer its own.
+	become func(e *Edge) bool
+	// covers reports whether a grant on the object or a container around it
+	// gives the action on the object, and what it leaves open.
+	covers func(g *Grant, on *Object, o *Object, action string) (yes bool, open string)
+	// personal reports a right that belongs to one identity and is not passed on
+	// to members, such as the superuser attribute.
+	personal func(g *Grant) bool
+	// limits names conditions on the rows that a principal sees through a grant.
+	limits func(e *Evaluator, g *Grant, p *Principal, held map[ids.UUID]hold) []string
+	// needs lists rights that must exist besides the grant itself.
+	needs func(o *Object, action string) []need
+	// applies lets the provider ignore a grant for a principal, for example the
+	// "other" file class for a member of the owning group.
+	applies func(gr *Graph, g *Grant, p *Principal, held map[ids.UUID]hold, o *Object) bool
+	// denies: an explicit denial wins over every permission.
+	denies bool
+	// missing states which permission sources the connector does not read.
+	missing string
+}
+
+// need is one further right the principal must hold.
+type need struct {
+	what string
+	on   *Object
+	ok   func(g *Grant) bool
+	// entry rights are checked once, when the identity signs in. Acting as
+	// somebody else later neither needs nor replaces them.
+	entry bool
+}
+
+func always(*Edge, *Object) (bool, bool, string) { return true, false, "" }
+
+func rulesFor(kind string) *rules {
+	switch kind {
+	case "postgres":
+		return &postgresRules
+	case "s3":
+		return &s3Rules
+	case "files":
+		return &filesRules
+	}
+	return &genericRules
+}
+
+// genericRules suit sources whose grants already say what they give: direct
+// grants, inherited grants on containers, and denials that win.
+var genericRules = rules{
+	edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, !e.Inherits, "" },
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) {
+			return false, ""
+		}
+		if on != o && g.Attributes["scope"] == "this" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	denies: true,
+}
+
+// PostgreSQL ------------------------------------------------------------------
+
+// Rights are additive and there are no denials. Members hold a role's rights
+// when the membership inherits. With the SET option they can become the role,
+// which replaces their own rights. Reading a table also needs USAGE on its
+// schema and CONNECT on the database. Superuser and BYPASSRLS belong to the role
+// itself and are never inherited.
+var postgresRules = rules{
+	edge: func(e *Edge, o *Object) (bool, bool, string) {
+		if db := e.Attributes["database_id"]; db != "" && !slices.ContainsFunc(o.chain(), func(x *Object) bool { return x.Attributes["provider_id"] == db }) {
+			return false, false, "" // ownership of another database
+		}
+		return e.Inherits, false, ""
+	},
+	become: func(e *Edge) bool { return e.Attributes["set_option"] == "true" },
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) {
+			return false, ""
+		}
+		if on == o {
+			return true, ""
+		}
+		return on.Kind == "database" && g.Attributes["implicit"] != "" && g.Attributes["implicit"] != "ownership", ""
+	},
+	personal: func(g *Grant) bool { return g.Attributes["implicit"] == "superuser" },
+	limits: func(e *Evaluator, g *Grant, p *Principal, held map[ids.UUID]hold) []string {
+		mode := e.o.Protection["row_level_security"]
+		if mode == "" || mode == "disabled" || p.Attributes["bypass_rls"] == "true" || p.Attributes["superuser"] == "true" {
+			return nil
+		}
+		if mode != "enabled_forced" {
+			// Whoever holds the owner's rights counts as the owner, and owners see
+			// every row unless the table forces its policies on them.
+			for _, x := range e.grants[e.o.ID] {
+				if h, ok := held[x.Principal]; ok && !h.step && x.Native == "OWNER" {
+					return nil
+				}
+			}
+		}
+		if g.Condition != "" {
+			return []string{g.Condition}
+		}
+		return []string{"only the rows that the table's row policies allow"}
+	},
+	needs: func(o *Object, action string) []need {
+		if o.Kind == "database" || o.Kind == "schema" || action == "admin" {
+			return nil
+		}
+		var out []need
+		for _, c := range o.Within {
+			switch c.Kind {
+			case "schema":
+				out = append(out, need{what: "USAGE on schema " + c.Name, on: c, ok: func(g *Grant) bool { return hasWord(g.Native, "USAGE") }})
+			case "database":
+				out = append(out, need{what: "CONNECT on database " + c.Name, on: c, ok: func(g *Grant) bool { return hasWord(g.Native, "CONNECT") }, entry: true})
+			}
+		}
+		return out
+	},
+}
+
+func hasWord(native, word string) bool {
+	return slices.Contains(strings.Split(native, ","), word)
+}
+
+// S3 --------------------------------------------------------------------------
+
+// An explicit denial wins. Policies name keys by pattern, and conditions such
+// as a source network cannot be settled from the outside.
+var s3Rules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) {
+			return false, ""
+		}
+		if on == o {
+			return true, g.Condition
+		}
+		if g.Attributes["resource_scope"] == "bucket" && action != "list" {
+			return false, ""
+		}
+		pattern := g.Attributes["key_pattern"]
+		if pattern == "" && g.Attributes["resource_scope"] == "objects" {
+			pattern = "*"
+		}
+		if pattern != "" && !matchKey(pattern, keyOf(on, o)) {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	applies: func(gr *Graph, g *Grant, p *Principal, _ map[ids.UUID]hold, _ *Object) bool {
+		// "Everyone except": the named principals are outside.
+		holder := gr.principals[g.Principal]
+		return holder == nil || holder.Attributes["excluded"] == "" || !slices.Contains(strings.Split(holder.Attributes["excluded"], "|"), p.ProviderID)
+	},
+	denies:  true,
+	missing: "Identity policies in IAM, organisation policies and object ACLs are not read, so further principals may have access.",
+}
+
+func keyOf(bucket, o *Object) string {
+	return strings.TrimPrefix(strings.TrimPrefix(o.Path, bucket.Path), "/")
+}
+
+// matchKey matches the wildcards of S3 policies: * for any text including
+// slashes and ? for one character.
+func matchKey(pattern, key string) bool {
+	p, k, star, mark := 0, 0, -1, 0
+	for k < len(key) {
+		switch {
+		case p < len(pattern) && (pattern[p] == '?' || pattern[p] == key[k] && pattern[p] != '*'):
+			p++
+			k++
+		case p < len(pattern) && pattern[p] == '*':
+			star, mark = p, k
+			p++
+		case star >= 0:
+			mark++
+			p, k = star+1, mark
+		default:
+			return false
+		}
+	}
+	for p < len(pattern) && pattern[p] == '*' {
+		p++
+	}
+	return p == len(pattern)
+}
+
+// Files -----------------------------------------------------------------------
+
+// The connector already evaluated the mode bits, the ACL and the directories on
+// the way. What is left is the order of the classes: the owner is judged by the
+// owner's bits only, and a member of the owning group never by the bits for
+// others.
+var filesRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if on != o || !slices.Contains(g.Actions, action) {
+			return false, ""
+		}
+		if slices.Contains(strings.Split(g.Attributes["uncertain_actions"], ","), action) {
+			return true, "depends on " + g.Attributes["uncertain_reason"]
+		}
+		return true, g.Condition
+	},
+	applies: func(gr *Graph, g *Grant, p *Principal, held map[ids.UUID]hold, o *Object) bool {
+		class := g.Attributes["class"]
+		if strings.HasSuffix(p.ProviderID, ":uid:"+o.Attributes["uid"]) {
+			return class == "owner"
+		}
+		if class != "other" {
+			return true
+		}
+		for id := range held {
+			if h := gr.principals[id]; h != nil && strings.HasSuffix(h.ProviderID, ":gid:"+o.Attributes["gid"]) {
+				return false
+			}
+		}
+		return true
+	},
+	missing: "Root and processes with special capabilities can read every file.",
+}

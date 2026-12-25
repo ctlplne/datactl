@@ -350,11 +350,16 @@ func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at tim
 		if !m.ExpiresAt.IsZero() {
 			exp = &m.ExpiresAt
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO memberships AS m (tenant_id, id, source_id, member_id, group_id, inherits, condition, expires_at, first_seen_at, last_seen_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)
+		attrs := cleanMap(m.Attributes)
+		if attrs == nil {
+			attrs = map[string]string{}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO memberships AS m (tenant_id, id, source_id, member_id, group_id, inherits, condition, expires_at, change_ref, attributes, first_seen_at, last_seen_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$10,$11,$9,$9)
 			ON CONFLICT (tenant_id, source_id, member_id, group_id) WHERE ended_at IS NULL
-			DO UPDATE SET inherits = EXCLUDED.inherits, condition = EXCLUDED.condition, expires_at = EXCLUDED.expires_at, last_seen_at = EXCLUDED.last_seen_at`,
-			tenant.String(), ids.New().String(), source.String(), mid, gid, m.Inherits, clean(m.Condition, 1000), exp, at); err != nil {
+			DO UPDATE SET inherits = EXCLUDED.inherits, condition = EXCLUDED.condition, expires_at = EXCLUDED.expires_at, change_ref = EXCLUDED.change_ref,
+				attributes = EXCLUDED.attributes, last_seen_at = EXCLUDED.last_seen_at`,
+			tenant.String(), ids.New().String(), source.String(), mid, gid, m.Inherits, clean(m.Condition, 1000), exp, at, clean(m.ChangeRef, 4000), attrs); err != nil {
 			return dangling, fmt.Errorf("store membership: %w", err)
 		}
 	}
