@@ -135,13 +135,17 @@ func (d Dir) List(context.Context) ([]Stored, error) {
 		}
 		out = append(out, s)
 	}
-	slices.SortFunc(out, func(a, b Stored) int {
+	newestFirst(out)
+	return out, nil
+}
+
+func newestFirst(all []Stored) {
+	slices.SortFunc(all, func(a, b Stored) int {
 		if c := b.At.Compare(a.At); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	return out, nil
 }
 
 // Delete implements Store.

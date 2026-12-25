@@ -3,18 +3,12 @@ package s3
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -24,6 +18,7 @@ import (
 
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/netx"
+	"github.com/ctlplne/datactl/internal/testminio"
 )
 
 type minioServer struct {
@@ -32,95 +27,17 @@ type minioServer struct {
 
 func randHex(t *testing.T, n int) string {
 	t.Helper()
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatal(err)
-	}
-	return hex.EncodeToString(b)
+	return testminio.Hex(t, n)
 }
 
-// startMinIO runs the minio binary from PATH with its data in a temporary
-// directory, on loopback and random ports. Only this process is stopped.
-// DATACTL_TEST_S3_ENDPOINT (with _ACCESS_KEY and _SECRET_KEY) selects an
-// existing S3-compatible server instead.
 func startMinIO(t *testing.T) *minioServer {
 	t.Helper()
-	if ep := os.Getenv("DATACTL_TEST_S3_ENDPOINT"); ep != "" {
-		ms := &minioServer{endpoint: ep, access: os.Getenv("DATACTL_TEST_S3_ACCESS_KEY"), secret: os.Getenv("DATACTL_TEST_S3_SECRET_KEY")}
-		if ms.access == "" || ms.secret == "" {
-			t.Fatal("DATACTL_TEST_S3_ENDPOINT needs DATACTL_TEST_S3_ACCESS_KEY and DATACTL_TEST_S3_SECRET_KEY")
-		}
-		return ms
-	}
-	bin, err := exec.LookPath("minio")
-	if err != nil {
-		t.Fatalf("the S3 integration tests need the minio binary on PATH (brew install minio) or DATACTL_TEST_S3_ENDPOINT set to a server they may create buckets on: %v", err)
-	}
-	ms := &minioServer{access: "root" + randHex(t, 4), secret: randHex(t, 16)}
-	var lastErr error
-	for range 3 {
-		api, console := freeAddr(t), freeAddr(t)
-		var out bytes.Buffer
-		cmd := exec.Command(bin, "server", t.TempDir(), "--address", api, "--console-address", console, "--quiet")
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "MINIO_ROOT_USER=" + ms.access, "MINIO_ROOT_PASSWORD=" + ms.secret, "MINIO_UPDATE=off"}
-		cmd.Stdout, cmd.Stderr = &out, &out
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start minio: %v", err)
-		}
-		exited := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(exited) }()
-		t.Cleanup(func() {
-			_ = cmd.Process.Kill()
-			<-exited
-		})
-		deadline := time.Now().Add(60 * time.Second)
-		for time.Now().Before(deadline) {
-			select {
-			case <-exited:
-				lastErr = fmt.Errorf("minio exited: %s", strings.TrimSpace(out.String()))
-			default:
-			}
-			if lastErr != nil {
-				break
-			}
-			resp, err := http.Get("http://" + api + "/minio/health/ready")
-			if err == nil {
-				_ = resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					ms.endpoint = "http://" + api
-					return ms
-				}
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		_ = cmd.Process.Kill()
-		<-exited
-		if lastErr == nil {
-			lastErr = errors.New("minio did not become ready in 60s: " + strings.TrimSpace(out.String()))
-		}
-		if !strings.Contains(lastErr.Error(), "address already in use") {
-			break
-		}
-		lastErr = nil
-	}
-	t.Fatalf("minio did not start: %v", lastErr)
-	return nil
-}
-
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
+	s := testminio.Start(t)
+	return &minioServer{endpoint: s.Endpoint, access: s.Access, secret: s.Secret}
 }
 
 func (ms *minioServer) client(access, secret, token string) *awss3.Client {
-	return awss3.New(awss3.Options{Region: "us-east-1", BaseEndpoint: aws.String(ms.endpoint), UsePathStyle: true,
-		Credentials: credentials.NewStaticCredentialsProvider(access, secret, token), RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
-		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired})
+	return (&testminio.Server{Endpoint: ms.endpoint}).Client(access, secret, token)
 }
 
 func (ms *minioServer) session(t *testing.T, access, secret, token string, extra map[string]string) *session {

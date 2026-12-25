@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/backup"
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/evalpg"
@@ -139,7 +140,8 @@ func start(ctx context.Context, args []string) error {
 	bin := fs.String("postgres-bin", "", "use initdb and postgres from this directory instead of the bundled archive")
 	archive := fs.String("postgres-archive", "", "bundled PostgreSQL archive (default: next to the datactl program)")
 	download := fs.Bool("download-postgres", false, "allow downloading the pinned PostgreSQL archive from Maven Central")
-	backups := fs.String("backup-to", "", "write a backup to this directory regularly, ideally on another disk or system")
+	backups := fs.String("backup-to", "", "write a backup there regularly, ideally on another disk or system: "+placeHelp)
+	at := addStoreFlags(fs)
 	var recipients many
 	fs.Var(&recipients, "recovery-key", "file with a public recovery key for the backups (see \"datactl backup new-key\")")
 	every := fs.Duration("backup-every", time.Hour, "how often to write a backup")
@@ -153,6 +155,12 @@ func start(ctx context.Context, args []string) error {
 	keys, err := recipientKeys(recipients)
 	if err != nil {
 		return err
+	}
+	var store backup.Store
+	if *backups != "" {
+		if store, err = at.open(*backups); err != nil {
+			return err
+		}
 	}
 	cfg, err := server.Load("")
 	if err != nil {
@@ -193,7 +201,7 @@ func start(ctx context.Context, args []string) error {
 		cancel(errors.New("the private database stopped; see postgres/postgres.log in the data directory"))
 	}()
 	if *backups != "" {
-		w := writer{to: *backups, keys: keys, keep: 30 * 24 * time.Hour, log: log}
+		w := writer{to: store, keys: keys, keep: 30 * 24 * time.Hour, log: log}
 		go func() {
 			// The root key exists as soon as the server has started once.
 			for ctx.Err() == nil {

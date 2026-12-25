@@ -46,7 +46,39 @@ The address can also come from `DATACTL_BACKUP_DATABASE_URL`. With `--every 15m`
 
 `--keep` deletes backups of this installation that are older than 30 days. The newest three always stay, whatever their age. Other files in the directory are not touched.
 
-Put the directory on another system. If ransomware is a concern, use a store that does not let this host delete or change files, and set `--keep 0`.
+Put the directory on another system. datactl does not create it, because a missing directory usually means that a disk is not mounted. A backup that fails is tried again after a minute, then after two, four and so on, up to the regular distance.
+
+### An object store instead of a directory
+
+Every command that takes a place also takes `s3://bucket/prefix`, at AWS or at any store that speaks the same protocol:
+
+```
+datactl start --backup-to s3://company-backups/datactl --recovery-key keys/recovery.pub \
+  --s3-endpoint https://store.example.com:9000 --s3-credentials /etc/datactl/backup-credentials
+datactl backup list --to s3://company-backups/datactl --s3-endpoint https://store.example.com:9000
+datactl restore s3://company-backups/datactl/datactl-….dbk --key recovery.key --signer signer.pub --data /var/lib/datactl
+```
+
+| Setting | Variable | Meaning |
+|---|---|---|
+| `--s3-endpoint` | `DATACTL_BACKUP_S3_ENDPOINT` | Address of the store. Leave it out for AWS. |
+| `--s3-region` | `AWS_REGION` | Region of the bucket. |
+| `--s3-credentials` | `DATACTL_BACKUP_S3_CREDENTIALS` | A file with `aws_access_key_id` and `aws_secret_access_key`, `instance` for the role of the machine, or `web-identity` for a Kubernetes service account. Without it the variables `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` count. |
+| `--s3-ca` | `DATACTL_BACKUP_S3_CA` | The authority that signs the store's certificate, if it is a private one. |
+| `--s3-lock` | `DATACTL_BACKUP_S3_LOCK` | For example `compliance:720h`: nobody can delete or replace a backup for 30 days, not even an administrator of the store. `governance:720h` leaves a way for selected people. The bucket has to be created with object lock. |
+| `--s3-virtual-host` | `DATACTL_BACKUP_S3_VIRTUAL_HOST` | The bucket is part of the host name of the endpoint. |
+
+datactl connects to this store and to nothing else for backups. A backup appears in the store when it is complete, the parts of an interrupted one are taken back, and a restore goes on where a broken connection stopped it.
+
+The host that writes backups needs only these rights, so that somebody who takes it over cannot read or remove them:
+
+```
+{"Effect": "Allow", "Action": ["s3:PutObject", "s3:AbortMultipartUpload"], "Resource": "arn:aws:s3:::company-backups/datactl/*"}
+```
+
+With them, set `--keep 0` and let a rule of the bucket delete old backups. To list, check, restore and delete, add `s3:GetObject` and `s3:DeleteObject` on the objects and `s3:ListBucket` on the bucket, ideally for other credentials on another host. `s3:PutObjectRetention` is needed for `--s3-lock`.
+
+If ransomware is a concern, use `--s3-lock`, or a bucket that keeps versions and credentials that cannot delete them. A directory on a server that this host can write to does not help.
 
 The console shows the last backup, failures and drills, and tells platform administrators when a backup is older than a day.
 

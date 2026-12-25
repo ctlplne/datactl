@@ -105,6 +105,9 @@ func backupNewKey(_ context.Context, args []string) error {
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(*dir, 0o700); err != nil {
+		return err
+	}
 	k := crypto.NewRecoveryKey()
 	write := func(name, text string, mode os.FileMode) error {
 		f, err := os.OpenFile(filepath.Join(*dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
@@ -155,7 +158,8 @@ func backupNewKey(_ context.Context, args []string) error {
 func backupCreate(ctx context.Context, args []string) error {
 	fs := flags("backup create", "Writes a backup while datactl works. It holds the database, the root key and the configuration file, sealed for the recovery key.")
 	p := placeFlags(fs)
-	to := fs.String("to", "", "directory for backups, ideally on another system")
+	to := fs.String("to", "", "where backups go, ideally on another system: "+placeHelp)
+	at := addStoreFlags(fs)
 	var recipients many
 	fs.Var(&recipients, "recovery-key", "file with a public recovery key; give it again for more keys, any of which opens the backup")
 	keep := fs.Duration("keep", 30*24*time.Hour, "delete older backups of this installation, but never the last three; 0 keeps all")
@@ -171,9 +175,13 @@ func backupCreate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	store, err := at.open(*to)
+	if err != nil {
+		return err
+	}
 	cfg := server.Defaults()
 	cfg.Log.Level = *level
-	w := writer{to: *to, keys: keys, keep: *keep, log: cfg.Logger()}
+	w := writer{to: store, keys: keys, keep: *keep, log: cfg.Logger()}
 	once := func() error {
 		dsn, keyFile, configFile, err := p.find()
 		if err != nil {
@@ -205,7 +213,7 @@ func recipientKeys(files []string) ([]crypto.RecipientKey, error) {
 
 // writer writes backups of one installation to one place.
 type writer struct {
-	to   string
+	to   backup.Store
 	keys []crypto.RecipientKey
 	keep time.Duration
 	log  *slog.Logger
@@ -224,13 +232,12 @@ func (w writer) write(ctx context.Context, dsn, keyFile, configFile string) erro
 	if configFile != "" {
 		files["datactl.yaml"] = configFile
 	}
-	store := backup.Dir{Path: w.to}
-	r, err := backup.Create(ctx, backup.Options{Database: dsn, Root: root, RootText: string(text), Recipients: w.keys, Files: files, Store: store, Log: w.log})
+	r, err := backup.Create(ctx, backup.Options{Database: dsn, Root: root, RootText: string(text), Recipients: w.keys, Files: files, Store: w.to, Log: w.log})
 	if err != nil {
 		return err
 	}
-	w.log.Info("backup written", "file", filepath.Join(w.to, r.Name), "rows", r.Manifest.Rows(), "bytes", r.Bytes, "up_to", r.Manifest.SnapshotAt.UTC().Format(time.RFC3339), "took", r.Took.Round(time.Millisecond))
-	gone, err := backup.Prune(ctx, store, r.Manifest.Instance, w.keep, time.Now())
+	w.log.Info("backup written", "file", r.Name, "place", r.Place, "rows", r.Manifest.Rows(), "bytes", r.Bytes, "up_to", r.Manifest.SnapshotAt.UTC().Format(time.RFC3339), "took", r.Took.Round(time.Millisecond))
+	gone, err := backup.Prune(ctx, w.to, r.Manifest.Instance, w.keep, time.Now())
 	if err != nil {
 		return fmt.Errorf("the backup is written, but old ones could not be deleted: %w", err)
 	}
@@ -240,36 +247,55 @@ func (w writer) write(ctx context.Context, dsn, keyFile, configFile string) erro
 	return nil
 }
 
-// repeat writes a backup now and then in regular steps until ctx ends. A
-// failure is shown and does not stop the next one.
+// soon is how long after a failed backup the next try comes. It doubles with
+// every failure in a row, up to the regular distance.
+var soon = time.Minute
+
+// repeat writes a backup now and then in regular steps until ctx ends. A disk
+// that is not mounted yet or a store that restarts must not cost a whole step.
 func repeat(ctx context.Context, every time.Duration, log *slog.Logger, once func() error) error {
 	if every < time.Minute {
 		return errors.New("a backup every minute is the most often")
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		if err := once(); err != nil && ctx.Err() == nil {
-			log.Error("the backup failed; it is tried again at the next time", "error", err)
+	failed := 0
+	for due := time.Now(); ; {
+		err := once()
+		if ctx.Err() != nil {
+			return nil
+		}
+		for now := time.Now(); !due.After(now); {
+			due = due.Add(every)
+		}
+		wait := time.Until(due)
+		if err != nil {
+			wait = min(wait, soon<<min(failed, 10))
+			failed++
+			log.Error("the backup failed", "error", err, "failed_in_a_row", failed, "next_try_in", wait.Round(time.Second).String())
+		} else {
+			failed = 0
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
+		case <-time.After(wait):
 		}
 	}
 }
 
 func backupList(ctx context.Context, args []string) error {
-	fs := flags("backup list", "Shows the complete backups in a directory, newest first.")
-	dir := fs.String("to", "", "directory with backups")
+	fs := flags("backup list", "Shows the complete backups in one place, newest first.")
+	dir := fs.String("to", "", "where the backups are: "+placeHelp)
+	at := addStoreFlags(fs)
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *dir == "" {
 		return errors.New("give --to")
 	}
-	store := backup.Dir{Path: *dir}
+	store, err := at.open(*dir)
+	if err != nil {
+		return err
+	}
 	all, err := store.List(ctx)
 	if err != nil {
 		return err
@@ -292,7 +318,7 @@ func backupList(ctx context.Context, args []string) error {
 		fmt.Printf("%s  %s  %8.1f MB  datactl %s, schema step %d, opens with %s\n", h.CreatedAt.Local().Format("2006-01-02 15:04"), b.Name, float64(b.Bytes)/1e6, h.Version, h.Step, strings.Join(ids, " or "))
 	}
 	if len(all) == 0 {
-		fmt.Println("There is no backup in this directory.")
+		fmt.Printf("There is no backup in %s.\n", store.Place())
 	}
 	return nil
 }
@@ -383,13 +409,9 @@ func oneFile(fs *flag.FlagSet, args []string) (string, error) {
 	return file, nil
 }
 
-func opener(path string) func() (io.ReadCloser, error) {
-	return func() (io.ReadCloser, error) { return os.Open(path) }
-}
-
 func backupCheck(ctx context.Context, args []string) error {
 	fs := flagsFor("backup check", "FILE [flags]", "Opens a backup completely, compares every table with the signed manifest, follows the audit trails and tries the root key.\nIt needs no database. It does not prove that a restore works on your systems; \"datactl backup drill\" does.")
-	sec, into := secretFlags(fs), resultFlags(fs)
+	sec, into, at := secretFlags(fs), resultFlags(fs), addStoreFlags(fs)
 	file, err := oneFile(fs, args)
 	if err != nil {
 		return err
@@ -402,7 +424,11 @@ func backupCheck(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(file)
+	open, err := at.opener(ctx, file)
+	if err != nil {
+		return err
+	}
+	f, err := open()
 	if err != nil {
 		return err
 	}
@@ -459,7 +485,8 @@ func noteRun(ctx context.Context, dsn, kind, file string, started time.Time, c *
 		return nil
 	}
 	now := time.Now().UTC()
-	r := backup.Run{ID: ids.New(), Kind: kind, Backup: ids.New(), State: "done", StartedAt: started.UTC(), FinishedAt: &now, Place: filepath.Dir(file), Name: filepath.Base(file), Detail: detail}
+	place, name := splitPlace(file)
+	r := backup.Run{ID: ids.New(), Kind: kind, Backup: ids.New(), State: "done", StartedAt: started.UTC(), FinishedAt: &now, Place: place, Name: name, Detail: detail}
 	if c != nil {
 		if id, err := ids.Parse("bkp", c.Manifest.ID); err == nil {
 			r.Backup = id
@@ -502,13 +529,14 @@ func checkpointsIn(dir string) (map[string]int64, error) {
 
 type restoreFlags struct {
 	secrets
+	at          storeFlags
 	tokens      *bool
 	checkpoints *string
 }
 
 func restoreCommand(ctx context.Context, args []string) error {
 	fs := flagsFor("restore", "FILE [flags]", "Restores a backup into an empty database. The whole backup is checked before anything is written.\n\nThe installation comes back held: gateways keep their last policy, and no change or message leaves datactl until a\nplatform administrator has looked at what the backup cannot know and released it in the console.\nSessions, API tokens, task grants and approvals that were open end with the restore.")
-	f := restoreFlags{secrets: secretFlags(fs), tokens: fs.Bool("keep-tokens", false, "leave personal API tokens valid, also those that were revoked after the backup"),
+	f := restoreFlags{secrets: secretFlags(fs), at: addStoreFlags(fs), tokens: fs.Bool("keep-tokens", false, "leave personal API tokens valid, also those that were revoked after the backup"),
 		checkpoints: fs.String("checkpoints", "", "directory with the audit checkpoints that the server wrote; shows how many audit records are missing")}
 	dir := fs.String("data", "", "restore into a new data directory for \"datactl start\"")
 	owner := fs.String("database", "", "restore into this empty PostgreSQL database, as the owner of the schema")
@@ -591,7 +619,11 @@ func runRestore(ctx context.Context, f restoreFlags, file, owner string, say fun
 	if err != nil {
 		return nil, err
 	}
-	r, err := backup.Restore(ctx, backup.RestoreOptions{Database: owner, Open: opener(file), Key: key, Signers: signers, AnySigner: *f.any, KeepTokens: *f.tokens, Known: known, Progress: say})
+	open, err := f.at.opener(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	r, err := backup.Restore(ctx, backup.RestoreOptions{Database: owner, Open: open, Key: key, Signers: signers, AnySigner: *f.any, KeepTokens: *f.tokens, Known: known, Progress: say})
 	if errors.Is(err, backup.ErrUnknownSigner) {
 		return nil, fmt.Errorf("%w. Give --signer signer.pub, or --any-signer when you are sure where this file comes from", err)
 	}
@@ -653,7 +685,7 @@ func report(r *backup.Restored, next string) {
 
 func backupDrill(ctx context.Context, args []string) error {
 	fs := flagsFor("backup drill", "FILE [flags]", "Restores a backup into a throwaway database on this host, starts datactl on it without any connection to the outside,\nand checks that it works. Then it removes the copy. Run it on a host that may hold a copy of the data for a moment.")
-	f, into := restoreFlags{secrets: secretFlags(fs), tokens: ptrTo(false), checkpoints: ptrTo("")}, resultFlags(fs)
+	f, into := restoreFlags{secrets: secretFlags(fs), at: addStoreFlags(fs), tokens: ptrTo(false), checkpoints: ptrTo("")}, resultFlags(fs)
 	bin := fs.String("postgres-bin", "", "use initdb and postgres from this directory")
 	archive := fs.String("postgres-archive", "", "bundled PostgreSQL archive")
 	file, err := oneFile(fs, args)
