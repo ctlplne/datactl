@@ -26,6 +26,8 @@
 /bin/
 *.pem
 *.p12
+# The public certificate chain of a well known site, for a test.
+!/internal/netx/testdata/public-chain.pem
 /lab/.state/
 coverage.out
 *.test

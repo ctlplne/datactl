@@ -56,9 +56,39 @@ jobs:
           export PATH="$HOME/minio-bin:$pgbin:$PATH"
           initdb --version
           minio --version
-          go test -race -count=1 ./...
+          make race
       - name: Validate qualification ledgers
         run: make ledgers
+
+  packaging:
+    name: Packages, images, chart and installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - name: Restore Helm
+        id: helm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/helm-bin
+          key: helm-v4.2.2-${{ runner.os }}-${{ runner.arch }}
+      - name: Build Helm from its pinned source
+        # The runner has a version of its own that changes with its image. The
+        # source is checked against the Go checksum database.
+        if: steps.helm.outputs.cache-hit != 'true'
+        run: |
+          export GOBIN="$HOME/helm-bin" GOFLAGS=
+          go install helm.sh/helm/v4/cmd/helm@v4.2.2
+      - name: Build releases from stand-in programs and check what is in them
+        run: |
+          export PATH="$HOME/helm-bin:$PATH"
+          helm version --short
+          make dist-test
 
   connectors:
     name: Connectors against real databases and object store emulators

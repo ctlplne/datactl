@@ -39,8 +39,8 @@ fuzz-connectors: ## Fuzz the parsers of provider answers of the cloud object sto
 test-directories: ## Run the directory tests against real OpenLDAP and Samba containers (Docker on amd64 with local images)
 	$(GO) test -tags connectors -count=1 -timeout 40m ./internal/connector/ldap
 
-race: ## Run Go tests with the race detector
-	$(GO) test -race ./...
+race: ## Run Go tests with the race detector; "make dist-test" covers the release builder, which compresses whole releases
+	$(GO) test -race -count=1 -timeout 20m $$($(GO) list ./... | grep -v '^github.com/ctlplne/datactl/packaging')
 
 fmt: ## Fail when any Go file needs formatting
 	@out="$$(gofmt -l $$(git ls-files '*.go'))"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
@@ -85,8 +85,8 @@ dist: ## Build archives, deb, rpm, images, chart, SBOM, signed manifest and offl
 	@test -f internal/webui/dist/index.html || $(MAKE) console
 	$(GO) run ./packaging/cmd/datactl-dist build --version '$(DIST_VERSION)' $(if $(DIST_OFFLINE_EXTRA),--offline-extra '$(DIST_OFFLINE_EXTRA)')
 
-dist-test: ## Test the packager and the installer script (fast; does not build the product)
-	$(GO) test -count=1 ./packaging/... ./cmd/datactl-verify-release
+dist-test: ## Test the release builder, the chart and the installer script; does not build the product
+	$(GO) test -count=1 -timeout 30m ./packaging/... ./cmd/datactl-verify-release
 	shellcheck -s sh packaging/files/install/install.sh packaging/files/scripts/deb/* packaging/files/scripts/rpm/* packaging/tests/*.sh
 
 dist-clean: ## Remove the release directory and the packager's scratch files
