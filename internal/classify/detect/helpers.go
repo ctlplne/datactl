@@ -124,7 +124,7 @@ func (c *ctx) gluedEv(e *ev, d digitCand) {
 // fillerEv marks sequential or repeated digit strings.
 func (c *ctx) fillerEv(e *ev, digits string) bool {
 	if isFiller(digits) {
-		e.neg("test_value", "digits are sequential or repeated filler", wFiller)
+		e.test("test_value", "digits are sequential or repeated filler")
 		e.setState(classify.StateTest)
 		return true
 	}
@@ -214,15 +214,6 @@ func (c *ctx) lineOf(p int) (int, int) {
 		b = ls[lo] - 1
 	}
 	return a, b
-}
-
-// before returns the text of up to n bytes before p, folded.
-func (c *ctx) before(p, n int) string {
-	a := p - n
-	if a < 0 {
-		a = 0
-	}
-	return c.s.Lower[a:p]
 }
 
 func containsAny(s string, subs ...string) bool {

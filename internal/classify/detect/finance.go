@@ -62,9 +62,12 @@ func panDetector() *detector {
 						break
 					}
 				}
-				if !ok || d.sep == 'm' || d.sep == '/' || d.sep == '.' && !c.field.hasClass(class) {
+				if !ok || d.sep == 'm' || d.sep == '/' {
 					continue
 				}
+			}
+			if d.end < len(c.text) && (c.text[d.end] == '^' || c.text[d.end] == '=' && d.start > 0 && c.text[d.start-1] == ';') {
+				continue // the number inside magnetic stripe data
 			}
 			digits := c.digitsOf(d)
 			pass := luhn(digits)
@@ -177,14 +180,23 @@ func trackDetector() *detector {
 				start = g.Start - 1
 			case g.Start >= 2 && t[g.Start-2:g.Start] == "%B":
 				start, track1 = g.Start-2, true
+			case g.End < len(t) && t[g.End] == '^' && strings.IndexByte(t[g.End+1:min(len(t), g.End+40)], '^') >= 0:
+				// Format code B with the cardholder name before or after the number.
+				start, track1 = g.Start, true
+				if i := strings.LastIndexByte(t[max(0, g.Start-48):g.Start], '%'); i >= 0 && !strings.Contains(t[max(0, g.Start-48)+i:g.Start], "\n") {
+					start = max(0, g.Start-48) + i
+				}
 			default:
 				continue
 			}
 			if g.End >= len(t) || (t[g.End] != '=' && t[g.End] != '^') {
 				continue
 			}
+			if t[g.End] == '=' && t[g.Start-1] != ';' || t[g.End] == '^' && !track1 {
+				continue
+			}
 			end := g.End
-			for end < len(t) && end-start < 100 && t[end] != '?' && t[end] != '\n' {
+			for end < len(t) && end-start < 100 && t[end] != '?' && t[end] != '\n' && t[end] != ',' {
 				end++
 			}
 			if end < len(t) && t[end] == '?' {
@@ -332,14 +344,10 @@ func transactionDetector() *detector {
 			c.testFieldEv(e)
 			c.report(emit, class, a, b, e, 0.85)
 		}
-		if c.isRecordValue() {
-			if h, ok := c.field.get(class); ok {
-				a, b := c.trimmed()
-				if loc := amountRe.FindStringIndex(c.text[a:b]); loc != nil && loc[1] > 0 && (a+loc[1] == b || cutCurrency(c.text[a+loc[1]:b])) {
-					_ = h
-					report(a, b, containsAny(c.text[a:b], "$", "€", "£", "¥", "₹"))
-				}
-				return
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
+			if loc := amountRe.FindStringIndex(c.text[a:b]); loc != nil && loc[1] > 0 && (a+loc[1] == b || cutCurrency(c.text[a+loc[1]:b])) {
+				report(a, b, containsAny(c.text[a:b], "$", "€", "£", "¥", "₹"))
 			}
 		}
 		for _, h := range c.hitsOf("money.cur") {

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/classify"
 )
@@ -75,7 +77,7 @@ func buildIndex() *index {
 	for _, l := range lexicon {
 		addTerms("ctx:"+l.class, l.ctx)
 	}
-	for _, td := range append(append([]termDef{}, termDefs...), docTermDefs...) {
+	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm}) {
 		addTerms(td.set, td.terms)
 	}
 	for _, d := range phraseDicts {
@@ -115,6 +117,9 @@ type ctx struct {
 
 	cc       *candCache
 	ids      *[]idCand
+	pr       *[]pair
+	memo     map[string][]classify.Match
+	recs     *[]nameDateRec
 	hitsDone bool
 	hits     []classify.Hit
 	bySet    map[setID][]classify.Hit
@@ -176,12 +181,12 @@ var ctxNames = func() map[string]string {
 
 // nearHit returns the first hit of the set that overlaps [start-dist, end+dist]
 // and does not overlap the value itself.
-func (c *ctx) nearHit(name string, start, end, dist int) (classify.Hit, bool) {
+func (c *ctx) nearHit(name string, start, end int) (classify.Hit, bool) {
 	hs := c.hitsOf(name)
 	if len(hs) == 0 {
 		return classify.Hit{}, false
 	}
-	lo, hi := start-dist, end+dist
+	lo, hi := start-contextWindow, end+contextWindow
 	i, _ := slices.BinarySearchFunc(hs, lo, func(h classify.Hit, t int) int { return h.End - t })
 	for ; i < len(hs); i++ {
 		h := hs[i]
@@ -197,7 +202,7 @@ func (c *ctx) nearHit(name string, start, end, dist int) (classify.Hit, bool) {
 }
 
 func (c *ctx) near(name string, start, end int) bool {
-	_, ok := c.nearHit(name, start, end, contextWindow)
+	_, ok := c.nearHit(name, start, end)
 	return ok
 }
 
@@ -249,6 +254,7 @@ type ev struct {
 	// tokenFormat marks provider tokens with a fixed prefix and length.
 	selfEvident, tokenFormat bool
 	published                bool // the value matched a published test list
+	adjacent                 bool // a positive label directly precedes the value
 	state                    classify.State
 }
 
@@ -264,6 +270,14 @@ func (e *ev) neg(kind, detail string, w float64) {
 	e.con = append(e.con, classify.Signal{Kind: kind, Detail: detail, Weight: -w})
 }
 
+// test records that the value is sample data. The state says so; the
+// confidence stays where the other evidence puts it, because a documented test
+// card is still a card number and policy decides what to do with test data.
+func (e *ev) test(kind, detail string) {
+	e.sig = append(e.sig, classify.Signal{Kind: kind, Detail: detail, Weight: 0})
+	e.setState(classify.StateTest)
+}
+
 func (e *ev) setState(s classify.State) {
 	if e.state == "" || e.state == classify.StateUnknown {
 		e.state = s
@@ -274,32 +288,7 @@ func (e *ev) setState(s classify.State) {
 // classes for which look-alike columns and other identifier columns argue
 // against the match.
 func (c *ctx) fieldEv(e *ev, class string, strict bool) {
-	f := c.field
-	if f == nil || f.empty {
-		return
-	}
-	if neg, ok := f.negFor(class); ok {
-		e.neg("field_name", "field name "+neg+" is not a "+shortClass(class), wNegClassField)
-		e.labelled = false
-		return
-	}
-	if h, ok := f.get(class); ok {
-		if h.strong {
-			e.pos("field_name", "field name matches "+h.term, wFieldStrong)
-		} else {
-			e.pos("field_name", "field name suggests "+h.term, wFieldWeak)
-		}
-		e.labelled = true
-		return
-	}
-	if !strict {
-		return
-	}
-	if f.generic != "" {
-		e.neg("field_name", "field name "+f.generic+" is a generic identifier or measure", wNegField)
-	} else if f.other != "" {
-		e.neg("field_name", "field name belongs to another class ("+f.other+")", wOtherField)
-	}
+	c.fieldEvInfo(e, class, strict, c.field)
 }
 
 func shortClass(c string) string {
@@ -311,11 +300,28 @@ func shortClass(c string) string {
 
 // ctxEv adds context-term evidence around [start,end) for class.
 func (c *ctx) ctxEv(e *ev, class string, start, end int) {
+	c.pairEv(e, class, start)
+	if f := c.fieldAt(start); f != nil {
+		if _, neg := f.negFor(class); neg {
+			return // the column name says this is something else
+		}
+	}
+	if strictClass[class] && c.aloneOnLine(start, end) {
+		e.pos("structure", "the value stands alone on its line", wAlone)
+	}
 	if !c.hasHits() {
 		return
 	}
 	hs := c.hitsOf(ctxSet(class))
-	if len(hs) > 0 {
+	if e.labelled && c.field != nil && c.fieldAt(start) == c.field {
+		// The column names the class and the text beside the value does too.
+		// Two labels never count for less than the one in the text alone.
+		if h, ok := c.nearHit(ctxSet(class), start, end); ok {
+			e.pos("context_term", "context term \""+c.s.Lower[h.Start:h.End]+"\" near the value confirms the column name", wContextExtra)
+			c.adjacentEv(e, c.closestBefore(ctxSet(class), start, h), start)
+		}
+	}
+	if len(hs) > 0 && !e.labelled {
 		n := 0
 		lo, hi := start-contextWindow, end+contextWindow
 		seen := ""
@@ -332,24 +338,42 @@ func (c *ctx) ctxEv(e *ev, class string, start, end int) {
 			if n == 1 {
 				e.pos("context_term", "context term \""+t+"\" near the value", wContext)
 				e.labelled = true
+				c.adjacentEv(e, c.closestBefore(ctxSet(class), start, h), start)
 			} else {
 				e.pos("context_term", "a second context term near the value", wContextExtra)
 				break
 			}
 		}
 	}
-	if h, ok := c.nearHit("neg.numeric", start, end, contextWindow); ok {
+	if !e.labelled && c.otherIDLabel(class, start, end) {
+		e.neg("context_term", "the nearby label names a different identifier", wOtherLabel)
+	} else if !e.labelled {
+		for _, set := range genericContext(class) {
+			if h, ok := c.nearHit(set, start, end); ok {
+				e.pos("context_term", "context term \""+c.s.Lower[h.Start:h.End]+"\" names this kind of identifier", wContextGeneric)
+				e.labelled = true
+				c.adjacentEv(e, c.closestBefore(set, start, h), start)
+				break
+			}
+		}
+	}
+	if h, ok := c.nearHit("neg.numeric", start, end); ok && strictClass[class] && !e.adjacent && !disableNeg && c.standaloneWord(h) && c.sameLine(h.Start, h.End, start, end) {
 		e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" marks an order, version or reference number", wNegContext)
 	}
-	if h, ok := c.nearHit("test.marker", start, end, contextWindow); ok {
-		e.neg("test_context", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" marks sample data", wTestContext)
+	if class == "personal.geolocation" {
+		if h, ok := c.nearHit("neg.geo", start, end); ok && c.sameLine(h.Start, h.End, start, end) {
+			e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" says these are coordinates of a facility", 4.8)
+		}
+	}
+	if h, ok := c.nearHit("test.marker", start, end); ok && c.standaloneWord(h) && c.sameLine(h.Start, h.End, start, end) {
+		e.test("test_context", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" marks sample data")
 	}
 }
 
 // testFieldEv notes a column or container name that marks sample data.
 func (c *ctx) testFieldEv(e *ev) {
 	if c.field != nil && c.field.test {
-		e.neg("test_context", "field or container name marks sample data", wTestField)
+		e.test("test_context", "field or container name marks sample data")
 	}
 }
 
@@ -426,7 +450,7 @@ func (d *detector) Find(in *classify.Input, emit func(classify.Match)) {
 func newDetector(id, kind, title, explain string, maxSpan int, classes []string, run func(*ctx, func(classify.Match))) *detector {
 	return &detector{
 		info: classify.DetectorInfo{
-			ID: id, Classes: classes, Version: "1", Kind: kind, Title: title, Explain: explain, MaxSpan: maxSpan,
+			ID: id, Classes: classes, Version: "2", Kind: kind, Title: title, Explain: explain, MaxSpan: maxSpan,
 		},
 		run: run,
 	}
@@ -439,10 +463,16 @@ func wide(n int) int { return n * 3 }
 // Builtin returns every built-in detector in a stable order.
 func Builtin() []classify.Detector {
 	var out []classify.Detector
+	for _, d := range allDetectors() {
+		out = append(out, d)
+	}
+	return out
+}
+
+func allDetectors() []*detector {
+	var out []*detector
 	for _, f := range detectorLists {
-		for _, d := range f() {
-			out = append(out, d)
-		}
+		out = append(out, f()...)
 	}
 	return out
 }
@@ -450,5 +480,198 @@ func Builtin() []classify.Detector {
 // detectorLists names the detector groups in the order Builtin returns them.
 var detectorLists = []func() []*detector{
 	contactDetectors, identityDetectors, govIDDetectors, financeDetectors,
-	healthDetectors, secretDetectors, documentDetectors,
+	healthDetectors, secretDetectors, documentDetectors, attrDetectors, bundleDetectors,
+}
+
+// genericContext lists the shared label sets that also speak for a class: an
+// "ID number" label fits every national ID, a "tax number" label every tax ID.
+func genericContext(class string) []string {
+	switch class {
+	case "personal.gov_id.us_itin", "personal.gov_id.us_ein", "personal.gov_id.de_tax_id", "personal.gov_id.in_pan",
+		"personal.gov_id.it_cf", "personal.gov_id.br_cpf", "personal.gov_id.br_cnpj", "personal.gov_id.es_dni":
+		return []string{"ctx.taxid", "ctx.govid"}
+	}
+	if strings.HasPrefix(class, "personal.gov_id.") {
+		return []string{"ctx.govid"}
+	}
+	return nil
+}
+
+// adjacentEv adds evidence when the label hit h ends right before the value
+// at start, separated only by punctuation, brackets, quotes and filler words
+// ("SSN: 123...", "numero is 123...", "ssn=123").
+func (c *ctx) adjacentEv(e *ev, h classify.Hit, start int) {
+	if h.End > start || start-h.End > 16 {
+		return
+	}
+	t := c.text
+	p := h.End
+	for p < start {
+		ch := t[p]
+		if ch == ' ' || ch == ':' || ch == '=' || ch == '#' || ch == '"' || ch == '\'' || ch == '.' || ch == '-' || ch == '\t' || ch == '(' || ch == '[' || ch == '>' {
+			p++
+			continue
+		}
+		if r, w := utf8.DecodeRuneInString(t[p:]); r >= 0x80 && !isCJKRune(r) && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			p += w // full-width colon, corner brackets, quotes
+			continue
+		}
+		if r, w := utf8.DecodeRuneInString(t[p:]); isCJKRune(r) && p+w <= start && (r == 'は' || r == 'が' || r == 'の' || r == '为' || r == '是') {
+			p += w // "番号は", "号码是"
+			continue
+		}
+		if w := fillerWordAt(c.s.Lower, p); w > 0 {
+			p += w
+			continue
+		}
+		return
+	}
+	e.adjacent = true
+	e.pos("context_term", "the label directly precedes the value", wLabelAdjacent)
+}
+
+// aloneOnLine reports whether the value is all that its line holds, apart from
+// a list bullet, a chat speaker prefix and closing punctuation.
+func (c *ctx) aloneOnLine(start, end int) bool {
+	t := c.text
+	if p := c.pairContaining(start); p != nil && p.vs == start && p.ve == end && messageKey(p.key) {
+		return true // the whole text of a log message or note field
+	}
+	ls, le := c.lineOf(start)
+	a, b := trimSpan(t, ls, le)
+	if start < a || end > b {
+		return false
+	}
+	pre := t[a:start]
+	post := t[end:b]
+	pre = strings.TrimLeft(pre, " \t-*\u2022>\"'([")
+	if strings.HasPrefix(pre, "[") || pre != "" && len(pre) <= 40 && strings.HasSuffix(strings.TrimRight(pre, " "), ":") && strings.Count(pre, " ") <= 2 {
+		// "[10:02] Customer: " and "Name: " prefixes are labels, not company.
+		if strings.Contains(pre, ":") && strings.Count(pre, ":") >= 1 && len(strings.TrimSpace(pre[strings.LastIndex(pre, ":")+1:])) == 0 && !strings.Contains(pre, "[") {
+			return false
+		}
+		if i := strings.Index(pre, "] "); i >= 0 {
+			pre = pre[i+2:]
+			if j := strings.Index(pre, ": "); j >= 0 && j < 24 {
+				pre = pre[j+2:]
+			}
+		}
+	}
+	if k := strings.Index(pre, ". "); k >= 0 && k <= 3 && isDigits(pre[:k]) {
+		pre = pre[k+2:]
+	}
+	pre = strings.Trim(pre, " \t\"'([")
+	post = strings.Trim(post, " \t.,;\"')]。、，")
+	return pre == "" && post == ""
+}
+
+// cachedRun lets several detectors share the matches of another, so that the
+// identity bundle detector can read the names and birth dates found in a
+// line without running those detectors twice.
+func cachedRun(key string, run func(*ctx, func(classify.Match))) func(*ctx, func(classify.Match)) {
+	return func(c *ctx, emit func(classify.Match)) {
+		for _, m := range c.cached(key, run) {
+			emit(m)
+		}
+	}
+}
+
+func (c *ctx) cached(key string, run func(*ctx, func(classify.Match))) []classify.Match {
+	if m, ok := c.memo[key]; ok {
+		return m
+	}
+	if c.memo == nil {
+		c.memo = map[string][]classify.Match{}
+	}
+	var out []classify.Match
+	run(c, func(m classify.Match) { out = append(out, m) })
+	c.memo[key] = out
+	return out
+}
+
+func bundleDetectors() []*detector { return []*detector{bundleDetector()} }
+
+// sameLine reports whether no line break separates the two spans.
+func (c *ctx) sameLine(a1, a2, b1, b2 int) bool {
+	lo, hi := min(a1, b1), max(a2, b2)
+	return !strings.Contains(c.text[lo:hi], "\n")
+}
+
+// govCtxSets lists the context-term sets of the identity and tax classes.
+var govCtxSets = sync.OnceValue(func() []string {
+	var out []string
+	for _, l := range lexicon {
+		if strings.HasPrefix(l.class, "personal.gov_id.") && l.ctx != "" {
+			out = append(out, ctxSet(l.class))
+		}
+	}
+	return out
+})
+
+// otherIDLabel reports whether a term that names another identity or tax
+// class stands near the value on the same line ("tax file number" next to a
+// number that happens to pass the BSN test).
+func (c *ctx) otherIDLabel(class string, start, end int) bool {
+	if !strings.HasPrefix(class, "personal.gov_id.") || !c.hasHits() {
+		return false
+	}
+	own := ctxSet(class)
+	for _, set := range govCtxSets() {
+		if set == own {
+			continue
+		}
+		for _, h := range c.hitsOf(set) {
+			if h.End <= start-contextWindow || h.Start >= end+contextWindow || !c.sameLine(h.Start, h.End, start, end) || c.genericPattern(h.Pat) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// genericPattern reports whether a pattern also belongs to a shared label set
+// ("ID number", "tax number"), so that it does not name one class.
+func (c *ctx) genericPattern(pat int) bool {
+	for _, id := range c.ix.patSets[pat] {
+		if n := c.ix.names[id]; n == "ctx.govid" || n == "ctx.taxid" {
+			return true
+		}
+	}
+	return false
+}
+
+// closestBefore returns the hit of the set that ends nearest before start,
+// falling back to def. A longer label ("納税者番号") is the one that touches
+// the value even when a shorter one ("納税者") also matched.
+func (c *ctx) closestBefore(set string, start int, def classify.Hit) classify.Hit {
+	best := def
+	for _, h := range c.hitsOf(set) {
+		if h.End <= start && start-h.End <= 16 && (best.End > start || h.End > best.End) {
+			best = h
+		}
+	}
+	return best
+}
+
+// disableNeg is a diagnostic switch used by tests that measure how many values
+// the contrary context terms cost.
+var disableNeg = false
+
+// standaloneWord reports whether a contrary term stands as a word of its own in
+// prose. A term inside an email address, host name, URL, path or identifier
+// ("leak.example", "/orders/v1", "test_case", "build-3") is not evidence about
+// the value.
+func (c *ctx) standaloneWord(h classify.Hit) bool {
+	t := c.text
+	if h.Start > 0 && strings.IndexByte(".@/\\-_:=#%&?~", t[h.Start-1]) >= 0 {
+		return false
+	}
+	if h.End < len(t) {
+		switch ch := t[h.End]; {
+		case strings.IndexByte("@/\\_~#%&?", ch) >= 0, ch == '-' && h.End+1 < len(t) && isAlnum(t[h.End+1]), ch == '.' && h.End+1 < len(t) && isAlnum(t[h.End+1]), ch == ':' && h.End+1 < len(t) && t[h.End+1] == '/':
+			return false
+		}
+	}
+	return true
 }

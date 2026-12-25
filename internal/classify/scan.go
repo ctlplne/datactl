@@ -1,6 +1,10 @@
 package classify
 
-import "slices"
+import (
+	"slices"
+	"unicode"
+	"unicode/utf8"
+)
 
 // Scan is a lazily built index over Input.Text. Building it costs one pass
 // over the text; every detector then reads the index instead of scanning the
@@ -14,6 +18,9 @@ import "slices"
 //   - a case-folded copy of the text with the same byte length as the text, so
 //     offsets found in it are valid in Text;
 //   - hits from multi-pattern matchers, cached per matcher.
+//
+// Underscores are folded to spaces in Lower, so "social_security_number"
+// matches the pattern "social security number".
 //
 // A Scan is read-only after construction except for the hit cache and Ext, so
 // one goroutine at a time may use it.
@@ -84,6 +91,7 @@ func NewScan(text string) *Scan {
 		gN     int
 		gWide  bool
 		tOpen  bool
+		tcls   byte
 		tok    Token
 	)
 	closeGroup := func(end int) {
@@ -104,6 +112,7 @@ func NewScan(text string) *Scan {
 		w := 1
 		isDigit := false
 		isWord := false
+		cls := byte(1) // 1: letters of alphabetic scripts and ASCII; 2: Han, kana, Hangul
 		switch {
 		case c < 0x80:
 			if fold {
@@ -120,13 +129,21 @@ func NewScan(text string) *Scan {
 				s.Lines = append(s.Lines, i+1)
 			}
 		default:
-			isWord = true
 			w = utf8Width(c)
 			if i+w > n {
 				w = 1
 			}
+			r, _ := utf8.DecodeRuneInString(text[i:])
+			switch {
+			case r == utf8.RuneError:
+				isWord = true
+			case isCJKRune(r):
+				isWord, cls = true, 2
+			case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r):
+				isWord = true
+			}
 			if wd := nonASCIIDigit(text[i:]); wd > 0 {
-				isDigit, w = true, wd
+				isDigit, isWord, w = true, true, wd
 			}
 			if fold {
 				copy(b[i:i+w], text[i:i+w])
@@ -146,9 +163,13 @@ func NewScan(text string) *Scan {
 		} else if gOpen {
 			closeGroup(i)
 		}
+		if isWord && tOpen && cls != tcls {
+			closeTok(i)
+		}
 		if isWord {
 			if !tOpen {
 				tOpen = true
+				tcls = cls
 				tok = Token{Start: i}
 			}
 			if c < 0x80 {
@@ -186,7 +207,7 @@ func NewScan(text string) *Scan {
 func needsFold(t string) bool {
 	for i := 0; i < len(t); i++ {
 		c := t[i]
-		if c >= 'A' && c <= 'Z' || c == 0xC3 {
+		if c >= 'A' && c <= 'Z' || c == 0xC3 || c == '_' {
 			return true
 		}
 	}
@@ -199,9 +220,18 @@ var lowerASCII = func() (t [128]byte) {
 		if i >= 'A' && i <= 'Z' {
 			t[i] = byte(i) + 32
 		}
+		if i == '_' {
+			t[i] = ' ' // snake_case keys then match the words of a label
+		}
 	}
 	return
 }()
+
+// isCJKRune reports Han, kana and Hangul characters, which run together with
+// words of other scripts without spaces.
+func isCJKRune(r rune) bool {
+	return r >= 0x4E00 && r <= 0x9FFF || r >= 0x3400 && r <= 0x4DBF || r >= 0x3040 && r <= 0x30FF || r >= 0xAC00 && r <= 0xD7AF || r >= 0x1100 && r <= 0x11FF || r >= 0x3130 && r <= 0x318F || r >= 0xF900 && r <= 0xFAFF
+}
 
 func utf8Width(c byte) int {
 	switch {
@@ -455,6 +485,36 @@ func foldString(s string) string {
 	return string(b)
 }
 
+// wordBefore reports whether the character before offset p belongs to a word.
+// Han, kana and Hangul characters do not: Chinese and Japanese text runs words
+// of other scripts directly into them ("SINは", "ITIN 123"), and punctuation
+// such as a full-width colon ends a word.
+func wordBefore(t string, p int) bool {
+	if t[p-1] < 0x80 {
+		return isWordByte(t[p-1])
+	}
+	r, _ := utf8.DecodeLastRuneInString(t[:p])
+	return wordRune(r)
+}
+
+func wordAfter(t string, p int) bool {
+	if t[p] < 0x80 {
+		return isWordByte(t[p])
+	}
+	r, _ := utf8.DecodeRuneInString(t[p:])
+	return wordRune(r)
+}
+
+func wordRune(r rune) bool {
+	if r == utf8.RuneError {
+		return true
+	}
+	if isCJKRune(r) {
+		return false
+	}
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)
+}
+
 func isWordByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
@@ -482,10 +542,10 @@ func (s *Scan) Hits(m *Matcher) []Hit {
 			if p.Flags&CaseSensitive != 0 && s.Text[start:i+1] != p.Text {
 				continue
 			}
-			if p.Flags&WordStart != 0 && start > 0 && isWordByte(s.Text[start-1]) {
+			if p.Flags&WordStart != 0 && start > 0 && wordBefore(s.Text, start) {
 				continue
 			}
-			if p.Flags&WordEnd != 0 && i+1 < len(s.Text) && isWordByte(s.Text[i+1]) {
+			if p.Flags&WordEnd != 0 && i+1 < len(s.Text) && wordAfter(s.Text, i+1) {
 				continue
 			}
 			res = append(res, Hit{Start: start, End: i + 1, Pat: int(pi)})

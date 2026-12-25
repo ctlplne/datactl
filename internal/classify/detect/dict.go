@@ -41,10 +41,14 @@ var phraseDicts = []string{"nationalities", "religions", "politics", "orientatio
 
 type nameDicts struct {
 	first, last map[string]bool
+	cjk         map[string]bool // Han-script family names
 }
 
 var names = sync.OnceValue(func() nameDicts {
-	n := nameDicts{first: map[string]bool{}, last: map[string]bool{}}
+	n := nameDicts{first: map[string]bool{}, last: map[string]bool{}, cjk: map[string]bool{}}
+	for _, w := range loadLines("surnames_cjk") {
+		n.cjk[w] = true
+	}
 	for _, w := range loadLines("first_names") {
 		n.first[foldKey(w)] = true
 	}

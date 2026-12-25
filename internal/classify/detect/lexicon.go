@@ -1,5 +1,10 @@
 package detect
 
+import (
+	"slices"
+	"strings"
+)
+
 // Lexicon: field-name and context-term lists per class.
 //
 // Field terms are written in normalised form (lower case, words joined by
@@ -25,11 +30,13 @@ type lex struct {
 	strict bool
 }
 
-var lexicon = []lex{
+var lexicon = withExtras(baseLexicon)
+
+var baseLexicon = []lex{
 	{class: "personal.name", strict: false,
-		field: "name|full_name|fullname|first_name|firstname|last_name|lastname|surname|given_name|family_name|forename|middle_name|customer_name|patient_name|employee_name|contact_name|person_name|legal_name|vorname|nachname|familienname|rufname|nom|prenom|nom_de_famille|nom_complet|nombre|apellido|apellidos|nombre_completo|nome|cognome|sobrenome|nome_completo|apelido|naam|voornaam|achternaam|familienaam|volledige_naam|namn|fornamn|efternamn|fullstandigt_namn|imie|nazwisko|imie_i_nazwisko|氏名|名前|姓名|姓|名|shimei|namae|myoji|नाम|पूरा_नाम|nam|~contact|~owner|~recipient|~beneficiary|~holder|~cardholder|~addressee|~applicant|~signatory",
-		negf:  "company|product|file|host|table|column|schema|service|brand|city|country|street|bucket|project|app|domain|org|organization|organisation|team|group|role|device|model|category|type|vendor|supplier|region|state|server|database|index|label|tag|school|university|bank|firma|unternehmen|entreprise|empresa|azienda|bedrijf|foretag|firma|会社|公司",
-		ctx:   "dear|sincerely|regards|signed by|patient name|name of the patient|employee name|full name|customer name|sehr geehrte|sehr geehrter|liebe|lieber|mit freundlichen grüßen|chère|cher|madame|monsieur|cordialement|estimado|estimada|atentamente|gentile|egregio|cordiali saluti|prezado|prezada|caro|cara|geachte|beste|met vriendelijke groet|bästa|hälsningar|szanowny|szanowna|z poważaniem|様|殿|先生|尊敬的|敬启|प्रिय|आदरणीय|mr.|mrs.|ms.|miss|dr.|prof.|herr|frau|mme|mlle|sr.|sra.|sig.|sig.ra|dhr.|mevr."},
+		field: "^customer|^client|^kunde|^cliente|^klant|^kundenname|^customer_name|name|full_name|fullname|first_name|firstname|last_name|lastname|surname|given_name|family_name|forename|middle_name|customer_name|patient_name|employee_name|contact_name|person_name|legal_name|vorname|nachname|familienname|rufname|nom|prenom|nom_de_famille|nom_complet|nombre|apellido|apellidos|nombre_completo|nome|cognome|sobrenome|nome_completo|apelido|naam|voornaam|achternaam|familienaam|volledige_naam|namn|fornamn|efternamn|fullstandigt_namn|imie|nazwisko|imie_i_nazwisko|氏名|名前|姓名|姓|名|shimei|namae|myoji|नाम|पूरा_नाम|nam|~contact|~owner|~recipient|~beneficiary|~holder|~cardholder|~addressee|~applicant|~signatory",
+		negf:  "site|place|location|venue|item|sku|title|project|repo|package|dataset|app|env|environment|company|product|file|host|table|column|schema|service|brand|city|country|street|bucket|project|app|domain|org|organization|organisation|team|group|role|device|model|category|type|vendor|supplier|region|state|server|database|index|label|tag|school|university|bank|firma|unternehmen|entreprise|empresa|azienda|bedrijf|foretag|firma|会社|公司",
+		ctx:   "dear|sincerely|regards|signed by|patient name|name of the patient|employee name|full name|customer name|name|nom|nom complet|nome|nome completo|nombre|nombre completo|naam|volledige naam|vollständiger name|namn|imię i nazwisko|bill to|ship to|sold to|attn|attention|chat with|sehr geehrte|sehr geehrter|liebe|lieber|mit freundlichen grüßen|chère|cher|madame|monsieur|cordialement|estimado|estimada|atentamente|gentile|egregio|cordiali saluti|prezado|prezada|caro|cara|geachte|beste|met vriendelijke groet|bästa|hälsningar|szanowny|szanowna|z poważaniem|尊敬的|敬启|प्रिय|आदरणीय|名前|氏名|姓名|全名|नाम|पूरा नाम|आपका नाम|お名前|签名|署名|signature|signed|unterschrift|firma|mr.|mrs.|ms.|miss|dr.|prof.|herr|frau|mme|mlle|sr.|sra.|sig.|sig.ra|dhr.|mevr."},
 	{class: "personal.email", field: "email|e_mail|email_address|emailaddress|mail|mail_address|e_mail_adresse|email_id|mail_id|correo|correo_electronico|courriel|adresse_mail|adresse_email|posta_elettronica|indirizzo_email|endereco_de_email|e_mailadres|epost|e_post|adres_email|メール|メールアドレス|邮箱|电子邮件|ईमेल|~contact",
 		ctx: "email|e-mail|mail us|mailto|contact us at|reach me at|write to|courriel|correo|posta elettronica|e-mailadres|epost|メール|邮件|ईमेल"},
 	{class: "personal.phone", strict: true,
@@ -63,7 +70,7 @@ var lexicon = []lex{
 		ctx:  "ip address|ip-address|client ip|source ip|logged from|connecting from|ip adresse|adresse ip|dirección ip|indirizzo ip|endereço ip|ip-adres|ip-adress|adres ip|ipアドレス|ip地址"},
 	{class: "personal.device_id", strict: true, field: "device_id|deviceid|imei|imsi|meid|mac|mac_address|macaddress|idfa|gaid|aaid|advertising_id|ad_id|android_id|serial_number_device|udid|hardware_id|geraete_id|geraetekennung|identifiant_appareil|id_dispositivo|id_apparaat|enhets_id|id_urzadzenia|デバイスid|设备id|डिवाइस_आईडी",
 		ctx: "imei|mac address|device id|advertising id|idfa|gaid|android id|udid|hardware address|gerätekennung|identifiant d'appareil|id de dispositivo|identificativo del dispositivo|デバイスid|设备"},
-	{class: "personal.username", strict: true, field: "username|user_name|userid|login|login_name|user_login|screen_name|handle|nickname|nick|account_name|benutzername|benutzer|nutzername|anmeldename|nom_utilisateur|identifiant|pseudo|usuario|nombre_de_usuario|utente|nome_utente|utilizador|nome_de_usuario|gebruikersnaam|anvandarnamn|nazwa_uzytkownika|ユーザー名|ユーザーid|用户名|उपयोगकर्ता_नाम",
+	{class: "personal.username", strict: true, field: "username|user_name|userid|login|login_name|user_login|screen_name|handle|nickname|nick|account_name|benutzername|benutzer|nutzername|anmeldename|nom_utilisateur|pseudo|usuario|nombre_de_usuario|utente|nome_utente|utilizador|nome_de_usuario|gebruikersnaam|anvandarnamn|nazwa_uzytkownika|ユーザー名|ユーザーid|用户名|उपयोगकर्ता_नाम",
 		negf: "db|database|service|system|admin_role|root|smtp|ftp|proxy|bind|ldap|api|git|docker|registry|bucket|schema",
 		ctx:  "username|user name|login name|screen name|logged in as|user:|benutzername|nom d'utilisateur|nombre de usuario|nome utente|nome de usuário|gebruikersnaam|användarnamn|nazwa użytkownika|ユーザー名|用户名"},
 
@@ -117,7 +124,7 @@ var lexicon = []lex{
 	{class: "personal.gov_id.ch_ahv", strict: true, field: "ahv|ahv_nummer|ahvn13|ahv_nr|avs|numero_avs|navs|sozialversicherungsnummer_ch|ahv13|avs13",
 		ctx: "ahv-nummer|ahv nummer|ahv-nr|ahvn13|numéro avs|avs-nr|n° avs|numero avs|ahv"},
 	{class: "personal.gov_id.za_id", strict: true, field: "south_african_id|sa_id|sa_id_number|id_number_za|rsa_id|za_id|identity_number_za|id_nommer|id_number",
-		ctx: "south african id|sa id number|rsa id|id number|identity number|id nommer|identiteitsnommer"},
+		ctx: "south african id|sa id number|rsa id|id nommer|identiteitsnommer"},
 	{class: "personal.gov_id.jp_my_number", strict: true, field: "my_number|mynumber|individual_number|kojin_bango|マイナンバー|個人番号|kojinbango",
 		ctx: "マイナンバー|個人番号|my number|individual number|kojin bango"},
 	{class: "personal.gov_id.kr_rrn", strict: true, field: "rrn|resident_registration_number|resident_registration|jumin|jumin_number|jumin_no|주민등록번호|주민번호",
@@ -175,16 +182,16 @@ var lexicon = []lex{
 
 	{class: "credential.password", strict: true, field: "password|passwd|pwd|pass_word|passphrase|pass_phrase|secret_password|db_password|database_password|user_password|admin_password|root_password|hashed_password|password_hash|pw|passwort|kennwort|mot_de_passe|motdepasse|mdp|contrasena|clave|password_hash_value|senha|wachtwoord|losenord|haslo|パスワード|密码|口令|पासवर्ड",
 		negf: "reset_url|reset_token|expiry|expires|policy|min_length|max_length|length|required|complexity|changed_at|updated_at|last_changed|rotation|strength|hint|question|prompt|label|placeholder|confirm_label|forgot",
-		ctx:  "password|passwd|pwd|passphrase|passwort|kennwort|mot de passe|contraseña|senha|wachtwoord|lösenord|hasło|パスワード|密码|पासवर्ड"},
+		ctx:  "password|passwd|pwd|passphrase|passwort|kennwort|mot de passe|contraseña|clave de acceso|senha|palavra-passe|palavra passe|wachtwoord|lösenord|hasło|hasło dostępu|パスワード|暗証番号|密码|口令|पासवर्ड|कूटशब्द|password di accesso|parola d'ordine"},
 	{class: "credential.generic_secret", strict: true, field: "secret|client_secret|api_secret|app_secret|secret_key|shared_secret|signing_secret|encryption_key|private_token|access_token|auth_token|api_key|apikey|api_token|bearer_token|refresh_token|session_secret|webhook_secret|token|auth_key|access_key|secret_access_key|credentials|geheimnis|schluessel|jeton|cle_secrete|clave_secreta|segredo|chave_secreta|geheim|hemlig|sekret|シークレット|密钥|गुप्त_कुंजी",
 		negf: "public_key|publishable|csrf|nonce|page_token|next_token|continuation|pagination|cursor|token_type|token_endpoint|token_url|token_expiry|expires_in|token_count|max_tokens|tokens_used|prompt_tokens|completion_tokens|total_tokens|token_limit|key_id|keyid|key_name|key_type|key_length|keyboard|primary_key|foreign_key|sort_key|partition_key|row_key|cache_key|object_key|s3_key|translation_key|i18n_key",
-		ctx:  "api key|api_key|apikey|api-key|api secret|secret key|secret_key|client secret|client_secret|access token|access_token|auth token|auth_token|access_key|secret_access_key|private_token|bearer|x-api-key|secret|token|passphrase|signing key|webhook secret"},
+		ctx:  "api key|api_key|apikey|api-key|api secret|secret key|secret_key|client secret|client_secret|secret client|segreto del client|segreto di cliente|segreto cliente|segredo do cliente|segredo cliente|secreto de cliente|secreto del cliente|clientgeheimnis|client-geheimnis|geheimnis des clients|clientsecret|client-secret|access token|access_token|auth token|auth_token|access_key|secret_access_key|private_token|bearer|x-api-key|secret|segreto|segredo|secreto|geheimnis|geheimer schlüssel|token|passphrase|signing key|webhook secret|シークレット|クライアントシークレット|密钥|客户端密钥|客户端秘密|सीक्रेट|क्लाइंट सीक्रेट|गुप्त कुंजी|clave de api|clé api|clé d'api|chiave api|chave de api|chave da api|api-sleutel|api-schlüssel|apiキー|api 密钥|एपीआई कुंजी|एपीआई कुंजी|geheime sleutel|sleutel"},
 	{class: "network.internal_host", field: "hostname|host_name|host|fqdn|server|server_name|machine_name|node_name|internal_host|rechnername|hotes|nom_d_hote|nombre_de_host|nome_host|hostnaam|värdnamn|nazwa_hosta|ホスト名|主机名", ctx: "hostname|host name|fqdn|ssh to|connect to|internal host|server name"},
 	{class: "network.private_ip", strict: true, field: "ip|private_ip|internal_ip|local_ip|lan_ip|server_ip|host_ip|gateway|gateway_ip|subnet|cidr|dns|dns_server|dhcp|nameserver|ip_address", ctx: "private ip|internal ip|lan ip|local ip|gateway|dns server|subnet|cidr|rfc 1918|rfc1918|vlan"},
 	{class: "network.device_config", field: "running_config|startup_config|device_config|router_config|switch_config|firewall_rules|acl|config|configuration|ios_config", ctx: "running-config|startup-config|interface gigabitethernet|access-list|ip route|router ospf|router bgp"},
 	{class: "credential.connection_string", strict: true, field: "connection_string|connectionstring|conn_str|connstr|database_url|db_url|dsn|jdbc_url|mongodb_uri|redis_url|amqp_url|broker_url|sqlalchemy_database_uri|datasource_url|datasource|verbindungszeichenfolge|chaine_de_connexion|cadena_de_conexion|stringa_di_connessione|cadeia_de_conexao|verbindingsreeks|anslutningssträng|ciag_polaczenia",
 		ctx: "connection string|connectionstring|database url|dsn=|jdbc:|server=|data source=|datasource"},
-	{class: "credential.aws_access_key", ctx: "aws_secret_access_key|secret_access_key|aws secret access key|aws secret key|aws_secret|aws_access_key_id|aws access key|amazon web services"},
+	{class: "credential.aws_access_key", field: "aws_secret_access_key|aws_access_key_id|aws_access_key|aws_secret|access_key_id|secret_access_key|aws_key|aws_secret_key", ctx: "aws_secret_access_key|secret_access_key|aws secret access key|aws secret key|aws_secret|aws_access_key_id|aws access key|amazon web services|access key|access key id|clave de acceso de aws|schlüssel-id|アクセスキー|访问密钥|एक्सेस कुंजी|clé d'accès|chiave di accesso|chave de acesso|toegangssleutel|zugangsschlüssel|clave de acceso"},
 	{class: "credential.github_token", ctx: "github|gh token|personal access token|github_token"},
 	{class: "credential.gitlab_token", ctx: "gitlab|gitlab_token|private-token"},
 	{class: "credential.slack_token", ctx: "slack|slack_token|slack_bot_token"},
@@ -192,7 +199,7 @@ var lexicon = []lex{
 	{class: "credential.ai_api_key", ctx: "openai|anthropic|claude|gemini|huggingface|hugging face|api key|llm"},
 	{class: "credential.jwt", ctx: "jwt|bearer|id_token|access_token|authorization"},
 	{class: "credential.private_key", ctx: "private key|private_key|ssh key|id_rsa"},
-	{class: "credential.azure_secret", ctx: "azure|client_secret|storage account|accountkey|sas token|entra"},
+	{class: "credential.azure_secret", field: "azure_client_secret|azure_secret|storage_key|storage_account_key|account_key|sas_token|azure_storage_key|azure_key|client_secret_azure", ctx: "azure|client_secret|storage account|accountkey|sas token|entra"},
 	{class: "legal.privileged", field: "privilege|privilege_log|privileged|attorney_client|work_product|legal_hold", ctx: "privileged and confidential|attorney-client|attorney client|work product|legal advice|privileged communication"},
 }
 
@@ -201,6 +208,10 @@ var lexicon = []lex{
 type termDef struct{ set, terms string }
 
 var termDefs = []termDef{
+	{"name.closing", "thank you|thanks|grazie|gracias|obrigado|obrigada|bedankt|dank u|danke|merci|谢谢|感谢|ありがとうございます|tack|dziękuję|saludos cordiales|cumprimentos|regards|best regards|kind regards|sincerely|yours sincerely|thanks|mit freundlichen grüßen|viele grüße|freundliche grüße|cordialement|bien cordialement|salutations|atentamente|un saludo|saludos|um abraço|atenciosamente|com os melhores cumprimentos|cordiali saluti|distinti saluti|met vriendelijke groet|vriendelijke groeten|med vänlig hälsning|z poważaniem|pozdrawiam|此致敬礼|敬具|よろしくお願いします|よろしくお願いいたします|以上です|bien à vous|bien à toi|à bientôt|谢谢|धन्यवाद|सादर|भवदीय"},
+	{"name.intro", "regarding|re:|concerning|about|betreft|betreffend|zu|riguardo a|riguardo|concernant|au sujet de|sobre|acerca de|con respecto a|关于|关於|について|に関して|के बारे में|महोदय|महोदया|sobre o|a respeito de|over|omtrent"},
+	{"ctx.taxid", "tax id|tax number|tax identification|taxpayer|tax no|fiscal number|fiscal code|nif|tin|steuernummer|steuer id|steuer-id|steuernr|identifiant fiscal|numéro fiscal|numéro de contribuable|codice fiscale|partita iva|número fiscal|número de contribuinte|fiscaal nummer|fiscaal|belastingnummer|belastingidentificatie|skattenummer|numer podatkowy|nip|税番号|納税者番号|納税者|纳税人识别号|纳税人|税号|टैक्स आईडी|कर पहचान|कर संख्या|कर आईडी"},
+	{"ctx.govid", "id number|id no|id card|identity number|identity card|identity document|identification number|national id|national identity|personal id|id document|identity no|citizen id|ssn|identifikationsnummer|personalausweis|ausweisnummer|personalausweisnummer|ausweis|identitätsnummer|numéro d'identité|numéro de pièce d'identité|numéro d'identification|pièce d'identité|carte d'identité|número de identificación|número de identidad|número de documento|documento de identidad|documento nacional|número de identificação|número do documento|numero di identificazione|numero di identità|numero del documento|documento d'identità|carta d'identità|identiteitsbewijsnummer|identiteitsbewijs|identiteitsnummer|legitimatiebewijs|identifikationsnummer|legitimationsnummer|id-nummer|numer identyfikacyjny|numer dowodu|numer dokumentu|dowód osobisty|身分証明書番号|身分証明書|身分証|id番号|id 番号|識別番号|证件号码|证件号|身份证明号码|身份证明|身份证号|身份号码|识别号码|आईडी नंबर|पहचान संख्या|पहचान पत्र|पहचान नंबर|आईडी संख्या|신분증|주민|identity|id:"},
 	// Words that mark an order, version or reference number, so that a digit run
 	// next to them is probably not an identifier of a person.
 	{"neg.numeric", "order number|order no|order id|order #|invoice number|invoice no|tracking number|tracking no|tracking id|version|build number|build|revision|ticket number|ticket id|ticket|case number|reference number|ref no|ref.|isbn|issn|sku|barcode|upc|ean|serial number|serial no|part number|part no|po number|purchase order|shipment|parcel|consignment|bestellnummer|rechnungsnummer|sendungsnummer|numéro de commande|numéro de suivi|número de pedido|número de seguimiento|numero d'ordine|número do pedido|bestelnummer|ordernummer|numer zamówienia|注文番号|订单号|आदेश संख्या|timestamp|epoch|unix time|checksum|sha1|sha256|md5|commit|hash|uuid|guid|zip code|zipcode|postal code|postcode|plz"},
@@ -248,4 +259,36 @@ var prefixDefs = []prefixDef{
 	{"pfx.conn", "://"},
 	{"pfx.tok", "tok_"}, {"pfx.tok", "tkn_"}, {"pfx.tok", "pm_"}, {"pfx.tok", "TKN-"}, {"pfx.tok", "{{tok:"}, {"pfx.tok", "vault:"}, {"pfx.tok", "tok-"},
 	{"pfx.mrz", "P<"}, {"pfx.mrz", "I<"}, {"pfx.mrz", "V<"}, {"pfx.mrz", "A<"}, {"pfx.mrz", "C<"},
+}
+
+// withExtras merges the per-language vocabulary into the base entries.
+func withExtras(base []lex) []lex {
+	out := make([]lex, len(base))
+	copy(out, base)
+	seen := map[string]bool{}
+	for i, l := range out {
+		if x, ok := lexiconExtras[l.class]; ok && !seen[l.class] {
+			seen[l.class] = true
+			out[i].field = joinTerms(l.field, x.field)
+			out[i].ctx = joinTerms(l.ctx, x.ctx)
+			out[i].negf = joinTerms(l.negf, x.negf)
+		}
+	}
+	for class, x := range lexiconExtras {
+		if !seen[class] && len(class) > 0 && x.field+x.ctx+x.negf != "" {
+			out = append(out, lex{class: class, field: x.field, ctx: x.ctx, negf: x.negf})
+		}
+	}
+	slices.SortStableFunc(out[len(base):], func(a, b lex) int { return strings.Compare(a.class, b.class) })
+	return out
+}
+
+func joinTerms(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + "|" + b
 }

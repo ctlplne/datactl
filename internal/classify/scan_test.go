@@ -90,10 +90,10 @@ func TestMatcherAgainstNaiveSearch(t *testing.T) {
 				if p.Flags&CaseSensitive != 0 {
 					ok = ok && seg == p.Text
 				}
-				if ok && p.Flags&WordStart != 0 && i > 0 && isWordByte(text[i-1]) {
+				if ok && p.Flags&WordStart != 0 && i > 0 && wordBefore(text, i) {
 					ok = false
 				}
-				if ok && p.Flags&WordEnd != 0 && i+len(p.Text) < len(text) && isWordByte(text[i+len(p.Text)]) {
+				if ok && p.Flags&WordEnd != 0 && i+len(p.Text) < len(text) && wordAfter(text, i+len(p.Text)) {
 					ok = false
 				}
 				if ok {

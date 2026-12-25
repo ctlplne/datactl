@@ -16,6 +16,7 @@ const testFieldSegs = "test|tests|testing|example|examples|sample|samples|dummy|
 type fieldHit struct {
 	term   string
 	strong bool
+	medium bool // a name that usually, but not always, holds this class
 }
 
 type classHit struct {
@@ -57,6 +58,7 @@ type fieldRule struct {
 	term   string
 	class  string
 	strong bool
+	medium bool
 	neg    bool // class-specific negative
 	gen    bool // generic negative
 	sub    bool
@@ -90,11 +92,13 @@ func buildFieldIndex() *fieldIndex {
 	}
 	for _, l := range lexicon {
 		for _, t := range strings.Split(l.field, "|") {
-			strong := true
+			strong, medium := true, false
 			if strings.HasPrefix(t, "~") {
 				strong, t = false, t[1:]
+			} else if strings.HasPrefix(t, "^") {
+				strong, medium, t = false, true, t[1:]
 			}
-			add(fieldRule{term: t, class: l.class, strong: strong, sub: isSub(t)})
+			add(fieldRule{term: t, class: l.class, strong: strong, medium: medium, sub: isSub(t)})
 		}
 		for _, t := range strings.Split(l.negf, "|") {
 			add(fieldRule{term: t, class: l.class, neg: true, sub: isSub(t)})
@@ -224,7 +228,7 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 		case r.neg:
 			info.classNeg = append(info.classNeg, classNegHit{r.class, r.term})
 		default:
-			info.setClass(r.class, fieldHit{term: r.term, strong: r.strong})
+			info.setClass(r.class, fieldHit{term: r.term, strong: r.strong, medium: r.medium})
 			if r.strong && info.other == "" {
 				info.other = shortClass(r.class)
 			}
@@ -236,7 +240,8 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 func (f *fieldInfo) setClass(class string, h fieldHit) {
 	for i := range f.classes {
 		if f.classes[i].class == class {
-			if h.strong && !f.classes[i].strong {
+			old := f.classes[i].fieldHit
+			if h.strong && !old.strong || h.medium && !old.strong && !old.medium {
 				f.classes[i].fieldHit = h
 			}
 			return

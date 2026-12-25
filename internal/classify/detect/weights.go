@@ -24,11 +24,18 @@ const (
 
 	// A column name that names the class outright ("ssn", "iban"): odds 25:1.
 	wFieldStrong = 3.2
+	// A column name that usually holds the class ("customer" for names).
+	wFieldMedium = 2.4
 	// A column name that only hints at the class ("number", "holder"): odds 4:1.
 	wFieldWeak = 1.4
 	// A context term within contextWindow bytes of the value ("SSN:", "card no."):
 	// slightly weaker than a header because prose is looser than a schema.
 	wContext = 2.4
+	// A generic identity-document label ("ID number") that does not name the
+	// class: many national IDs share it, so it weighs less than a named label.
+	wContextGeneric = 2.6
+	// A label that names a different identifier class than the one being judged.
+	wOtherLabel = 2.8
 	// A second distinct context hit adds a little: odds 1.6:1.
 	wContextExtra = 0.5
 	// A column name that belongs to a different identifier class, or a generic
@@ -40,19 +47,15 @@ const (
 	// Words such as "example" or "dummy" near the value, or in the column name.
 	wTestContext = 1.6
 	wTestField   = 2.2
-	// A published test value (documented test card, registry example IBAN).
-	wTestValue = 4.0
-	// A sequential or repeated filler such as 123456789.
-	wFiller = 3.5
 	// A contrary context term near the value, for example "order number".
-	wNegContext = 1.6
+	wNegContext = 3.2
 	// Issuer or range knowledge on top of a check digit.
 	wIssuer = 1.1
 	// Structure inside the value (date part valid, area code valid).
 	wStructure = 1.2
 	// A check digit that fails for a value that otherwise has the shape: typos
 	// exist, but a failing value is far more likely to be something else.
-	wChecksumFail = 2.5
+	wChecksumFail = 5.0
 	// Value is well formed but the structure is the only evidence.
 	wFormat = 0.6
 	// Value embedded in a longer alphanumeric run, which suggests a code.
@@ -62,6 +65,9 @@ const (
 	// A grouped number that is a window of a longer grouped number (the first
 	// twelve digits of a sixteen-digit card, say): almost never an identifier.
 	wSlice = 3.0
+	// The value is the only thing on its line, as a lone number in a letter or a
+	// list item is.
+	wAlone = 1.6
 	// Separators used consistently with the grouping this class uses.
 	wGrouping = 0.9
 )

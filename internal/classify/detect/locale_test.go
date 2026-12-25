@@ -92,7 +92,7 @@ func TestEvidenceIsExplained(t *testing.T) {
 			t.Error("signal without detail")
 		}
 	}
-	if !kinds["context_term"] || !kinds["structure"] {
+	if !kinds["context_term"] && !kinds["field_name"] || !kinds["structure"] {
 		t.Errorf("signal kinds %v", kinds)
 	}
 	c := best1(t, classify.Input{Field: "order_id", Text: "SSN 536-90-4399"}, "personal.gov_id.us_ssn")

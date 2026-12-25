@@ -35,11 +35,10 @@ func icd10Detector() *detector {
 			c.testFieldEv(e)
 			c.report(emit, class, a, b, e, 0)
 		}
-		if h, ok := c.field.get(class); ok && c.isRecordValue() && h.strong {
-			for _, m := range icd10Re.FindAllStringIndex(t, 8) {
-				emitCode(m[0], m[1])
+		for _, sp := range c.valueSpans(class) {
+			for _, m := range icd10Re.FindAllStringIndex(t[sp.a:sp.b], 8) {
+				emitCode(sp.a+m[0], sp.a+m[1])
 			}
-			return
 		}
 		if !c.hasHits() {
 			return
@@ -64,13 +63,13 @@ func conditionDetector() *detector {
 	class := "health.condition"
 	return newDetector(class+"/dictionary", "dictionary", "Health condition", "A condition, symptom or medication name in a clinical field or beside clinical wording.", 200, []string{class}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
-		if h, ok := c.field.get(class); ok && h.strong && c.isRecordValue() {
-			a, b := c.trimmed()
-			if a >= b || b-a > 200 || strings.Count(t[a:b], "@") > 0 {
-				return
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
+			if b-a > 200 || strings.Count(t[a:b], "@") > 0 {
+				continue
 			}
 			e := newEv(-2.0)
-			c.fieldEv(e, class, false)
+			c.fieldEvInfo(e, class, false, sp.f)
 			dict := false
 			for _, set := range []string{dictSetName("conditions"), dictSetName("medications")} {
 				for _, hh := range c.hitsOf(set) {
@@ -84,7 +83,6 @@ func conditionDetector() *detector {
 			}
 			c.testFieldEv(e)
 			c.report(emit, class, a, b, e, 0.95)
-			return
 		}
 		if !c.hasHits() {
 			return
@@ -108,24 +106,23 @@ func conditionDetector() *detector {
 	})
 }
 
-var salaryRe = regexp.MustCompile(`(?i)^[^0-9\n]{0,24}?((?:(?:[$€£¥₹]|usd|eur|gbp|chf|inr|jpy|cad|aud)\s?)?(?:[0-9]{1,3}(?:[,. ][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{4,9})\s?(?:k\b|usd|eur|gbp|€|\$|£)?|(?:[$€£¥₹])\s?[0-9]+(?:[.,][0-9]+)?\s?k?|[0-9]{2,3}\s?k\b)`)
+var salaryRe = regexp.MustCompile(`(?i)^[^0-9\n]{0,24}?((?:(?:[$€£¥₹]|usd|eur|gbp|chf|inr|jpy|cad|aud)\s?)?(?:[0-9]{1,3}(?:[,. ][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{4,9})\s?(?:k\b|usd|eur|gbp|€|\$|£)?|(?:[$€£¥₹])\s?[0-9]+(?:[.,][0-9]+)?\s?k?|[0-9]{2,3}\s?k\b|[0-9]+(?:[.,][0-9]+)?\s?(?:万元|万円|万|千円|लाख|हज़ार))`)
 
 func compensationDetector() *detector {
 	class := "employment.compensation"
 	return newDetector(class+"/amount", "context", "Compensation", "A pay amount beside salary, bonus or compensation wording, or in a compensation field.", wide(32), []string{class}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
-		if h, ok := c.field.get(class); ok && h.strong && c.isRecordValue() {
-			a, b := c.trimmed()
-			if a < b && strings.ContainsAny(t[a:b], "0123456789") && b-a <= 40 {
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
+			if strings.ContainsAny(t[a:b], "0123456789") && b-a <= 40 {
 				e := newEv(-2.0)
-				c.fieldEv(e, class, false)
+				c.fieldEvInfo(e, class, false, sp.f)
 				if c.neighborIs("personal.name", "employment.employee_id") {
 					e.pos("structure", "the record also names a person or employee", 0.6)
 				}
 				c.testFieldEv(e)
 				c.report(emit, class, a, b, e, 0.95)
 			}
-			return
 		}
 		if !c.hasHits() {
 			return

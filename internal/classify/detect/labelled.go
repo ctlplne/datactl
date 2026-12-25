@@ -3,6 +3,7 @@ package detect
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/classify"
 )
@@ -24,7 +25,7 @@ type labelSpec struct {
 func labelledDetector(sp labelSpec) *detector {
 	re := regexp.MustCompile("(?i)^(?:" + sp.value + ")")
 	return newDetector(sp.id, "context", sp.title, sp.explain, wide(sp.maxLen)+8, []string{sp.class}, func(c *ctx, emit func(classify.Match)) {
-		try := func(start int, adjacent bool) {
+		try := func(start int) {
 			end := start + sp.maxLen*3 + 2
 			if end > len(c.text) {
 				end = len(c.text)
@@ -47,9 +48,6 @@ func labelledDetector(sp labelSpec) *detector {
 			if !e.labelled {
 				return
 			}
-			if adjacent {
-				e.pos("context_term", "the label directly precedes the value", wLabelAdjacent)
-			}
 			if sp.validate != nil {
 				if sp.validate(val) {
 					e.pos("structure", sp.structure, wStructure)
@@ -64,45 +62,23 @@ func labelledDetector(sp labelSpec) *detector {
 			c.stateContext(e, vs, ve)
 			c.report(emit, sp.class, vs, ve, e, 0)
 		}
-		if c.isRecordValue() {
-			if h, ok := c.field.get(sp.class); ok && h.strong {
-				a, b := c.trimmed()
-				if a < b {
-					try(a, false)
-				}
-				return
-			}
+		for _, v := range c.valueSpans(sp.class) {
+			try(v.a)
 		}
 		if !c.hasHits() {
 			return
 		}
 		for _, h := range c.hitsOf(ctxSet(sp.class)) {
-			p := h.End
-			skipped := 0
-			// Step over separators and filler words between label and value.
-			for p < len(c.text) && skipped < 24 {
-				ch := c.text[p]
-				if ch == ' ' || ch == ':' || ch == '#' || ch == '=' || ch == '.' || ch == '"' || ch == '\'' || ch == '\t' || ch == '-' && p+1 < len(c.text) && c.text[p+1] == ' ' {
-					p++
-					skipped++
-					continue
-				}
-				if w := fillerWordAt(c.s.Lower, p); w > 0 {
-					p += w
-					skipped += w
-					continue
-				}
-				break
-			}
+			p := c.skipLabelTail(h.End)
 			if p >= len(c.text) || p == h.End && wordAt(c.text, h.End) {
 				continue
 			}
-			try(p, true)
+			try(p)
 		}
 	})
 }
 
-var fillerWords = []string{"number", "numero", "nummer", "num", "no.", "no", "nr.", "nr", "n°", "id", "is", "was", "ist", "est", "es", "è", "e", "of", "für", "pour", "para", "per", "voor", "för", "dla"}
+var fillerWords = []string{"number", "numero", "nummer", "num", "no.", "no", "nr.", "nr", "n°", "id", "is", "was", "ist", "est", "es", "è", "é", "e", "sind", "sont", "son", "sono", "são", "zijn", "är", "jest", "of", "für", "pour", "para", "per", "voor", "för", "dla"}
 
 // fillerWordAt returns the length of a filler word at p followed by a
 // separator, or 0.
@@ -116,4 +92,30 @@ func fillerWordAt(l string, p int) int {
 		}
 	}
 	return 0
+}
+
+// skipLabelTail steps over the separators and filler words between a label and
+// its value: spaces, colons, equals signs, quotes, "is", "est", "は", and the
+// full-width punctuation of Chinese and Japanese text.
+func (c *ctx) skipLabelTail(p int) int {
+	start := p
+	for p < len(c.text) && p-start < 28 {
+		ch := c.text[p]
+		if ch == ' ' || ch == ':' || ch == '#' || ch == '=' || ch == '.' || ch == '"' || ch == '\'' || ch == '\t' || ch == '-' && p+1 < len(c.text) && c.text[p+1] == ' ' {
+			p++
+			continue
+		}
+		if ch >= 0x80 {
+			if r, w := utf8.DecodeRuneInString(c.text[p:]); strings.ContainsRune("：、「『“（(は为是が", r) || r >= 0x2000 && r < 0x3000 {
+				p += w
+				continue
+			}
+		}
+		if w := fillerWordAt(c.s.Lower, p); w > 0 {
+			p += w
+			continue
+		}
+		break
+	}
+	return p
 }

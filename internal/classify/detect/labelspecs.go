@@ -2,7 +2,7 @@ package detect
 
 var labelSpecs = []labelSpec{
 	{class: "personal.gov_id.us_drivers_license", id: "personal.gov_id.us_drivers_license/label", title: "US driver's licence number", explain: "A licence-shaped code next to a driver's licence label or column.",
-		prior: -2.2, value: `[A-Z]{0,2}[0-9]{5,9}[A-Z0-9]{0,4}|[A-Z][0-9]{3}-[0-9]{4}-[0-9]{4}-?[0-9]{0,2}|[0-9]{3}-[0-9]{3}-[0-9]{3}`, maxLen: 20, needDigit: true, locales: []string{"en-US"}},
+		prior: -2.2, value: `[A-Z]{0,2}[0-9]{5,9}[A-Z0-9]{0,4}|[A-Z][0-9]{7,14}|[A-Z][0-9]{3}[ .-][0-9]{4}[ .-][0-9]{4}(?:[ .-][0-9]{2})?|[0-9]{3}[ .-][0-9]{3}[ .-][0-9]{3}|[0-9]{2}[ .-][0-9]{3}[ .-][0-9]{4}`, maxLen: 20, needDigit: true, locales: []string{"en-US"}},
 	{class: "personal.gov_id.passport", id: "personal.gov_id.passport/label", title: "Passport number", explain: "A passport-shaped code next to a passport label or column.",
 		prior: -2.2, value: `[A-Z]{0,2}[0-9]{6,9}|[A-Z][0-9]{7,8}[A-Z0-9]?|[A-Z0-9]{9}`, maxLen: 10, needDigit: true},
 	{class: "financial.bank_account", id: "financial.bank_account/label", title: "Bank account number", explain: "A digit string next to an account number label or column.",
@@ -22,7 +22,7 @@ var labelSpecs = []labelSpec{
 	{class: "payment.cvv", id: "payment.cvv/label", title: "Card verification value", explain: "Three or four digits next to a CVV label or column.",
 		prior: -1.8, value: `[0-9]{3,4}`, maxLen: 4, needDigit: true},
 	{class: "payment.expiry", id: "payment.expiry/label", title: "Card expiry date", explain: "A month and year next to an expiry label or column.",
-		prior: -1.8, value: `(?:0?[1-9]|1[0-2])\s?[/-]\s?(?:[0-9]{2}|20[0-9]{2})|20[0-9]{2}-(?:0[1-9]|1[0-2])`, maxLen: 9, needDigit: true},
+		prior: -1.8, value: `(?:0?[1-9]|1[0-2])\s?[/. -]\s?(?:20[0-9]{2}|[0-9]{2})|20[0-9]{2}-(?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[0-9]{2}`, maxLen: 9, needDigit: true},
 }
 
 var isoCountries = func() map[string]bool {

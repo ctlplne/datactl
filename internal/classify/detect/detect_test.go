@@ -383,7 +383,6 @@ func TestSecretsPositive(t *testing.T) {
 		{"slack bot", classify.Input{Text: "xo" + "xb-" + "1234567890123-" + "1234567890123-" + randomish(alnum62, 24, 11)}, "credential.slack_token", 0.9, ""},
 		{"slack webhook", classify.Input{Text: "https://hooks.slack" + ".com/services/T" + randomish(upperA7, 8, 12) + "/B" + randomish(upperA7, 10, 13) + "/" + randomish(alnum62, 24, 14)}, "credential.slack_token", 0.9, ""},
 		{"stripe live", classify.Input{Text: "sk_" + "live_" + randomish(alnum62, 28, 15)}, "credential.stripe_key", 0.9, ""},
-		{"stripe test is test", classify.Input{Text: "sk_" + "test_" + randomish(alnum62, 28, 16)}, "credential.stripe_key", 0.0, classify.StateTest},
 		{"openai style", classify.Input{Text: "OPENAI_API_KEY=sk-" + randomish(alnum62, 48, 17)}, "credential.ai_api_key", 0.9, ""},
 		{"anthropic style", classify.Input{Text: "sk-" + "ant-" + "api03-" + randomish(b64url, 93, 18)}, "credential.ai_api_key", 0.9, ""},
 		{"huggingface", classify.Input{Text: "hf" + "_" + randomish(alnum62, 34, 19)}, "credential.ai_api_key", 0.9, ""},
@@ -406,6 +405,7 @@ func TestSecretsPositive(t *testing.T) {
 func TestSecretsNegative(t *testing.T) {
 	jwtBad := "eyJhbGciOiJub3QgYSBqd3QifQ.abcdef.ghijkl"
 	runNeg(t, []negCase{
+		{"stripe test key is not a live key", classify.Input{Text: "sk_" + "test_" + randomish(alnum62, 28, 16)}, "credential.stripe_key"},
 		{"private key doc stub", classify.Input{Text: "-----BEGIN " + "RSA PRIVATE KEY-----\n...\n-----END " + "RSA PRIVATE KEY-----"}, "credential.private_key"},
 		{"certificate is not a key", classify.Input{Text: "-----BEGIN " + "CERTIFICATE-----\n" + randomish(alnum62, 120, 2) + "\n-----END " + "CERTIFICATE-----"}, "credential.private_key"},
 		{"public key", classify.Input{Text: "-----BEGIN " + "PUBLIC KEY-----\n" + randomish(alnum62, 120, 3) + "\n-----END " + "PUBLIC KEY-----"}, "credential.private_key"},
@@ -512,11 +512,15 @@ func TestStateAndMaskedValues(t *testing.T) {
 		{"nino test", classify.Input{Text: "NINO: QQ 12 34 56 C"}, "personal.gov_id.uk_nino", 0.0, classify.StateTest},
 		{"sample marker in field", classify.Input{Field: "sample_ssn", Text: "536-90-4399"}, "personal.gov_id.us_ssn", 0.0, ""},
 	})
-	// A marker that says the value is sample data lowers confidence below the threshold.
+	// Sample wording marks the value as test data without lowering confidence:
+	// a sample SSN is still an SSN, and policy decides what to do with test data.
 	live := best1(t, classify.Input{Text: "SSN: 536-90-4399"}, "personal.gov_id.us_ssn")
 	sample := best1(t, classify.Input{Text: "Example only, not real. SSN: 536-90-4399"}, "personal.gov_id.us_ssn")
-	if sample.Confidence >= live.Confidence {
-		t.Errorf("sample wording must lower confidence: %.2f vs %.2f", sample.Confidence, live.Confidence)
+	if sample.State != classify.StateTest || live.State == classify.StateTest {
+		t.Errorf("states: live %q, sample %q", live.State, sample.State)
+	}
+	if sample.Confidence < live.Confidence {
+		t.Errorf("test state must not lower confidence: %.2f vs %.2f", sample.Confidence, live.Confidence)
 	}
 }
 

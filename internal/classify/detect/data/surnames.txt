@@ -476,3 +476,24 @@ mohamed
 ibrahim
 mahmoud
 abdullah
+# Common Hindi family names in Devanagari.
+वर्मा
+शर्मा
+कपूर
+देशमुख
+चौधरी
+त्रिपाठी
+नायर
+गुप्ता
+मिश्रा
+राव
+सिंह
+कुमार
+पटेल
+जोशी
+रेड्डी
+अग्रवाल
+खन्ना
+मेहता
+यादव
+पांडे

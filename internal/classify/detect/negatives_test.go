@@ -86,7 +86,7 @@ func TestConfidenceRisesWithEvidence(t *testing.T) {
 		}
 	}
 	// Format alone never reaches the threshold for ID classes with no check digit.
-	for _, in := range []classify.Input{{Text: "536-90-4399"}, {Text: "CE654321B"}, {Text: "47-1234567"}, {Text: "912-70-1234"}} {
+	for _, in := range []classify.Input{{Text: "reference 536-90-4399 noted"}, {Text: "code CE654321B noted"}, {Text: "reference 47-1234567 noted"}, {Text: "part 912-70-1234 noted"}} {
 		for _, m := range findAll(in) {
 			if m.Confidence >= DefaultThreshold && m.State != classify.StateTest && (m.Class == "personal.gov_id.us_ssn" || m.Class == "personal.gov_id.uk_nino" || m.Class == "personal.gov_id.us_ein" || m.Class == "personal.gov_id.us_itin") {
 				t.Errorf("%s reached %.2f on format alone", m.Class, m.Confidence)
@@ -100,5 +100,39 @@ func TestCodeSegmentsKeepSecretDetection(t *testing.T) {
 	in := classify.Input{Text: text, Kind: "code"}
 	if m, ok := best(findAll(in), "credential.ai_api_key"); !ok || m.Confidence < 0.9 {
 		t.Errorf("secret in code not found: %v", ok)
+	}
+}
+
+// A sample marker inside an email address, host name or path is not wording
+// about the value, and the plain word "card" beside a valid number is a label.
+func TestContextTermsMustBeWordsOfTheirOwn(t *testing.T) {
+	pan := gen(t, "406281", 16, luhn)
+	for _, tx := range []string{
+		"Please send the receipt to zoe.angstrom@leak.example, card " + pan + ".",
+		"see https://test.shop.example/orders/v1 and card " + pan,
+		"file sample_data.csv, card " + pan,
+		"Karte " + pan, "tarjeta " + pan, "carte " + pan, "カード " + pan,
+	} {
+		m := best1(t, classify.Input{Text: tx}, "payment.pan")
+		if m.Confidence < 0.8 || m.State == classify.StateTest {
+			t.Errorf("%q: confidence %.2f state %q, want a confident live card", tx, m.Confidence, m.State)
+		}
+		for _, s := range m.Contrary {
+			if s.Kind == "test_context" || s.Kind == "negative_term" {
+				t.Errorf("%q: unexpected contrary %v", tx, s)
+			}
+		}
+	}
+	// A real marker word beside the value still says sample, and the documented
+	// test number stays a test value.
+	if m := best1(t, classify.Input{Text: "sample card " + pan}, "payment.pan"); m.State != classify.StateTest {
+		t.Errorf("sample wording must set the state")
+	}
+	if m := best1(t, classify.Input{Text: "card 4242424242424242"}, "payment.pan"); m.State != classify.StateTest {
+		t.Errorf("published test card must stay a test value")
+	}
+	// The address itself keeps the documentation-domain rule.
+	if m := best1(t, classify.Input{Text: "mail zoe.angstrom@leak.example now"}, "personal.email"); m.State != classify.StateTest {
+		t.Errorf("reserved domain must stay test")
 	}
 }

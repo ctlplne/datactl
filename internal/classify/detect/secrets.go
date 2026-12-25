@@ -7,6 +7,8 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/classify"
 )
@@ -81,10 +83,8 @@ func isB62(b byte) bool { return isAlnum(b) }
 func isB64URL(b byte) bool {
 	return isAlnum(b) || b == '_' || b == '-'
 }
-func isSlackChar(b byte) bool { return isAlnum(b) || b == '-' }
-func isUpperDigit(b byte) bool {
-	return b >= 'A' && b <= 'Z' || b >= '2' && b <= '7'
-}
+func isSlackChar(b byte) bool  { return isAlnum(b) || b == '-' }
+func isUpperAlnum(b byte) bool { return b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
 
 const base62Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
@@ -104,8 +104,8 @@ func githubChecksum(body string) bool {
 }
 
 var providers = []provider{
-	{prefix: "AKIA", class: "credential.aws_access_key", name: "AWS access key ID", exact: 16, charset: isUpperDigit, live: true},
-	{prefix: "ASIA", class: "credential.aws_access_key", name: "AWS temporary access key ID", exact: 16, charset: isUpperDigit, live: true},
+	{prefix: "AKIA", class: "credential.aws_access_key", name: "AWS access key ID", exact: 16, charset: isUpperAlnum, live: true},
+	{prefix: "ASIA", class: "credential.aws_access_key", name: "AWS temporary access key ID", exact: 16, charset: isUpperAlnum, live: true},
 	{prefix: "ghp_", class: "credential.github_token", name: "GitHub personal access token", exact: 36, charset: isB62, live: true, cksum: githubChecksum},
 	{prefix: "gho_", class: "credential.github_token", name: "GitHub OAuth token", exact: 36, charset: isB62, live: true, cksum: githubChecksum},
 	{prefix: "ghu_", class: "credential.github_token", name: "GitHub user-to-server token", exact: 36, charset: isB62, live: true, cksum: githubChecksum},
@@ -203,18 +203,20 @@ func providerTokenDetector() *detector {
 				e.pos("checksum", "the embedded CRC32 checksum verifies", 4.0)
 				e.checked = true
 			}
+			class := p.class
 			if !p.live {
-				e.neg("test_value", "test-mode key rather than a live key", wTestValue)
-				e.setState(classify.StateTest)
+				// A test-mode key opens a sandbox account; it is not the live
+				// payment processor key the class describes.
+				continue
 			}
 			if strings.HasSuffix(body, "EXAMPLE") || placeholderValue(body) {
-				e.neg("test_value", "the value is a documented example or placeholder", wTestValue)
+				e.test("test_value", "the value is a documented example or placeholder")
 				e.setState(classify.StateTest)
 			}
-			c.fieldEv(e, p.class, false)
-			c.ctxEv(e, p.class, f.start, f.end)
+			c.fieldEv(e, class, false)
+			c.ctxEv(e, class, f.start, f.end)
 			c.testFieldEv(e)
-			c.report(emit, p.class, f.start, f.end, e, 0)
+			c.report(emit, class, f.start, f.end, e, 0)
 		}
 		// Slack incoming webhooks.
 		for _, h := range c.hitsOf("pfx.slack") {
@@ -234,7 +236,7 @@ func providerTokenDetector() *detector {
 			e.tokenFormat = true
 			e.pos("format", "Slack incoming webhook URL with team, channel and secret segments", 4.0)
 			if placeholderValue(parts[3]) || strings.Contains(strings.ToLower(path), "xxxx") {
-				e.neg("test_value", "the segments look like placeholders", wTestValue)
+				e.test("test_value", "the segments look like placeholders")
 				e.setState(classify.StateTest)
 			}
 			c.testFieldEv(e)
@@ -265,7 +267,7 @@ func providerTokenDetector() *detector {
 				e.neg("entropy", "the value is not random-looking", 2.0)
 			}
 			if strings.HasSuffix(t[p:q], "EXAMPLEKEY") {
-				e.neg("test_value", "documented example secret key", wTestValue)
+				e.test("test_value", "documented example secret key")
 				e.setState(classify.StateTest)
 			}
 			c.report(emit, "credential.aws_access_key", p, q, e, 0)
@@ -299,6 +301,9 @@ func privateKeyDetector() *detector {
 				continue
 			}
 			ls := h.Start
+			if pre := t[max(0, h.Start-24):h.Start]; strings.Contains(pre, "private_key") {
+				continue // part of a service account key file, reported as such
+			}
 			le := strings.Index(t[h.End:], "-----")
 			if le < 0 || le > 60 {
 				continue
@@ -333,7 +338,7 @@ func privateKeyDetector() *detector {
 				e.setState(classify.StateTest)
 			}
 			if strings.Contains(body, "...") || strings.Contains(strings.ToLower(body), "xxxx") || strings.Contains(strings.ToLower(body), "example") {
-				e.neg("test_value", "the body contains placeholder text", wTestValue)
+				e.test("test_value", "the body contains placeholder text")
 				e.setState(classify.StateTest)
 			}
 			if bodyEnd == len(t) {
@@ -431,7 +436,7 @@ func jwtDetector() *detector {
 			}
 			if payload != nil {
 				if n, _ := payload["name"].(string); n == "John Doe" || payload["sub"] == "1234567890" {
-					e.neg("test_value", "the claims match the public jwt.io sample token", wTestValue)
+					e.test("test_value", "the claims match the public jwt.io sample token")
 					e.setState(classify.StateTest)
 				}
 			}
@@ -482,7 +487,7 @@ func connectionStringDetector() *detector {
 			ev.tokenFormat = true
 			ev.pos("structure", "URL authority carries a user and a password", 3.5)
 			if placeholderValue(pass) || strings.ContainsAny(pass, "{}<>$") && (strings.HasPrefix(pass, "{") || strings.HasPrefix(pass, "$") || strings.HasPrefix(pass, "<")) {
-				ev.neg("test_value", "the password is a placeholder or template reference", wTestValue)
+				ev.test("test_value", "the password is a placeholder or template reference")
 				ev.setState(classify.StateTest)
 			}
 			c.fieldEv(ev, class, false)
@@ -504,7 +509,7 @@ func connectionStringDetector() *detector {
 				ev.tokenFormat = true
 				ev.pos("structure", "key=value connection string with a Password entry beside server and user entries", 3.2)
 				if placeholderValue(pass) {
-					ev.neg("test_value", "the password is a placeholder or template reference", wTestValue)
+					ev.test("test_value", "the password is a placeholder or template reference")
 					ev.setState(classify.StateTest)
 				}
 				c.testFieldEv(ev)
@@ -582,59 +587,94 @@ func passwordHashDetector() *detector {
 	})
 }
 
-// valueAfter reads an assigned value after a label: separators, an optional
-// quote, then the value up to the closing quote or the next space.
-func valueAfter(t string, p int) (int, int, bool) {
+// valueAfter reads a value that follows a label: separators and filler words
+// ("is", "est", "=", a full-width colon), an optional quote, then the value up
+// to the closing quote or the next delimiter.
+func valueAfter(t string, p int) (vs, ve int, explicit, ok bool) {
 	start := p
-	for p < len(t) && p-start < 16 && (t[p] == ' ' || t[p] == '\t') {
-		p++
-	}
-	if p >= len(t) || t[p] != ':' && t[p] != '=' {
-		// "password is x", "password: x" and JSON style "password": "x"
-		if p+1 < len(t) && t[p] == '"' && (t[p+1] == ':' || t[p+1] == '=') {
+	for p < len(t) && p-start < 40 {
+		ch := t[p]
+		switch {
+		case ch == ' ' || ch == '\t' || ch == ':' || ch == '=' || ch == '>':
+			if ch != ' ' && ch != '\t' {
+				explicit = true
+			}
 			p++
-		} else if strings.HasPrefix(t[p:], "is ") || strings.HasPrefix(t[p:], "ist ") {
-			p += strings.IndexByte(t[p:], ' ')
-		} else if p+2 < len(t) && t[p] == '\'' && t[p+1] == ':' {
-			p++
-		} else {
-			return 0, 0, false
+			continue
+		case ch == '"' || ch == '\'':
+			// A quote that closes the key ("password": ...) is skipped; one that
+			// opens the value ends the skipping.
+			q := p + 1
+			for q < len(t) && t[q] == ' ' {
+				q++
+			}
+			if q < len(t) && (t[q] == ':' || t[q] == '=') && p > start-1 && p == start {
+				p++
+				continue
+			}
+		case ch >= 0x80:
+			r, w := utf8.DecodeRuneInString(t[p:])
+			if !unicode.IsLetter(r) && !unicode.IsDigit(r) || r == 'は' || r == 'が' || r == '为' || r == '是' {
+				if r != '「' && r != '『' && r != '“' {
+					p += w
+					continue
+				}
+			}
 		}
-	}
-	if p < len(t) && t[p] == ':' || p < len(t) && t[p] == '=' {
-		p++
-		if p < len(t) && (t[p] == '=' || t[p] == '>') {
-			p++
+		if w := fillerWordAt(strings.ToLower(t[p:min(len(t), p+8)]), 0); w > 0 {
+			p += w
+			explicit = true
+			continue
 		}
-	}
-	for p < len(t) && (t[p] == ' ' || t[p] == '\t') {
-		p++
+		break
 	}
 	if p >= len(t) {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
-	var vs, ve int
-	if t[p] == '"' || t[p] == '\'' || t[p] == '`' {
-		q := t[p]
+	opener := t[p]
+	closer := byte(0)
+	switch {
+	case opener == '"' || opener == '\'' || opener == '`':
+		closer = opener
+	case strings.HasPrefix(t[p:], "「"):
+		a, b, ok := quotedUntil(t, p+3, "」")
+		return a, b, true, ok
+	case strings.HasPrefix(t[p:], "“"):
+		a, b, ok := quotedUntil(t, p+3, "”")
+		return a, b, true, ok
+	}
+	if closer != 0 {
 		vs = p + 1
 		ve = vs
-		for ve < len(t) && ve-vs < 256 && t[ve] != q && t[ve] != '\n' {
+		for ve < len(t) && ve-vs < 256 && t[ve] != closer && t[ve] != '\n' {
 			ve++
 		}
-		if ve >= len(t) || t[ve] != q {
-			return 0, 0, false
+		if ve >= len(t) || t[ve] != closer {
+			return 0, 0, false, false
 		}
+		explicit = true
 	} else {
 		vs = p
 		ve = vs
-		for ve < len(t) && ve-vs < 256 && t[ve] > ' ' && t[ve] != ',' && t[ve] != ';' && t[ve] != '"' && t[ve] != '\'' && t[ve] != ')' && t[ve] != '}' && t[ve] != ']' {
+		for ve < len(t) && ve-vs < 256 && t[ve] > ' ' && t[ve] != ',' && t[ve] != ';' && t[ve] != '"' && t[ve] != '\'' && t[ve] != ')' && t[ve] != '}' && t[ve] != ']' && !strings.HasPrefix(t[ve:], "、") && !strings.HasPrefix(t[ve:], "，") && !strings.HasPrefix(t[ve:], "。") && !strings.HasPrefix(t[ve:], "」") {
 			ve++
+		}
+		for ve > vs && (t[ve-1] == '.' || t[ve-1] == '!') && ve-vs > 1 {
+			ve--
 		}
 	}
 	if ve <= vs {
+		return 0, 0, false, false
+	}
+	return vs, ve, explicit, true
+}
+
+func quotedUntil(t string, vs int, closer string) (int, int, bool) {
+	k := strings.Index(t[vs:min(len(t), vs+256)], closer)
+	if k <= 0 {
 		return 0, 0, false
 	}
-	return vs, ve, true
+	return vs, vs + k, true
 }
 
 func charClasses(v string) int {
@@ -667,10 +707,22 @@ func looksLikeCall(v string) bool {
 func assignedSecretDetector() *detector {
 	return newDetector("credential.assigned/entropy", "context", "Assigned passwords and secrets", "Values assigned to password-like or secret-like keys, judged by key name, value shape and entropy; placeholders are marked as test.", 256, []string{"credential.password", "credential.generic_secret"}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
-		handle := func(class string, vs, ve int, adjacent bool) {
+		handle := func(class string, vs, ve int, explicit bool) {
 			v := t[vs:ve]
-			if len(v) < 3 || len(v) > 256 || looksLikeCall(v) {
+			if len(v) < 3 || len(v) > 256 || looksLikeCall(v) || hasProviderPrefix(v) || strings.HasPrefix(v, "http") {
 				return
+			}
+			out := class
+			if class == "credential.generic_secret" && len(v) == 40 && strings.ContainsAny(v, "/+") && shannon(v) >= 4.0 && isBase64Std(v) {
+				// Forty characters of the standard base64 alphabet after a secret
+				// label are an AWS secret access key.
+				out = "credential.aws_access_key"
+			}
+			switch {
+			case len(v) == 88 && strings.HasSuffix(v, "==") && isBase64Std(v):
+				out = "credential.azure_secret" // a storage account key
+			case len(v) >= 38 && len(v) <= 44 && strings.Contains(v, "Q~") && !strings.ContainsAny(v, " /+"):
+				out = "credential.azure_secret" // an Entra client secret
 			}
 			e := newEv(-2.4)
 			c.fieldEv(e, class, true)
@@ -678,17 +730,23 @@ func assignedSecretDetector() *detector {
 			if !e.labelled {
 				return
 			}
-			if adjacent {
-				e.pos("context_term", "the key name directly precedes the value", wLabelAdjacent)
+			if !explicit && !bareSecretShape(class, v, charClasses(v), shannon(v)) {
+				return // a bare word after a label needs a secret-looking shape
 			}
 			if placeholderValue(v) {
-				e.neg("test_value", "the value is a placeholder, template reference or common default", wTestValue)
+				e.test("test_value", "the value is a placeholder, template reference or common default")
 				e.setState(classify.StateTest)
-				c.report(emit, class, vs, ve, e, 0)
+				c.report(emit, out, vs, ve, e, 0)
 				return
 			}
 			h := shannon(v)
 			cls := charClasses(v)
+			if !explicit && !bareSecretShape(class, v, cls, h) {
+				return // a bare word after a label needs a secret-looking shape
+			}
+			if class == "credential.password" && inConnectionString(t, vs) {
+				return // Password= inside a connection string belongs to the string
+			}
 			if class == "credential.password" {
 				switch {
 				case len(v) >= 8 && cls >= 3:
@@ -726,16 +784,12 @@ func assignedSecretDetector() *detector {
 				}
 			}
 			c.testFieldEv(e)
-			c.report(emit, class, vs, ve, e, 0)
+			c.report(emit, out, vs, ve, e, 0)
 		}
-		if c.isRecordValue() {
-			for _, class := range []string{"credential.password", "credential.generic_secret"} {
-				if h, ok := c.field.get(class); ok && h.strong {
-					a, b := c.trimmed()
-					if a < b {
-						handle(class, a, b, false)
-					}
-					return
+		for _, class := range []string{"credential.password", "credential.generic_secret", "credential.aws_access_key", "credential.azure_secret"} {
+			for _, v := range c.valueSpans(class) {
+				if h, ok := v.f.get(class); ok && h.strong {
+					handle(class, v.a, v.b, true)
 				}
 			}
 		}
@@ -752,8 +806,11 @@ func assignedSecretDetector() *detector {
 				if p > h.End && h.Start > 0 && (isAlnum(t[h.Start-1])) {
 					continue
 				}
-				if vs, ve, ok := valueAfter(t, p); ok {
-					handle(class, vs, ve, true)
+				if class == "credential.password" && strings.HasSuffix(strings.TrimRight(t[max(0, h.Start-3):h.Start], " "), ";") {
+					continue // Password= inside a connection string belongs to the string
+				}
+				if vs, ve, explicit, ok := valueAfter(t, p); ok {
+					handle(class, vs, ve, explicit)
 				} else if class == "credential.generic_secret" && c.s.Lower[h.Start:h.End] == "bearer" {
 					// "Authorization: Bearer <token>" has no assignment sign.
 					q := h.End
@@ -801,7 +858,7 @@ func gcpDetector() *detector {
 				e.pos("structure", "a PEM private key is embedded", 1.5)
 			}
 			if strings.Contains(win, "...") || strings.Contains(strings.ToLower(win), "your-project") || strings.Contains(strings.ToLower(win), "xxxx") {
-				e.neg("test_value", "placeholder text in the key file", wTestValue)
+				e.test("test_value", "placeholder text in the key file")
 				e.setState(classify.StateTest)
 			}
 			c.testFieldEv(e)
@@ -853,29 +910,51 @@ func azureDetector() *detector {
 				c.report(emit, class, h.Start, h.Start+m[1], ev, 0)
 			}
 		}
-		if strings.Contains(t, "8Q~") {
+		// Storage account keys: 86 base64 characters and "==".
+		for from := 0; from < len(t); {
+			k := strings.Index(t[from:], "==")
+			if k < 0 {
+				break
+			}
+			p := from + k
+			from = p + 2
+			s := p - 86
+			if s < 0 || s > 0 && (isAlnum(t[s-1]) || t[s-1] == '+' || t[s-1] == '/') || p+2 < len(t) && (isAlnum(t[p+2]) || t[p+2] == '=') {
+				continue
+			}
+			if !isBase64Std(t[s:p]) || shannon(t[s:p]) < 4.5 {
+				continue
+			}
+			ev := newEv(-1.5)
+			ev.tokenFormat = true
+			ev.pos("format", "88 base64 characters ending in ==, the layout of a storage account key", 3.2)
+			c.ctxEv(ev, class, s, p+2)
+			c.report(emit, class, s, p+2, ev, 0)
+		}
+		// Entra client secrets: three characters, a digit, "Q~" and 34 more.
+		if strings.Contains(t, "Q~") {
 			from := 0
 			for {
-				k := strings.Index(t[from:], "8Q~")
+				k := strings.Index(t[from:], "Q~")
 				if k < 0 {
 					break
 				}
 				p := from + k
-				from = p + 3
-				s := p - 3
-				if s < 0 {
+				from = p + 2
+				s := p - 4
+				if s < 0 || !isDigit(t[p-1]) {
 					continue
 				}
-				e := p + 3
+				e := p + 2
 				for e < len(t) && e-p < 40 && (isAlnum(t[e]) || t[e] == '_' || t[e] == '~' || t[e] == '.' || t[e] == '-') {
 					e++
 				}
-				if e-s < 37 || e-s > 44 || s > 0 && isAlnum(t[s-1]) {
+				if e-s < 38 || e-s > 44 || s > 0 && isAlnum(t[s-1]) {
 					continue
 				}
 				ev := newEv(-1.5)
 				ev.tokenFormat = true
-				ev.pos("format", "Entra client secret layout with the 8Q~ marker", 3.5)
+				ev.pos("format", "Entra client secret layout with the Q~ marker", 3.5)
 				c.ctxEv(ev, class, s, e)
 				if shannon(t[s:e]) < 3.3 {
 					ev.neg("entropy", "the value is not random-looking", 3.0)
@@ -884,4 +963,56 @@ func azureDetector() *detector {
 			}
 		}
 	})
+}
+
+func hasProviderPrefix(v string) bool {
+	if strings.HasPrefix(v, "eyJ") && strings.Count(v, ".") == 2 || strings.HasPrefix(v, "sv=") || strings.Contains(v, "&sig=") {
+		return true // an Azure SAS token, reported by its own detector
+	}
+	for _, p := range providers {
+		if strings.HasPrefix(v, p.prefix) && len(v) >= len(p.prefix)+16 {
+			return true
+		}
+	}
+	return false
+}
+
+func isBase64Std(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if !isAlnum(v[i]) && v[i] != '+' && v[i] != '/' && v[i] != '=' {
+			return false
+		}
+	}
+	return true
+}
+
+// bareSecretShape decides whether a value that follows a label with nothing
+// but a space between them looks like a secret rather than a word.
+func bareSecretShape(class, v string, classes int, entropy float64) bool {
+	if strings.ContainsAny(v, " \t") {
+		return false
+	}
+	inner := false
+	for i := 1; i < len(v); i++ {
+		if v[i] >= 'A' && v[i] <= 'Z' || v[i] >= '0' && v[i] <= '9' {
+			inner = true
+		}
+	}
+	if class == "credential.password" {
+		return len(v) >= 8 && classes >= 3 || len(v) >= 10 && classes >= 2 && inner && entropy >= 3.0
+	}
+	return len(v) >= 24 && entropy >= 3.3 || len(v) >= 16 && entropy >= 3.8
+}
+
+// inConnectionString reports whether the value at vs follows "Password=" or
+// "Pwd=" in a key=value;key=value connection string.
+func inConnectionString(t string, vs int) bool {
+	pre := strings.ToLower(t[max(0, vs-14):vs])
+	for _, k := range []string{"password=", "pwd="} {
+		if i := strings.LastIndex(pre, k); i >= 0 {
+			before := strings.TrimRight(pre[:i], " ")
+			return strings.HasSuffix(before, ";")
+		}
+	}
+	return false
 }

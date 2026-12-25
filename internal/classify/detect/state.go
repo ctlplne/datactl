@@ -49,7 +49,7 @@ func toSet(v ...string) map[string]bool {
 // testValueEv checks digits against a published list and the filler rules.
 func (c *ctx) testValueEv(e *ev, value string, list map[string]bool) {
 	if list[value] {
-		e.neg("test_value", "value is a published test or example value", wTestValue)
+		e.test("test_value", "value is a published test or example value")
 		e.setState(classify.StateTest)
 		e.published = true
 		return
@@ -139,7 +139,7 @@ func maskedBefore(t string, start int) (int, bool) {
 // tokenMarkerBefore reports whether a vault or processor token prefix such as
 // "tok_" or "token:" directly precedes position p.
 func (c *ctx) tokenMarkerBefore(p int) bool {
-	b := c.before(p, 12)
+	b := strings.ToLower(c.text[max(0, p-12):p])
 	for _, m := range []string{"tok_", "tkn_", "tok-", "token:", "token=", "token ", "vault:", "{{tok:", "tkn-", "pm_", "card_"} {
 		if strings.HasSuffix(b, m) {
 			return true

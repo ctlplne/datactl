@@ -55,6 +55,9 @@ func emailDetector() *detector {
 				continue
 			}
 			local := t[ls:at]
+			if strings.HasSuffix(strings.ToLower(domain), "gserviceaccount.com") {
+				continue // a cloud service account identity, not a person's mailbox
+			}
 			e := newEv(priorEmail)
 			e.selfEvident = true
 			e.pos("format", "local part, @ and a domain with a valid top-level label", 1.0)
@@ -69,7 +72,7 @@ func emailDetector() *detector {
 				e.neg("negative_term", "looks like a git remote address", 3.0)
 			}
 			if isReservedDomain(domain) {
-				e.neg("test_value", "domain is reserved for documentation and tests", wTestValue)
+				e.test("test_value", "domain is reserved for documentation and tests")
 				e.setState(classify.StateTest)
 			}
 			c.fieldEv(e, class, false)
@@ -289,11 +292,11 @@ func phoneDetector() *detector {
 					e.neg("format", "value is a slice of a longer run of numbers", wGlued/2)
 				}
 				if pk.cc != "" && isTestPhone(pk.cc, pk.nat) {
-					e.neg("test_value", "number is in a range reserved for fiction and tests", wTestValue)
+					e.test("test_value", "number is in a range reserved for fiction and tests")
 					e.setState(classify.StateTest)
 				}
 				if isFiller(strings.TrimLeft(c.s.Digits(i, k), "0")) {
-					e.neg("test_value", "digits are sequential or repeated filler", wFiller)
+					e.test("test_value", "digits are sequential or repeated filler")
 					e.setState(classify.StateTest)
 				}
 				if c.near("phone.ext", end, end) {
@@ -349,6 +352,9 @@ func ipDetector() *detector {
 }
 
 func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
+	if len(c.hitsOf("doc.net.strong")) >= 2 {
+		return // addresses in a device configuration belong to that configuration
+	}
 	private := a == 10 || a == 172 && b >= 16 && b <= 31 || a == 192 && b == 168 || a == 169 && b == 254
 	doc := a == 192 && b == 0 && cc == 2 || a == 198 && b == 51 && cc == 100 || a == 203 && b == 0 && cc == 113
 	switch {
@@ -358,6 +364,7 @@ func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
 		class := "network.private_ip"
 		e := newEv(-1.2)
 		e.pos("format", "dotted quad in an RFC 1918 or link-local range", 1.2)
+		e.selfEvident = true
 		c.fieldEv(e, class, true)
 		c.ctxEv(e, class, start, end)
 		c.testFieldEv(e)
@@ -366,8 +373,9 @@ func (c *ctx) ipMatch(emit func(classify.Match), start, end, a, b, cc int) {
 		class := "personal.ip_address"
 		e := newEv(-2.0)
 		e.pos("format", "valid public dotted quad", 1.0)
+		e.selfEvident = c.aloneOnLine(start, end)
 		if doc {
-			e.neg("test_value", "address is in a documentation range (RFC 5737)", wTestValue)
+			e.test("test_value", "address is in a documentation range (RFC 5737)")
 			e.setState(classify.StateTest)
 		}
 		c.fieldEv(e, class, true)
@@ -415,9 +423,10 @@ func (c *ctx) ipv6(emit func(classify.Match)) {
 			class = "network.private_ip"
 			e.logit = -1.2
 			e.pos("format", "IPv6 unique local or link-local address", 1.2)
+			e.selfEvident = true
 		case b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8:
 			e.pos("format", "valid IPv6 address", 1.0)
-			e.neg("test_value", "address is in the documentation prefix 2001:db8::/32", wTestValue)
+			e.test("test_value", "address is in the documentation prefix 2001:db8::/32")
 			e.setState(classify.StateTest)
 		case addr.IsLoopback() || addr.IsUnspecified() || addr.IsMulticast():
 			continue
@@ -463,7 +472,7 @@ func macDetector() *detector {
 			e.selfEvident = true
 			e.pos("format", "six hexadecimal pairs with one separator", 2.5)
 			if s == "00"+string(sep)+"00"+string(sep)+"00"+string(sep)+"00"+string(sep)+"00"+string(sep)+"00" || strings.Count(s, "ff") == 6 {
-				e.neg("test_value", "all-zero or broadcast address", wFiller)
+				e.test("test_value", "all-zero or broadcast address")
 				e.setState(classify.StateTest)
 			}
 			c.fieldEv(e, class, true)
@@ -487,7 +496,7 @@ func geoDetector() *detector {
 		var decs []dec
 		for i := 1; i < len(gs); i++ {
 			g := gs[i]
-			if g.Sep != '.' || g.N < 4 || g.N > 12 || g.Wide || gs[i-1].N > 3 || gs[i-1].Wide || i > 1 && gs[i-1].Sep == '.' || i+1 < len(gs) && gs[i+1].Sep == '.' {
+			if g.Sep != '.' || g.N < 3 || g.N > 12 || g.Wide || g.N == 3 && hemisphereAfter(t, g.End) == 0 || gs[i-1].N > 3 || gs[i-1].Wide || i > 1 && gs[i-1].Sep == '.' || i+1 < len(gs) && gs[i+1].Sep == '.' {
 				continue
 			}
 			s := gs[i-1].Start
@@ -510,7 +519,11 @@ func geoDetector() *detector {
 			if wordAt(t, s-1) || wordAt(t, g.End) {
 				continue
 			}
-			decs = append(decs, dec{s, g.End, v, g.N})
+			end := g.End
+			if q := hemisphereAfter(t, end); q > 0 {
+				end = q
+			}
+			decs = append(decs, dec{s, end, v, g.N})
 		}
 		for i := 0; i < len(decs); i++ {
 			d := decs[i]
@@ -553,7 +566,7 @@ func hostDetector() *detector {
 	return newDetector(class+"/zone", "pattern", "Internal host name", "A host name that ends in a private DNS zone such as .internal, .corp or .lan.", 280, []string{class}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
 		for _, h := range c.hitsOf("host.suffix") {
-			if h.End < len(t) && (t[h.End] == '.' && h.End+1 < len(t) && isAlnum(t[h.End+1]) || t[h.End] == '@') {
+			if h.End < len(t) && (t[h.End] == '.' && h.End+1 < len(t) && isAlnum(t[h.End+1]) && !reservedTailAt(t[h.End:]) || t[h.End] == '@') {
 				continue
 			}
 			s := h.Start
@@ -566,12 +579,47 @@ func hostDetector() *detector {
 			if s == h.Start || s > 0 && t[s-1] == '@' {
 				continue
 			}
+			if k := strings.LastIndexAny(t[max(0, s-14):s], "=\n"); k >= 0 && containsAny(strings.ToLower(t[max(0, s-14)+k:s]), "server=", "host=", "source=") {
+				continue // inside a connection string
+			}
+			end := h.End
+			for _, tld := range []string{".example", ".test", ".invalid"} {
+				if reservedTailAt(t[end:]) && strings.HasPrefix(t[end:], tld) {
+					end += len(tld)
+					break
+				}
+			}
 			e := newEv(-1.2)
 			e.pos("format", "ends in a private DNS zone", 1.4)
+			e.selfEvident = true
 			c.fieldEv(e, class, false)
-			c.ctxEv(e, class, s, h.End)
+			c.ctxEv(e, class, s, end)
 			c.testFieldEv(e)
-			c.report(emit, class, s, h.End, e, 0)
+			c.report(emit, class, s, end, e, 0)
 		}
 	})
+}
+
+// reservedTailAt recognises the reserved example and test top-level domains
+// that follow a private zone label ("db.internal.example").
+func reservedTailAt(s string) bool {
+	for _, tld := range []string{".example", ".test", ".invalid"} {
+		if strings.HasPrefix(s, tld) && (len(s) == len(tld) || !isAlnum(s[len(tld)])) {
+			return true
+		}
+	}
+	return false
+}
+
+// hemisphereAfter returns the offset just past a hemisphere letter (N, S, E or
+// W, optionally after a space) that follows a decimal at p, or 0 when there is none.
+func hemisphereAfter(t string, p int) int {
+	q := p
+	if q < len(t) && t[q] == ' ' {
+		q++
+	}
+	if q < len(t) && strings.IndexByte("NSEWnsew", t[q]) >= 0 && (q+1 >= len(t) || !isAlnum(t[q+1])) {
+		return q + 1
+	}
+	return 0
 }

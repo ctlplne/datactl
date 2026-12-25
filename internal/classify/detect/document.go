@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/classify"
@@ -53,15 +54,15 @@ func docSpecs() []docSpec {
 		{class: "legal.privileged", id: "legal.privileged/terms", title: "Privileged communication", explain: "Attorney-client privilege and work-product wording, with weaker legal vocabulary as support.", prior: -4.5, minBytes: 80,
 			groups: []termGroup{{"doc.priv.strong", 3.2, "privilege wording", 3}, {"doc.priv.weak", 0.9, "legal vocabulary", 4}}, minGroups: 1},
 		{class: "legal.contract", id: "legal.contract/terms", title: "Contract", explain: "Clause language and defined-term vocabulary typical of contracts, statements of work and NDAs.", prior: -5.0, minBytes: 200,
-			groups: []termGroup{{"doc.contract.strong", 1.6, "contract clause terms", 5}, {"doc.contract.weak", 0.45, "contract vocabulary", 6}}, minGroups: 2},
+			groups: []termGroup{{"doc.contract.strong", 2.0, "contract clause terms", 6}, {"doc.contract.weak", 0.45, "contract vocabulary", 6}}, minGroups: 2},
 		{class: "business.financial_forecast", id: "business.financial_forecast/terms", title: "Unreleased financial results", explain: "Forecast, guidance and pre-release wording together with financial measures and amounts.", prior: -5.0, minBytes: 120,
 			groups: []termGroup{{"doc.fin.strong", 2.0, "pre-release or forecast wording", 4}, {"doc.fin.weak", 0.5, "financial measures", 6}, {"money.cur", 0.3, "currency amounts", 3}}, minGroups: 2},
 		{class: "business.merger_acquisition", id: "business.merger_acquisition/terms", title: "Deal material", explain: "Merger, acquisition and divestiture wording with deal-process vocabulary.", prior: -5.0, minBytes: 120,
-			groups: []termGroup{{"doc.ma.strong", 1.8, "deal terms", 5}, {"doc.ma.weak", 0.5, "deal vocabulary", 5}}, minGroups: 2},
+			groups: []termGroup{{"doc.ma.strong", 2.4, "deal terms", 5}, {"doc.ma.weak", 0.5, "deal vocabulary", 5}}, minGroups: 2},
 		{class: "ip.export_controlled", id: "ip.export_controlled/terms", title: "Export controlled data", explain: "ITAR, EAR and export-classification markings in running text.", prior: -4.0, minBytes: 40,
 			groups: []termGroup{{"doc.exp.strong", 3.4, "export control markings", 3}, {"doc.exp.weak", 0.8, "export vocabulary", 3}}, minGroups: 1},
 		{class: "ip.research", id: "ip.research/terms", title: "Research material", explain: "Unpublished-research, patent and laboratory wording together with research vocabulary.", prior: -5.0, minBytes: 160,
-			groups: []termGroup{{"doc.res.strong", 1.8, "unpublished or patent wording", 4}, {"doc.res.weak", 0.4, "research vocabulary", 8}}, minGroups: 2},
+			groups: []termGroup{{"doc.res.strong", 2.6, "unpublished or patent wording", 4}, {"doc.res.weak", 0.7, "research vocabulary", 8}}, minGroups: 2},
 		{class: "employment.performance", id: "employment.performance/terms", title: "Performance review", explain: "Appraisal, rating and disciplinary wording.", prior: -4.5, minBytes: 60,
 			groups: []termGroup{{"doc.perf.strong", 2.4, "appraisal or disciplinary wording", 3}, {"doc.perf.weak", 0.6, "review vocabulary", 5}}, minGroups: 1},
 		{class: "network.device_config", id: "network.device_config/terms", title: "Network device configuration", explain: "Router, switch and firewall configuration statements.", prior: -4.5, minBytes: 60,
@@ -80,15 +81,11 @@ func documentDetectors() []*detector {
 
 func (sp docSpec) detector() *detector {
 	return newDetector(sp.id, "context", sp.title, sp.explain, 0, []string{sp.class}, func(c *ctx, emit func(classify.Match)) {
-		if h, ok := c.field.get(sp.class); ok && h.strong && c.isRecordValue() {
-			a, b := c.trimmed()
-			if a < b {
-				e := newEv(-2.0)
-				c.fieldEv(e, sp.class, false)
-				c.testFieldEv(e)
-				c.report(emit, sp.class, a, b, e, 0.9)
-			}
-			return
+		for _, v := range c.valueSpans(sp.class) {
+			e := newEv(-2.0)
+			c.fieldEvInfo(e, sp.class, false, v.f)
+			c.testFieldEv(e)
+			c.report(emit, sp.class, v.a, v.b, e, 0.9)
 		}
 		if len(c.text) < sp.minBytes || !c.hasHits() {
 			return
@@ -136,7 +133,7 @@ func (sp docSpec) detector() *detector {
 			return
 		}
 		if c.field != nil && c.field.test {
-			e.neg("test_context", "field or container name marks sample data", wTestField)
+			e.test("test_context", "field or container name marks sample data")
 		}
 		e.labelled = true
 		a, b := trimSpan(c.text, 0, len(c.text))
@@ -160,44 +157,66 @@ func itoa(n int) string {
 
 func confidentialMarkingDetector() *detector {
 	class := "business.confidential_marking"
-	return newDetector(class+"/marking", "pattern", "Confidentiality marking", "A confidentiality label such as CONFIDENTIAL or Internal Use Only on its own line, in a header or footer.", 128, []string{class}, func(c *ctx, emit func(classify.Match)) {
+	return newDetector(class+"/marking", "pattern", "Confidentiality marking", "A confidentiality label such as CONFIDENTIAL - INTERNAL USE ONLY, in capitals, on its own line, in a header or footer, or as the value of a marking field.", 128, []string{class}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
-		last := -1
-		for _, h := range c.hitsOf("conf.marking") {
-			ls, le := c.lineOf(h.Start)
-			if ls == last {
-				continue
-			}
-			line := t[ls:le]
-			a, b := trimSpan(t, ls, le)
-			e := newEv(-3.0)
-			short := b-a <= 100
-			upper := strings.ToUpper(line) == line
-			switch {
-			case short && (upper || h.End-h.Start >= (b-a)/2):
-				e.pos("structure", "the marking stands on its own short line", 3.4)
-				if upper {
-					e.pos("format", "written in capitals", 0.8)
+		hits := c.hitsOf("conf.marking")
+		for i := 0; i < len(hits); {
+			// A cluster is marking terms joined by dashes or spaces.
+			cs, ce, n := hits[i].Start, hits[i].End, 1
+			j := i + 1
+			for j < len(hits) && hits[j].Start <= ce+6 {
+				if hits[j].End > ce {
+					ce = hits[j].End
+					n++
 				}
+				j++
+			}
+			i = j
+			if cs > 0 && (t[cs-1] == '_' || t[cs-1] == '-' && cs > 1 && isAlnum(t[cs-2])) || ce < len(t) && t[ce] == '_' {
+				continue // part of an identifier such as AWS_SECRET_ACCESS_KEY
+			}
+			if n == 1 && len(c.hitsOf("doc.priv.strong")) >= 2 {
+				continue // the CONFIDENTIAL of a privileged communication
+			}
+			ls, le := c.lineOf(cs)
+			la, lb := trimSpan(t, ls, le)
+			e := newEv(-3.0)
+			line := t[la:lb]
+			upper := cs < ce && strings.ToUpper(t[cs:ce]) == t[cs:ce] && strings.ToLower(t[cs:ce]) != t[cs:ce]
+			short := lb-la <= 100
+			switch {
+			case short && cs-la <= 12 && lb-ce <= 4:
+				e.pos("structure", "the marking stands on its own short line", 3.4)
+			case n >= 2:
+				e.pos("structure", "two or more marking terms are joined", 3.0)
+			case n == 1 && !upper:
+				continue // one lower-case word is ordinary prose
+			case upper && ce-cs >= 8:
+				e.pos("structure", "the marking is written in capitals inside the text", 2.4)
 			case short:
 				e.pos("structure", "a short line containing the marking", 1.6)
 			default:
-				if h.Start > 400 && len(t)-h.End > 400 {
+				if cs > 400 && len(t)-ce > 400 {
 					continue // an ordinary sentence in the middle of a long text
 				}
-				a, b = h.Start, h.End
 				e.pos("structure", "the marking appears at the start or end of the document", 1.4)
 			}
-			if h.Start < 300 || len(t)-h.End < 300 {
+			if upper {
+				e.pos("format", "written in capitals", 1.0)
+			}
+			if f := c.fieldAt(cs); f != nil && containsAny(c.fieldKey(cs), "marking", "classification", "label", "sensitivity", "confidentiality") {
+				e.pos("field_name", "the value of a marking or classification field", 2.0)
+			}
+			if cs < 300 || len(t)-ce < 300 {
 				e.pos("structure", "the marking sits in the header or footer position", 0.8)
 			}
-			if strings.Contains(strings.ToLower(line), "not confidential") || strings.Contains(strings.ToLower(line), "non-confidential") || strings.Contains(strings.ToLower(line), "no longer confidential") {
+			low := strings.ToLower(line)
+			if strings.Contains(low, "not confidential") || strings.Contains(low, "non-confidential") || strings.Contains(low, "no longer confidential") {
 				e.neg("negative_term", "the line says the content is not confidential", 4.0)
 			}
 			e.labelled = true
 			c.testFieldEv(e)
-			last = ls
-			c.report(emit, class, a, min(b, a+128), e, 0.95)
+			c.report(emit, class, cs, min(ce, cs+128), e, 0.95)
 		}
 	})
 }
@@ -229,6 +248,10 @@ func sourceCodeDetector() *detector {
 		if pw > 0 {
 			e.pos("structure", "code punctuation such as braces, semicolons and arrows", pw)
 		}
+		codeLines := codeLikeLines(c)
+		if codeLines > 0 {
+			e.pos("structure", itoa(codeLines)+" lines look like code statements", 0.9*float64(min(codeLines, 8)))
+		}
 		lineSyntax := 0
 		for i, ls := range c.s.Lines {
 			le := len(t)
@@ -248,7 +271,7 @@ func sourceCodeDetector() *detector {
 		if strings.HasPrefix(t, "#!") || strings.Contains(t, "\n#!/") {
 			e.pos("structure", "interpreter line", 1.5)
 		}
-		if len(distinct) < 3 && (!code || len(distinct) < 2) {
+		if len(distinct) < 3 && (!code || len(distinct) < 2) && codeLines < 3 {
 			return
 		}
 		prose := strings.Count(t, ". ") + strings.Count(t, ", ")
@@ -260,4 +283,29 @@ func sourceCodeDetector() *detector {
 		c.testFieldEv(e)
 		c.report(emit, class, a, b, e, 0.95)
 	})
+}
+
+var codeLineRe = regexp.MustCompile(`^\s*(?:(?:def|func|fn|function|class|struct|interface|impl|public|private|static|const|let|var|int|void|char|double|float|long|bool|size_t|unsigned|package|import|from|using|namespace|template)\b.*[({:;,]\s*$|(?:if|for|while|else|elif|switch|case|try|catch|return|break|continue)\b[^\n]*(?:[{:;)]|\bin\b)\s*$|return\b[^\n.]{1,40}$|[A-Za-z_][A-Za-z0-9_.\[\]]*\s*(?:\+=|-=|\*=|:=|==)\s*[^\n]+$|[A-Za-z_][A-Za-z0-9_]*\s*=\s*[A-Za-z_][A-Za-z0-9_.]*\([^\n]*\)\s*;?$|\}\s*$)`)
+
+// codeLikeLines counts lines shaped like statements: a declaration or control
+// keyword at the start with a brace, colon or semicolon at the end, a
+// compound assignment, or a lone closing brace. Prose sentences start with a
+// capital and end with a full stop, so they do not match.
+func codeLikeLines(c *ctx) int {
+	t := c.text
+	n := 0
+	for i, ls := range c.s.Lines {
+		le := len(t)
+		if i+1 < len(c.s.Lines) {
+			le = c.s.Lines[i+1] - 1
+		}
+		line := strings.TrimRight(t[ls:le], " \t\r")
+		if len(line) == 0 || len(line) > 160 {
+			continue
+		}
+		if codeLineRe.MatchString(line) && !strings.HasSuffix(line, ".") {
+			n++
+		}
+	}
+	return n
 }

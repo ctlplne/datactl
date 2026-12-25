@@ -180,9 +180,7 @@ func TestArbitraryBytesNeverPanic(t *testing.T) {
 
 func TestEveryTaxonomyClassHasADetector(t *testing.T) {
 	// Classes with no detector in this package, and why.
-	exceptions := map[string]string{
-		"personal.identity_bundle": "computed by the aggregation engine from BundleEvidence, which looks at the classes found in one record",
-	}
+	exceptions := map[string]string{}
 	covered := map[string]bool{}
 	ids := map[string]bool{}
 	for _, d := range Builtin() {

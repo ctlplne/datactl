@@ -2,8 +2,8 @@ package detect
 
 import (
 	"regexp"
-	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/classify"
@@ -48,8 +48,8 @@ const (
 )
 
 var (
-	dmyNameRe = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th|\.|º|er)?\s+(?:de\s+|di\s+|of\s+)?([\p{L}\p{M}]{3,12})\.?,?\s+(?:de\s+|del\s+)?(\d{4})\b`)
-	mdyNameRe = regexp.MustCompile(`(?i)\b([\p{L}\p{M}]{3,12})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`)
+	dmyNameRe = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th|\.|º|er)?\s+(?:de\s+|di\s+|of\s+)?([\p{L}\p{M}]{2,12})\.?,?\s+(?:de\s+|del\s+)?(\d{4})\b`)
+	mdyNameRe = regexp.MustCompile(`(?i)\b([\p{L}\p{M}]{2,12})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`)
 )
 
 type dateHit struct {
@@ -63,8 +63,12 @@ func (c *ctx) datesIn(lo, hi int, strong bool) []dateHit {
 	gs := c.s.Groups
 	t := c.text
 	i, _ := searchGroup(gs, lo)
+	hasYear := false
 	for ; i < len(gs) && gs[i].End <= hi; i++ {
 		g := gs[i]
+		if g.N == 4 {
+			hasYear = true
+		}
 		if g.Wide && g.N != 4 && g.N > 2 {
 			continue
 		}
@@ -111,6 +115,9 @@ func (c *ctx) datesIn(lo, hi int, strong bool) []dateHit {
 			}
 		}
 	}
+	if !hasYear {
+		return out
+	}
 	region := t[lo:hi]
 	for _, m := range dmyNameRe.FindAllStringSubmatchIndex(region, 12) {
 		d, y := atoi(region[m[2]:m[3]]), atoi(region[m[6]:m[7]])
@@ -144,57 +151,68 @@ func searchGroup(gs []classify.Group, pos int) (int, bool) {
 
 func dobDetector() *detector {
 	class := "personal.dob"
-	return newDetector(class+"/date", "context", "Date of birth", "A plausible calendar date in a birth-date field or next to wording such as \"born\" or \"date of birth\".", wide(40), []string{class}, func(c *ctx, emit func(classify.Match)) {
-		type region struct{ lo, hi int }
-		var regs []region
-		strong := false
-		if h, ok := c.field.get(class); ok && h.strong && c.isRecordValue() {
-			regs = append(regs, region{0, len(c.text)})
-			strong = true
-		} else if c.hasHits() {
-			for _, h := range c.hitsOf(ctxSet(class)) {
-				lo, hi := max(0, h.Start-40), min(len(c.text), h.End+48)
-				if n := len(regs); n > 0 && lo <= regs[n-1].hi {
-					regs[n-1].hi = hi
-				} else {
-					regs = append(regs, region{lo, hi})
-				}
-			}
+	return newDetector(class+"/date", "context", "Date of birth", "A plausible calendar date in a birth-date field or next to wording such as \"born\" or \"date of birth\".", wide(40), []string{class}, cachedRun("dob", dobRun))
+}
+
+func dobRun(c *ctx, emit func(classify.Match)) {
+	class := "personal.dob"
+	type region struct {
+		lo, hi int
+		strong bool
+		bare   bool // no label: the value needs a structural cue instead
+	}
+	var regs []region
+	for _, sp := range c.valueSpans(class) {
+		if h, ok := sp.f.get(class); ok && h.strong {
+			regs = append(regs, region{sp.a, sp.b, true, false})
 		}
-		for _, r := range regs {
-			seen := map[int]bool{}
-			for _, d := range c.datesIn(r.lo, r.hi, strong) {
-				if seen[d.start] {
-					continue
-				}
-				seen[d.start] = true
-				if d.y < yearMin || d.y > yearMax {
-					continue
-				}
-				e := newEv(-2.0)
-				e.pos("structure", "valid calendar date ("+d.kind+" layout)", wStructure)
-				if d.y >= 2024 {
-					e.neg("structure", "date is too recent to be a typical birth date", 1.5)
-				}
-				c.fieldEv(e, class, true)
-				c.ctxEv(e, class, d.start, d.end)
-				if h, ok := c.nearHit(ctxSet(class), d.start, d.end, 3); ok && h.End <= d.start+1 {
-					e.pos("context_term", "the label directly precedes the date", wLabelAdjacent)
-				}
-				if !e.labelled {
-					continue
-				}
-				c.testFieldEv(e)
-				c.report(emit, class, d.start, d.end, e, 0)
-			}
+	}
+	if c.hasHits() {
+		for _, h := range c.hitsOf(ctxSet(class)) {
+			ls, le := c.lineOf(h.Start)
+			regs = append(regs, region{max(ls, h.Start-40), min(le, h.End+48), false, false})
 		}
-	})
+	}
+	if len(c.text) <= 1<<16 {
+		regs = append(regs, region{0, len(c.text), false, true})
+	}
+	for _, r := range regs {
+		seen := map[int]bool{}
+		for _, d := range c.datesIn(r.lo, r.hi, r.strong) {
+			if seen[d.start] {
+				continue
+			}
+			seen[d.start] = true
+			if d.y < yearMin || d.y > yearMax {
+				continue
+			}
+			if r.bare && (d.y < 1920 || d.y >= 2008 || !c.birthDateCue(d.start, d.end)) {
+				continue
+			}
+			e := newEv(-2.0)
+			if r.bare {
+				e.pos("structure", "the year is plausible for a birth date and the value sits in a person record", 2.6)
+				e.labelled = true
+			}
+			e.pos("structure", "valid calendar date ("+d.kind+" layout)", wStructure)
+			if d.y >= 2024 {
+				e.neg("structure", "date is too recent to be a typical birth date", 1.5)
+			}
+			c.fieldEv(e, class, true)
+			c.ctxEv(e, class, d.start, d.end)
+			if !e.labelled {
+				continue
+			}
+			c.testFieldEv(e)
+			c.report(emit, class, d.start, d.end, e, 0)
+		}
+	}
 }
 
 func ageDetector() *detector {
 	class := "personal.age"
 	return newDetector(class+"/number", "context", "Age", "A small number in an age field or next to wording such as \"years old\" or \"aged\".", wide(3), []string{class}, func(c *ctx, emit func(classify.Match)) {
-		try := func(g classify.Group, bonus float64) {
+		try := func(g classify.Group) {
 			if g.N > 3 || g.Wide {
 				return
 			}
@@ -208,28 +226,21 @@ func ageDetector() *detector {
 			if !e.labelled {
 				return
 			}
-			if bonus > 0 {
-				e.pos("context_term", "the number sits directly beside the age wording", bonus)
-			}
 			c.testFieldEv(e)
 			c.report(emit, class, g.Start, g.End, e, 0)
 		}
 		gs := c.s.Groups
-		if h, ok := c.field.get(class); ok && h.strong && c.isRecordValue() {
-			a, b := c.trimmed()
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
 			if i, ok := searchGroup(gs, a); ok && gs[i].Start == a && (gs[i].End == b || b-gs[i].End <= 12 && !strings.ContainsAny(c.text[gs[i].End:b], "0123456789")) {
-				try(gs[i], 0)
+				try(gs[i])
 			}
-			return
 		}
 		for _, h := range c.hitsOf(ctxSet(class)) {
 			// number after the wording, then before it
-			p := h.End
-			for p < len(c.text) && p-h.End < 4 && (c.text[p] == ' ' || c.text[p] == ':' || c.text[p] == '=') {
-				p++
-			}
+			p := c.skipLabelTail(h.End)
 			if i, ok := searchGroup(gs, p); ok && gs[i].Start == p {
-				try(gs[i], 0.8)
+				try(gs[i])
 				continue
 			}
 			q := h.Start
@@ -237,17 +248,15 @@ func ageDetector() *detector {
 				q--
 			}
 			if i, _ := searchGroup(gs, q); i > 0 && gs[i-1].End == q {
-				try(gs[i-1], 0.8)
+				try(gs[i-1])
 			}
 		}
 	})
 }
 
-var orgWords = toSet("inc", "llc", "ltd", "gmbh", "corp", "corporation", "co", "ag", "plc", "sa", "bv", "srl", "university", "bank", "company", "group", "institute", "association", "foundation", "hospital", "street", "avenue", "road", "city", "county", "state", "church", "school", "department", "ministry", "agency", "services", "systems", "solutions", "technologies", "limited", "kg", "ohg", "sarl", "spa", "oy", "ab", "as", "nv")
-
 var testNames = toSet("john doe", "jane doe", "jane roe", "richard roe", "john roe", "max mustermann", "erika mustermann", "mario rossi", "jean dupont", "juan perez", "juan pérez", "joe bloggs", "john q. public", "test user", "foo bar", "otto normalverbraucher", "hans meier", "jan jansen", "lorem ipsum", "jan kowalski", "jean martin")
 
-var nameParticles = toSet("van", "von", "de", "del", "della", "di", "da", "der", "den", "ten", "ter", "la", "le", "bin", "al", "el", "dos", "das", "du", "mc", "o'")
+var nameParticles = toSet("delle", "degli", "dei", "dello", "des", "do", "am", "zur", "zum", "van", "von", "de", "del", "della", "di", "da", "der", "den", "ten", "ter", "la", "le", "bin", "al", "el", "dos", "das", "du", "mc", "o'")
 
 func isCapWord(t string, a, b int) bool {
 	if b-a < 2 || b-a > 24 {
@@ -270,185 +279,6 @@ func isCapWord(t string, a, b int) bool {
 		}
 	}
 	return lower >= (b-a-1)*2/3
-}
-
-func nameDetector() *detector {
-	class := "personal.name"
-	return newDetector(class+"/dictionary", "dictionary", "Personal name", "Capitalised words that look like a name, using short name lists, titles and labels; weak without context.", 96, []string{class}, func(c *ctx, emit func(classify.Match)) {
-		nd := names()
-		t := c.text
-		low := c.s.Lower
-		type cand struct {
-			start, end       int
-			title            bool
-			first, last      int // dictionary evidence: 1 means present
-			adj              bool
-			singleWordAllows bool
-		}
-		cands := map[int]cand{}
-		put := func(cd cand) {
-			if old, ok := cands[cd.start]; !ok || cd.end > old.end || cd.title && !old.title {
-				cands[cd.start] = cd
-			}
-		}
-		// runFrom collects up to max capitalised words (with particles) starting at p.
-		runFrom := func(p, max int) (int, int) {
-			end, words := p, 0
-			for p < len(t) {
-				// word at p
-				q := p
-				for q < len(t) && (t[q] >= 'a' && t[q] <= 'z' || t[q] >= 'A' && t[q] <= 'Z' || t[q] >= 0x80 || (t[q] == '\'' || t[q] == '-') && q > p && q+1 < len(t) && (t[q+1] >= 'A' && t[q+1] <= 'Z' || t[q+1] >= 'a' && t[q+1] <= 'z')) {
-					q++
-				}
-				if q == p {
-					break
-				}
-				if isCapWord(t, p, q) {
-					words++
-					end = q
-				} else if nameParticles[low[p:q]] && words > 0 {
-					// particle: keep scanning but do not extend end unless a capitalised word follows
-				} else {
-					break
-				}
-				if words >= max || q >= len(t) || t[q] != ' ' {
-					break
-				}
-				p = q + 1
-			}
-			return end, words
-		}
-		fromRecord := false
-		if _, ok := c.field.get(class); ok && c.isRecordValue() {
-			a, b := c.trimmed()
-			if a < b && !strings.ContainsAny(c.text[a:b], "0123456789@") {
-				cd := cand{start: a, end: b, singleWordAllows: true}
-				put(cd)
-				fromRecord = true
-			}
-		}
-		if !fromRecord {
-			// Title-led names: "Dr. Anna Schmidt".
-			for _, h := range c.hitsOf("person.title") {
-				p := h.End
-				if h.Start > 0 && isAlnum(t[h.Start-1]) {
-					continue
-				}
-				if p < len(t) && t[p] == '.' {
-					p++
-				}
-				for p < len(t) && t[p] == ' ' {
-					p++
-				}
-				if p >= len(t) || p == h.End {
-					if p == h.End && h.Start >= 6 {
-						// Japanese and Chinese honorifics follow the name.
-					} else {
-						continue
-					}
-				}
-				if h.Start >= 3 && !isASCII(t[h.Start:h.End]) {
-					s := cjkBefore(t, h.Start, 4)
-					if h.Start-s >= 6 {
-						put(cand{start: s, end: h.Start, title: true, adj: true})
-					}
-					continue
-				}
-				if end, w := runFrom(p, 3); w > 0 {
-					put(cand{start: p, end: end, title: true})
-				}
-			}
-			// Label-led names: "Dear Anna", "Patient: Anna Schmidt".
-			for _, h := range c.hitsOf(ctxSet(class)) {
-				p := h.End
-				for p < len(t) && (t[p] == ' ' || t[p] == ':' || t[p] == '\t' || t[p] == '.') && p-h.End < 4 {
-					p++
-				}
-				if end, w := runFrom(p, 3); w > 0 && p > h.End {
-					put(cand{start: p, end: end, adj: true})
-				}
-			}
-			// Dictionary pairs.
-			toks := c.s.Tokens
-			for i := 0; i < len(toks); i++ {
-				tk := toks[i]
-				if tk.Digits > 0 || !isCapWord(t, tk.Start, tk.End) || !nd.first[low[tk.Start:tk.End]] {
-					continue
-				}
-				if i+1 >= len(toks) || toks[i+1].Start != tk.End+1 || t[tk.End] != ' ' {
-					continue
-				}
-				next := toks[i+1]
-				if !isCapWord(t, next.Start, next.End) || next.Digits > 0 {
-					continue
-				}
-				end, _ := runFrom(tk.Start, 3)
-				put(cand{start: tk.Start, end: end, first: 1, last: boolToInt(nd.last[low[next.Start:next.End]])})
-			}
-		}
-		starts := make([]int, 0, len(cands))
-		for k := range cands {
-			starts = append(starts, k)
-		}
-		slices.Sort(starts)
-		for _, k := range starts {
-			cd := cands[k]
-			span := t[cd.start:cd.end]
-			if len(span) < 2 || len(span) > 96 || !utf8.ValidString(span) {
-				continue
-			}
-			words := strings.Fields(span)
-			if len(words) > 5 {
-				continue
-			}
-			lw := strings.ToLower(span)
-			org := false
-			for _, w := range words {
-				if orgWords[strings.ToLower(strings.Trim(w, ".,"))] {
-					org = true
-				}
-			}
-			e := newEv(-3.0)
-			if cd.title {
-				e.pos("context_term", "a title or honorific precedes the name", 1.0)
-			}
-			firstTok := strings.ToLower(words[0])
-			if nd.first[firstTok] {
-				e.pos("dictionary", "first word is a common given name", 1.5)
-			}
-			if nd.last[strings.ToLower(words[len(words)-1])] && len(words) > 1 {
-				e.pos("dictionary", "last word is a common family name", 1.0)
-			}
-			if len(words) >= 2 {
-				e.pos("format", "two or more capitalised words", 0.4)
-			}
-			c.fieldEv(e, class, false)
-			c.ctxEv(e, class, cd.start, cd.end)
-			if !fromRecord && !e.labelled && !cd.title && cd.first == 0 {
-				continue
-			}
-			if org {
-				e.neg("negative_term", "contains an organisation or place word", 2.0)
-			}
-			if testNames[lw] {
-				e.neg("test_value", "well-known placeholder name", wTestValue)
-				e.setState(classify.StateTest)
-			}
-			if len(words) == 1 && !fromRecord && !cd.adj {
-				e.neg("format", "a single word is weak evidence of a name", 0.8)
-			}
-			c.testFieldEv(e)
-			c.stateContext(e, cd.start, cd.end)
-			c.report(emit, class, cd.start, cd.end, e, 0.85)
-		}
-	})
-}
-
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 func isASCII(s string) bool {
@@ -664,13 +494,14 @@ func addressDetector() *detector {
 	return newDetector(class+"/street", "pattern", "Postal address", "House number and street name in English, German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Polish, Japanese or Chinese layouts, stronger with a postal code.", 512, []string{class}, func(c *ctx, emit func(classify.Match)) {
 		t := c.text
 		seen := map[int]bool{}
-		report := func(start, end int, base float64, structure string) {
+		report := func(start, end int, base float64, structure string, strong bool) {
 			if seen[start] {
 				return
 			}
 			seen[start] = true
 			e := newEv(base)
 			e.pos("structure", structure, 2.2)
+			e.checked = strong
 			full := end
 			if end < len(t) {
 				win := t[end:min(len(t), end+60)]
@@ -689,17 +520,16 @@ func addressDetector() *detector {
 			c.stateContext(e, start, full)
 			c.report(emit, class, start, full, e, 0.9)
 		}
-		if h, ok := c.field.get(class); ok && c.isRecordValue() && (h.strong || h.term != "") {
-			a, b := c.trimmed()
-			if b-a >= 6 && (strings.ContainsAny(t[a:b], "0123456789") || strings.Count(t[a:b], " ") >= 2) && !strings.Contains(t[a:b], "@") {
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
+			if b-a >= 6 && b-a <= 200 && (strings.ContainsAny(t[a:b], "0123456789") || strings.Count(t[a:b], " ") >= 2) && !strings.Contains(t[a:b], "@") {
 				e := newEv(-1.5)
-				c.fieldEv(e, class, false)
-				if loc := postalRe.FindStringIndex(t[a:b]); loc != nil || len(c.hitsOf("addr.type")) > 0 || len(c.hitsOf("addr.suffix")) > 0 {
+				c.fieldEvInfo(e, class, false, sp.f)
+				if loc := postalRe.FindStringIndex(t[a:b]); loc != nil || containsAny(c.s.Lower[a:b], "street", "road", "avenue", "straße", "strasse", "rue ", "calle", "via ", "rua ", "straat") {
 					e.pos("structure", "contains a street type or postal code", 1.2)
 				}
 				c.testFieldEv(e)
 				c.report(emit, class, a, b, e, 0.95)
-				return
 			}
 		}
 		if !c.hasHits() {
@@ -707,24 +537,24 @@ func addressDetector() *detector {
 		}
 		for _, h := range c.hitsOf("addr.type") {
 			if s, e, ok := c.addressAround(h, false); ok {
-				report(s, e, -2.0, "house number, street name and street type")
+				report(s, e, -2.0, "house number, street name and street type", false)
 			}
 		}
 		for _, h := range c.hitsOf("addr.suffix") {
 			if s, e, ok := c.addressAround(h, true); ok {
-				report(s, e, -2.0, "street name with a street suffix and a house number")
+				report(s, e, -2.0, "street name with a street suffix and a house number", false)
 			}
 		}
 		if strings.Contains(t, "〒") || strings.Contains(t, "都") || strings.Contains(t, "県") {
 			for _, m := range jpAddrRe.FindAllStringIndex(t, 8) {
 				if m[1]-m[0] >= 12 {
-					report(m[0], m[1], -1.5, "Japanese prefecture, city and block layout")
+					report(m[0], m[1], -1.5, "Japanese prefecture, city and block layout", true)
 				}
 			}
 		}
 		if strings.Contains(t, "号") && (strings.Contains(t, "省") || strings.Contains(t, "市")) {
 			for _, m := range cnAddrRe.FindAllStringIndex(t, 8) {
-				report(m[0], m[1], -1.5, "Chinese province, city and street layout")
+				report(m[0], m[1], -1.5, "Chinese province, city and street layout", true)
 			}
 		}
 	})
@@ -734,13 +564,13 @@ func addressDetector() *detector {
 func categoryDetector(class, dict, title, explain string) *detector {
 	set := dictSetName(dict)
 	return newDetector(class+"/dictionary", "dictionary", title, explain, 64, []string{class}, func(c *ctx, emit func(classify.Match)) {
-		if h, ok := c.field.get(class); ok && h.strong && c.isRecordValue() {
-			a, b := c.trimmed()
-			if a >= b || b-a > 60 || strings.ContainsAny(c.text[a:b], "0123456789@") {
-				return
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
+			if b-a > 60 || strings.ContainsAny(c.text[a:b], "0123456789@") {
+				continue
 			}
 			e := newEv(-2.2)
-			c.fieldEv(e, class, false)
+			c.fieldEvInfo(e, class, false, sp.f)
 			dictHit := false
 			for _, hh := range c.hitsOf(set) {
 				if hh.Start >= a && hh.End <= b {
@@ -754,7 +584,6 @@ func categoryDetector(class, dict, title, explain string) *detector {
 			}
 			c.testFieldEv(e)
 			c.report(emit, class, a, b, e, 0.95)
-			return
 		}
 		if !c.hasHits() {
 			return
@@ -777,18 +606,17 @@ var base64ish = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{32,}$`)
 func biometricDetector() *detector {
 	class := "personal.biometric"
 	return newDetector(class+"/template", "context", "Biometric template", "An opaque encoded value in a biometric field, or next to wording such as \"fingerprint template\".", 0, []string{class}, func(c *ctx, emit func(classify.Match)) {
-		if h, ok := c.field.get(class); ok && h.strong && c.isRecordValue() {
-			a, b := c.trimmed()
+		for _, sp := range c.valueSpans(class) {
+			a, b := sp.a, sp.b
 			if b-a >= 24 {
 				e := newEv(-1.5)
-				c.fieldEv(e, class, false)
+				c.fieldEvInfo(e, class, false, sp.f)
 				if base64ish.MatchString(c.text[a:b]) {
 					e.pos("format", "long encoded value, typical of a template", 1.0)
 				}
 				c.testFieldEv(e)
 				c.report(emit, class, a, b, e, 0.95)
 			}
-			return
 		}
 		for _, h := range c.hitsOf(ctxSet(class)) {
 			p := h.End
@@ -809,4 +637,32 @@ func biometricDetector() *detector {
 			c.report(emit, class, p, q, e, 0.9)
 		}
 	})
+}
+
+// birthDateCue reports structure that makes an unlabelled date look like a
+// date of birth: it follows a name and a comma ("Anna Ruiz, 1984-05-02, 40213"),
+// it is the whole value of a free-text field, or it stands alone on a line.
+func (c *ctx) birthDateCue(start, end int) bool {
+	t := c.text
+	for _, r := range c.nameDateRecords() {
+		if r.dateStart == start {
+			return true
+		}
+	}
+	ls, _ := c.lineOf(start)
+	pre := strings.TrimRight(t[ls:start], " ")
+	if strings.HasSuffix(pre, ",") {
+		w := strings.TrimSuffix(pre, ",")
+		if i := strings.LastIndexAny(w, ":=\"|"); i >= 0 {
+			w = w[i+1:]
+		}
+		w = strings.TrimSpace(w)
+		if r, _ := utf8.DecodeRuneInString(w); w != "" && (unicode.IsLetter(r) && len(strings.Fields(w)) <= 4 && !strings.ContainsAny(w, "0123456789")) {
+			return true
+		}
+	}
+	if k := c.fieldKey(start); k != "" && messageKey(k) {
+		return true
+	}
+	return c.aloneOnLine(start, end)
 }
