@@ -1,0 +1,43 @@
+GO ?= go
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
+
+.PHONY: all build test race lint fmt vet check console console-test ledgers vuln help
+
+all: build
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-14s %s\n",$$1,$$2}'
+
+build: ## Build the product, verifier and lab binaries into bin/
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
+
+test: ## Run all Go tests
+	$(GO) test ./...
+
+race: ## Run Go tests with the race detector
+	$(GO) test -race ./...
+
+fmt: ## Fail when any Go file needs formatting
+	@out="$$(gofmt -l $$(git ls-files '*.go'))"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+
+vet:
+	$(GO) vet ./...
+
+lint: fmt vet ## Run formatting, vet and golangci-lint
+	GOTOOLCHAIN=local golangci-lint run --allow-parallel-runners ./... # the linter may be built with an older Go than the pinned toolchain
+
+ledgers: ## Validate the qualification ledgers
+	$(GO) run ./cmd/datactl-qual check
+
+vuln: ## Check dependencies for known vulnerabilities
+	govulncheck ./...
+
+console: ## Build the web console into web/dist
+	cd web && npm ci && npm run build
+
+console-test: ## Type check, lint and unit test the console
+	cd web && npm run check
+
+check: lint test ledgers ## The pre-push gate

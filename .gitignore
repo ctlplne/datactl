@@ -20,3 +20,11 @@
 /build/
 /web/node_modules/
 /web/dist/
+
+# Build and local tool state
+/dist/
+/bin/
+*.pem
+*.p12
+/lab/.state/
+coverage.out

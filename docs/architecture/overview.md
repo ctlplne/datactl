@@ -1,0 +1,75 @@
+# Architecture overview
+
+datactl answers one question about a business process: can this person, workload or agent use this data for this purpose and send the result to that destination, and what actually happened? This document describes the parts that answer it, what each one may see, and how they behave when something fails.
+
+## Components
+
+```mermaid
+flowchart LR
+  subgraph site["Customer network"]
+    subgraph cp["datactl server"]
+      api["API + console"]
+      sched["Scheduler and job queue"]
+      polsvc["Policy authoring, simulation, signing"]
+      pg[("PostgreSQL\nforced RLS")]
+      api --- pg
+      sched --- pg
+      polsvc --- pg
+    end
+    worker["datactl worker\nconnector reads, bounded parsing,\nlocal classification"]
+    gw["datactl gateway\nlocal policy evaluation,\nmodel, MCP and transfer enforcement"]
+    parser["parser child process\nno network, resource limits"]
+    worker --- parser
+    worker -- "outbound HTTPS: leases jobs,\nreports findings and coverage" --> api
+    gw -- "outbound HTTPS: fetches signed bundles,\nuploads decision records" --> api
+    apps["Applications and agents"] --> gw
+    worker -- "read-only" --> stores[("Data stores, files,\nSaaS, identity systems")]
+  end
+  gw --> models["Approved models and tools"]
+  gw --> dest["Approved destinations"]
+  admin["Operators"] --> api
+```
+
+One binary provides every role. A small site runs all of them in one process with a bundled PostgreSQL. A larger installation runs several servers against an external PostgreSQL cluster, workers near the data and gateways next to the applications. The roles talk to each other the same way in both cases, so growing does not mean re-installing.
+
+| Component | Owns | Never does |
+|---|---|---|
+| Server | Administration, inventory, policy authoring and approval, cases, privacy workflows, audit, evidence signing requests | Read customer content during normal operation, sit on the path of an individual gateway decision |
+| Worker | Authorised reads, parsing, classification, permission collection, reconciliation, approved provider changes through a separate privileged identity | Accept inbound connections, keep a copy of customer content |
+| Parser child | Turning untrusted bytes into bounded text | Use the network, read other files, run longer than its budget |
+| Gateway | Deciding and enforcing for each request with a signed local bundle | Call the server to decide, release content it could not inspect when policy requires inspection |
+| Verifier | Checking exported evidence with a separately supplied key | Contact the server or the database |
+
+## The path of a decision
+
+1. An application or agent sends a request to the gateway with its own identity and, for delegated work, a task grant.
+2. The gateway resolves facts: who is asking, for whom, for which purpose and resource, what the data contains, where it is going and how trustworthy that place is. Each fact is known, unknown or not applicable.
+3. The local evaluator applies the active signed policy bundle. Unknown facts can restrict and never permit. The result names the rule, the facts and the policy revision.
+4. The gateway performs the obligations (minimise, redact, hold and so on), then releases only what was decided. For streamed output it holds back enough text that a sensitive value cannot leave in pieces.
+5. A decision record with safe facts and digests goes to a bounded local spool, then to the server. If the spool cannot accept records, policy decides whether affected requests stop.
+
+Observation, coaching and enforcement are recorded as different things. An observed event is never reported as a prevention.
+
+## The path of a scan
+
+A source is registered with a credential reference, a permission manifest, a scope and a load budget. The scheduler creates jobs. A worker leases a job, reads metadata first, then only the content the scope allows, parses it in a restricted child process, classifies locally and reports findings with counts, confidence, coverage and safe explanations. Matched values never leave the worker. Coverage states keep absent, empty, denied, excluded, unsupported, encrypted, throttled, partial, sampled and stale apart.
+
+## Trust boundaries
+
+| Boundary | Untrusted side | Protection |
+|---|---|---|
+| Browser to server | Any browser | Server-side sessions, CSRF tokens, step-up for sensitive actions, strict content security policy |
+| Tenant to tenant | Any authenticated user | Forced row-level security, tenant-bound transactions, per-tenant keys |
+| Worker to server | A compromised worker | Per-worker identity, scoped job leases, schema validation of every report |
+| Document to parser | Any file | Separate process with no network, memory, time and size limits |
+| Agent to gateway | Prompts, tool output, model output | Treated as data only; they never grant authority; facts come from verified sources |
+| Provider to connector | API responses | Schema checks, bounds, no trust in names as identity |
+| Evidence to auditor | Our own storage | Hash chain, signed checkpoints, independent verifier |
+
+## Data flow of the product itself
+
+datactl has no telemetry, licence check, update check or remote asset. The complete list of outbound connections for each component, with how to disable each, is in `docs/architecture/data-flows.md`.
+
+## Records and decisions
+
+Architecture decisions are in [`decisions/`](decisions/). Tenancy rules are in [`tenancy.md`](tenancy.md). Dependencies with licences are in [`dependencies.md`](dependencies.md).

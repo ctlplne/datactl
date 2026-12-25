@@ -1,0 +1,38 @@
+version: "2"
+run:
+  go: "1.26" # the language level in go.mod; the toolchain may be newer than the linter build
+  timeout: 10m
+  tests: true
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - nilerr
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        - G104 # covered by errcheck
+        - G115 # integer conversions are reviewed where sizes matter
+        - G304 # file paths come from operator configuration; path rules live in the packages
+        - G404 # math/rand/v2 is used for jitter and lab data only
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck, unparam]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

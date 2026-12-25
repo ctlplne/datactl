@@ -1,0 +1,425 @@
+# Capability inventory. Validated by `make ledgers`.
+# status: unknown, planned, implemented, attempted, correctly_denied, receipt_only,
+# verified, failed, blocked or needs_revalidation. Verified needs a test and evidence.
+version: 1
+capabilities:
+  - id: install.binary.one_command
+    title: "Install and start the evaluation layout with one command from a verified download"
+    section: "21"
+    stage: D1
+    roles: [platform_admin]
+    status: planned
+  - id: install.compose.one_command
+    title: "Start the product with a single Docker Compose command"
+    section: "21"
+    stage: D1
+    roles: [platform_admin]
+    status: planned
+  - id: install.offline
+    title: "Install from locally supplied files with external networking denied"
+    section: "16"
+    stage: D1
+    roles: [platform_admin]
+    status: planned
+  - id: admin.bootstrap.claim
+    title: "Claim the first administrator with a one-time code"
+    section: "16"
+    stage: D0
+    roles: [platform_admin]
+    status: planned
+  - id: admin.mfa.totp
+    title: "Enrol, use and recover a time-based one-time password"
+    section: "19"
+    stage: D0
+    roles: [any]
+    status: planned
+  - id: admin.users.invite
+    title: "Invite users and give them roles limited to a scope"
+    section: "19"
+    stage: D1
+    roles: [tenant_admin]
+    status: planned
+  - id: admin.sso.oidc
+    title: "Sign in with an OpenID Connect identity provider"
+    section: "19"
+    stage: D2
+    roles: [platform_admin]
+    status: planned
+  - id: admin.sso.saml
+    title: "Sign in with a SAML 2.0 identity provider"
+    section: "19"
+    stage: D2
+    roles: [platform_admin]
+    status: planned
+  - id: admin.scim
+    title: "Provision and deprovision users and groups with SCIM 2.0"
+    section: "19"
+    stage: D2
+    roles: [platform_admin]
+    status: planned
+  - id: admin.backup.restore
+    title: "Create an encrypted backup and restore it on a clean host"
+    section: "21"
+    stage: D1
+    roles: [platform_admin]
+    status: planned
+  - id: tenancy.isolation
+    title: "Keep records, counts, searches, exports and approvals of each tenant separate"
+    section: "4"
+    stage: D0
+    roles: [any]
+    status: planned
+  - id: sources.postgres.discover
+    title: "Discover PostgreSQL schemas, tables, columns, roles and grants read-only"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: planned
+  - id: sources.objectstore.discover
+    title: "Discover buckets, objects, versions and policies in S3 and compatible stores"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: planned
+  - id: sources.files.discover
+    title: "Discover files, ownership, access lists and duplicates in local and mounted shares"
+    section: "6"
+    stage: D1
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.relational
+    title: "Discover MySQL, MariaDB, SQL Server and Oracle databases"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.documents
+    title: "Discover MongoDB, Elasticsearch, DynamoDB and Redis data"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.cloud_objects
+    title: "Discover Azure Blob, ADLS and Google Cloud Storage"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.warehouses
+    title: "Discover Snowflake, BigQuery, Redshift and Databricks"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.collaboration
+    title: "Discover Microsoft 365, Google Workspace, Slack, Box and Dropbox content and sharing"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.business_apps
+    title: "Discover Salesforce, ServiceNow, Jira and Confluence records and permissions"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.development
+    title: "Discover repositories, Kubernetes, CI outputs, queues and event streams"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.identity
+    title: "Read directory, cloud IAM and SaaS identities and their group membership"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: sources.catalog.ai
+    title: "Discover AI models, vector stores, knowledge bases, agents and MCP servers"
+    section: "10"
+    stage: D3
+    roles: [data_engineer]
+    status: planned
+  - id: sources.preflight
+    title: "Show required privileges, sampling, source load and data leaving the source before a scan"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: planned
+  - id: sources.coverage.states
+    title: "Keep absent, empty, denied, excluded, unsupported, encrypted, throttled, partial, sampled and stale apart"
+    section: "6"
+    stage: D0
+    roles: [data_engineer]
+    status: planned
+  - id: sources.incremental
+    title: "Refresh only changed objects and reconcile renames, moves, deletes and gaps"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: planned
+  - id: scan.cli.ondemand
+    title: "Scan one path, table, bucket or file from the command line without a deployment"
+    section: "6"
+    stage: D1
+    roles: [data_engineer]
+    status: planned
+  - id: classify.explain
+    title: "Explain each finding with class, confidence, supporting and contrary signals and coverage"
+    section: "7"
+    stage: D0
+    roles: [analyst]
+    status: planned
+  - id: classify.correct
+    title: "Accept, correct or appeal a finding and see the effect on the next scan"
+    section: "7"
+    stage: D1
+    roles: [data_steward]
+    status: planned
+  - id: classify.custom
+    title: "Define a customer class from examples, terms or exact data"
+    section: "7"
+    stage: D1
+    roles: [data_steward]
+    status: planned
+  - id: classify.labels.sync
+    title: "Read and simulate external sensitivity labels and apply them with approval"
+    section: "7"
+    stage: D2
+    roles: [data_steward]
+    status: planned
+  - id: access.effective
+    title: "Explain why a person, workload or agent can reach data, including nested and inherited grants"
+    section: "8"
+    stage: D1
+    roles: [analyst]
+    status: planned
+  - id: access.point_in_time
+    title: "Answer who could read data at a past moment and who did"
+    section: "8"
+    stage: D2
+    roles: [analyst]
+    status: planned
+  - id: ownership.accept
+    title: "Assign an owner and deputy who personally accept responsibility"
+    section: "8"
+    stage: D1
+    roles: [data_owner]
+    status: planned
+  - id: ownership.orphans
+    title: "Route data without an owner to an accountable queue"
+    section: "8"
+    stage: D1
+    roles: [analyst]
+    status: planned
+  - id: risk.exposure
+    title: "Rank exposure and let a user inspect and challenge each factor"
+    section: "8"
+    stage: D2
+    roles: [analyst]
+    status: planned
+  - id: change.contract
+    title: "Propose, simulate, approve, execute, observe and reconcile a provider change"
+    section: "9"
+    stage: D1
+    roles: [change_operator]
+    status: planned
+  - id: change.rollback
+    title: "Undo only the owned difference and preserve concurrent edits"
+    section: "9"
+    stage: D1
+    roles: [change_operator]
+    status: planned
+  - id: identity.machine
+    title: "Discover service accounts, OAuth applications and agent identities with owners and use"
+    section: "9"
+    stage: D2
+    roles: [analyst]
+    status: planned
+  - id: identity.review
+    title: "Run access review campaigns with evidence and deadlines"
+    section: "9"
+    stage: D5
+    roles: [reviewer]
+    status: planned
+  - id: identity.task_grant
+    title: "Give an agent a time-limited grant bound to a task, resource and destination"
+    section: "9"
+    stage: D1
+    roles: [ai_developer]
+    status: planned
+  - id: ai.inventory
+    title: "List models, agents, tools, retrieval sources and their reachable data"
+    section: "10"
+    stage: D3
+    roles: [ai_developer]
+    status: planned
+  - id: ai.gateway.model
+    title: "Enforce policy on model requests and responses, including streams and attachments"
+    section: "10"
+    stage: D0
+    roles: [ai_developer]
+    status: planned
+  - id: ai.gateway.mcp
+    title: "Enforce policy on MCP tools, resources and results between third-party client and server"
+    section: "11"
+    stage: D0
+    roles: [ai_developer]
+    status: planned
+  - id: mcp.server
+    title: "Operate datactl itself through an MCP client with the same roles"
+    section: "11"
+    stage: D3
+    roles: [any]
+    status: planned
+  - id: policy.author
+    title: "Build a policy in the console and see the equivalent text"
+    section: "11"
+    stage: D1
+    roles: [policy_author]
+    status: planned
+  - id: policy.simulate
+    title: "Replay past decisions against a draft policy and see who would be affected"
+    section: "11"
+    stage: D1
+    roles: [policy_author]
+    status: planned
+  - id: policy.rollout
+    title: "Approve, deploy to a group, track adoption and roll back a signed policy"
+    section: "11"
+    stage: D1
+    roles: [policy_author]
+    status: planned
+  - id: dlp.browser
+    title: "Govern uploads, paste, downloads and AI prompts in managed browsers"
+    section: "12"
+    stage: D4
+    roles: [desktop_admin]
+    status: planned
+  - id: dlp.endpoint
+    title: "Govern files, removable media, clipboard and printing on managed computers"
+    section: "12"
+    stage: D4
+    roles: [desktop_admin]
+    status: planned
+  - id: dlp.email
+    title: "Apply policy to outgoing mail with hold, release and delivery evidence"
+    section: "12"
+    stage: D4
+    roles: [security_analyst]
+    status: planned
+  - id: dlp.decision_api
+    title: "Ask for a decision on exact bytes and a destination from any application"
+    section: "12"
+    stage: D1
+    roles: [app_owner]
+    status: planned
+  - id: dlp.integrations
+    title: "Exchange incidents with existing DLP, gateway, mail and device controls"
+    section: "12"
+    stage: D4
+    roles: [security_analyst]
+    status: planned
+  - id: cases.incident
+    title: "Group related signals into a case with scope, owner, deadline and timeline"
+    section: "13"
+    stage: D1
+    roles: [responder]
+    status: planned
+  - id: cases.escalation
+    title: "Escalate a missed deadline to a deputy on another channel"
+    section: "13"
+    stage: D1
+    roles: [responder]
+    status: planned
+  - id: notify.channels
+    title: "Deliver to inbox, email, webhook, Slack, Teams, PagerDuty, Jira and ServiceNow with receipts"
+    section: "13"
+    stage: D1
+    roles: [responder]
+    status: planned
+  - id: assistant.answers
+    title: "Answer questions with sources, scope and the equivalent query, optionally with a local model"
+    section: "14"
+    stage: D5
+    roles: [analyst]
+    status: planned
+  - id: privacy.ropa
+    title: "Maintain a record of processing with inferred and confirmed fields"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+  - id: privacy.assessments
+    title: "Run impact, transfer and AI assessments with prefilled evidence"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+  - id: privacy.requests
+    title: "Handle individual requests from intake to verified fulfilment"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+  - id: privacy.consent
+    title: "Collect, prove and withdraw consent and verify its effect"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+  - id: privacy.retention
+    title: "Schedule review, archival and deletion with holds respected"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer]
+    status: planned
+  - id: integrations.studio
+    title: "Exchange identity, artifact, network and transfer evidence with other ctlplne products"
+    section: "17"
+    stage: D6
+    roles: [platform_admin]
+    status: planned
+  - id: interfaces.api
+    title: "Operate every feature through a versioned REST API with OpenAPI"
+    section: "18"
+    stage: D1
+    roles: [app_owner]
+    status: planned
+  - id: interfaces.terraform
+    title: "Manage sources, policies and roles as code"
+    section: "18"
+    stage: D6
+    roles: [platform_admin]
+    status: planned
+  - id: evidence.bundle
+    title: "Export a signed, minimised evidence bundle and verify it offline"
+    section: "20"
+    stage: D1
+    roles: [auditor]
+    status: planned
+  - id: audit.log
+    title: "Search an append-only record of every action with signed checkpoints"
+    section: "20"
+    stage: D0
+    roles: [auditor]
+    status: planned
+  - id: ops.health
+    title: "See health, backlog, coverage loss and enforcement adoption with alerts"
+    section: "20"
+    stage: D1
+    roles: [platform_admin]
+    status: planned
+  - id: ops.upgrade
+    title: "Upgrade a populated installation, survive a failed migration and roll back"
+    section: "21"
+    stage: D7
+    roles: [platform_admin]
+    status: planned
+  - id: ops.exit
+    title: "Export everything, remove the product and leave provider state clean"
+    section: "21"
+    stage: D1
+    roles: [platform_admin]
+    status: planned

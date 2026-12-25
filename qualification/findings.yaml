@@ -1,0 +1,4 @@
+# Defects and gaps, from first failure to replay. Validated by `make ledgers`.
+# severity: critical, high, medium or low. status: open, fixed_unreplayed, closed or accepted_limitation.
+version: 1
+findings: []
