@@ -36,7 +36,6 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `jobs_claim` | Leases ready jobs fairly across tenants with a fencing token | Tenant, job and fence |
 | `jobs_expire` | Returns expired leases to the queue | Count |
 | `jobs_resume` | Returns the jobs a restarted node held when it was killed | Count |
-| `outbox_tenants` | Lists tenants with unpublished messages | Tenant IDs and oldest time |
 | `backup_note` | Records the start and end of a backup, a check of one or a restore drill | Nothing |
 | `backup_list` | Shows platform administrators what became of backups | Times, sizes and problems |
 | `partition_ensure` | Makes the monthly partition of `activity` or `decisions` and moves that month's rows out of the default partition. Table names and months come from fixed lists | Whether it made one |

@@ -17,6 +17,8 @@ datactl has no telemetry, licence check, update check or model call of its own. 
 | Single sign-on | The identity provider that you configured | no provider exists | Disable or delete the provider |
 | AI discovery | The MCP servers and model services that you named | no place is named | Disable or delete the discovery source |
 | Notifications | The mail, webhook, chat and paging hosts of your channels | no channel exists | Disable or delete the channel |
+| Event export | The SIEM or collector of each export stream; for Microsoft Sentinel also the sign-in service that gives its token | no stream exists | Pause or delete the stream |
+| Metrics | Nothing is sent. A scraper reads from a listener of its own | no | Leave `metrics.listen` empty |
 | Backups | A directory or an S3 bucket that you name | no | Do not pass `--backup-to`, do not enable the backup timer or job |
 | Audit checkpoint copies | A directory you name | no (checkpoints are signed every 15 minutes and kept in the database) | Leave `checkpoints.dir` empty |
 | PostgreSQL download | repo1.maven.org | no | Do not pass `--download-postgres` |
@@ -36,6 +38,18 @@ datactl has no telemetry, licence check, update check or model call of its own. 
 The console is served from the binary. The server sets a content security policy (`internal/api/api.go`); the browser loads nothing from other hosts.
 
 Downloads (evidence bundles, the complete export) go to the signed-in caller and nowhere else. A complete export holds everything of one tenant except secrets; see [the export format](../reference/export-format.md).
+
+## Event export
+
+| | |
+|---|---|
+| Reads | The events that wait in the database (`internal/export`), and names of objects, sources and people when the stream includes them. |
+| Works on it | In memory on the server host. |
+| Stores | Per stream: address, settings, the token sealed or as a reference, the position and counts. |
+| Sends | Batches of events: identifiers, codes and counts; names only when an administrator turned them on. Over HTTPS (generic, Splunk HEC, Sentinel Logs Ingestion) or syslog over TLS, to the configured host only. |
+| Retention | Events wait at most 30 days and 500,000 per organisation; delivered ones stay 7 days for a replay. |
+| Default | No stream exists, and then no event is stored. |
+| Turn off | Pause or delete the stream. |
 
 ## Scans and provider changes
 
@@ -216,6 +230,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/ai` | Lists of MCP servers and model services |
 | `internal/identity` | Discovery, keys, code exchange and metadata of identity providers |
 | `internal/oidc` | The requests to an OpenID Connect provider |
+| `internal/export` | Export streams: HTTPS and syslog over TLS to the hosts of each stream |
 | `internal/notify` | Channels |
 | `internal/server` | Egress observer and the parts above |
 | `internal/cli` | Healthcheck, certificate files, command wiring |

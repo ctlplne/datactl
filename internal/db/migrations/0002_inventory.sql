@@ -151,6 +151,8 @@ CREATE TABLE datactl.objects (
 CREATE INDEX objects_parent ON datactl.objects (tenant_id, parent_id);
 CREATE INDEX objects_listing ON datactl.objects (tenant_id, source_id, path) WHERE removed_at IS NULL;
 CREATE INDEX objects_tier ON datactl.objects (tenant_id, max_tier, id) WHERE removed_at IS NULL;
+-- Ranking walks the objects of one source in the order of their IDs.
+CREATE INDEX objects_walk ON datactl.objects (tenant_id, source_id, id) WHERE removed_at IS NULL;
 CREATE INDEX objects_coverage ON datactl.objects (tenant_id, content_state) WHERE removed_at IS NULL;
 CREATE INDEX objects_search ON datactl.objects USING gin (lower(path) datactl.gin_trgm_ops);
 CALL datactl.protect('datactl.objects');

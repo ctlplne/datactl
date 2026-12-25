@@ -23,6 +23,7 @@ var harmless = map[string]string{
 	"gateway_routes.credential":       "env:NAME or file:/path, never the credential itself",
 	"ai_discovery.credential":         "env:NAME or file:/path, never the credential itself",
 	"source_secrets.reference":        "env:NAME or file:/path, never the credential itself",
+	"export_streams.secret_ref":       "env:NAME or file:/path, never the credential itself",
 }
 
 // TestEveryColumnIsDecided compares the catalogue with the real database, so

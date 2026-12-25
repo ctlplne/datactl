@@ -8,7 +8,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 
 | Area | planned | implemented | verified | rows |
 |---|---:|---:|---:|---:|
-| access | 1 | 2 | 1 | 4 |
+| access | 0 | 3 | 1 | 4 |
 | activity | 0 | 3 | 0 | 3 |
 | admin | 0 | 5 | 8 | 13 |
 | ai | 0 | 5 | 1 | 6 |
@@ -25,15 +25,15 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | interfaces | 1 | 0 | 1 | 2 |
 | mcp | 1 | 0 | 0 | 1 |
 | notify | 1 | 6 | 0 | 7 |
-| ops | 4 | 3 | 0 | 7 |
+| ops | 4 | 5 | 0 | 9 |
 | ownership | 0 | 2 | 0 | 2 |
 | policy | 0 | 1 | 3 | 4 |
 | privacy | 5 | 0 | 0 | 5 |
-| risk | 1 | 0 | 0 | 1 |
+| risk | 0 | 1 | 0 | 1 |
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 22 | 11 | 42 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 30 | 63 | 35 | 128 |
+| **all** | 28 | 67 | 35 | 130 |
 
 ## Rows by strongest evidence
 
@@ -56,7 +56,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | interfaces | 1 | 0 | 0 | 1 | 2 |
 | mcp | 0 | 0 | 0 | 1 | 1 |
 | notify | 1 | 0 | 5 | 1 | 7 |
-| ops | 3 | 0 | 0 | 4 | 7 |
+| ops | 3 | 0 | 0 | 6 | 9 |
 | ownership | 2 | 0 | 0 | 0 | 2 |
 | policy | 3 | 0 | 1 | 0 | 4 |
 | privacy | 0 | 0 | 0 | 5 | 5 |
@@ -64,9 +64,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 0 | 0 | 1 | 1 |
 | sources | 12 | 2 | 8 | 20 | 42 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 54 | 2 | 30 | 42 | 128 |
+| **all** | 54 | 2 | 30 | 44 | 130 |
 
-Rows in total: 128.
+Rows in total: 130.
 
 ## Findings by severity
 

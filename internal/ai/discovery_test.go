@@ -71,8 +71,8 @@ func TestDiscoveryListsAndNeverCalls(t *testing.T) {
 	if n := w.count("SELECT count(*) FROM audit_events WHERE action = 'ai.discovery.run'"); n != 2 {
 		t.Fatalf("%d audit events of runs", n)
 	}
-	if w.count("SELECT count(*) FROM outbox WHERE topic = 'ai.discovered'") != 8 {
-		t.Fatal("each new entry belongs into the outbox")
+	if w.count("SELECT count(*) FROM audit_events WHERE action = 'ai.discovered'") != 8 {
+		t.Fatal("each new entry belongs into the audit")
 	}
 }
 

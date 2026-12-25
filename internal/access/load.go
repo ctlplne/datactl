@@ -291,8 +291,18 @@ func Evaluators(ctx context.Context, tx db.Tx, g *Graph, objects []ids.UUID, act
 		if err != nil {
 			return nil, err
 		}
+		// Each evaluator gets the grants of its own object and containers only:
+		// handing all of them to each would cost the square of a batch.
+		by := map[ids.UUID][]*Grant{}
+		for _, x := range grants {
+			by[x.Object] = append(by[x.Object], x)
+		}
 		for _, o := range objs {
-			out[o.ID] = NewEvaluator(g, o, action, grants)
+			var mine []*Grant
+			for _, x := range objectIDs(o) {
+				mine = append(mine, by[x]...)
+			}
+			out[o.ID] = NewEvaluator(g, o, action, mine)
 		}
 	}
 	return out, nil

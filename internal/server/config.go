@@ -73,6 +73,13 @@ type Config struct {
 		Roots []string `yaml:"roots"`
 	} `yaml:"files"`
 
+	Metrics struct {
+		// Listen is the address of a separate listener for /metrics; empty turns
+		// it off. An address that other hosts can reach needs a token.
+		Listen    string `yaml:"listen"`
+		TokenFile string `yaml:"token_file"` // holds the bearer token that a scraper sends
+	} `yaml:"metrics"`
+
 	file     string // where this was read from
 	Evidence struct {
 		Retention time.Duration `yaml:"retention"` // how long a built evidence bundle is kept; 7 days when zero
@@ -114,6 +121,7 @@ func Load(path string) (Config, error) {
 		"DATA_DIR": &c.DataDir, "LISTEN": &c.Listen, "PUBLIC_URL": &c.PublicURL, "ROOT_KEY_FILE": &c.RootKeyFile,
 		"TLS_CERT_FILE": &c.TLS.CertFile, "TLS_KEY_FILE": &c.TLS.KeyFile, "DATABASE_URL": &c.Database.URL, "DATABASE_OWNER_URL": &c.Database.OwnerURL,
 		"GATEWAY_LISTEN": &c.Gateway.Listen, "LOG_LEVEL": &c.Log.Level, "LOG_FORMAT": &c.Log.Format, "CHECKPOINTS_DIR": &c.Checkpoints.Dir,
+		"METRICS_LISTEN": &c.Metrics.Listen, "METRICS_TOKEN_FILE": &c.Metrics.TokenFile,
 	} {
 		if v, ok := os.LookupEnv("DATACTL_" + name); ok {
 			*out = v

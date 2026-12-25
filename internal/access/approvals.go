@@ -67,8 +67,13 @@ type ApprovalBrief struct {
 
 // Approvals holds the approvals of a source that are in force.
 type Approvals struct {
-	m map[approvalKey]*ApprovalBrief
+	m       map[approvalKey]*ApprovalBrief
+	objects map[ids.UUID]bool
 }
+
+// Names reports whether an approval in force is about this object or container
+// itself.
+func (a *Approvals) Names(object ids.UUID) bool { return a != nil && a.objects[object] }
 
 type approvalKey struct {
 	principal, object ids.UUID
@@ -97,7 +102,7 @@ func LoadApprovals(ctx context.Context, tx db.Tx, source ids.UUID, now time.Time
 		return nil, err
 	}
 	defer rows.Close()
-	out := &Approvals{m: map[approvalKey]*ApprovalBrief{}}
+	out := &Approvals{m: map[approvalKey]*ApprovalBrief{}, objects: map[ids.UUID]bool{}}
 	for rows.Next() {
 		var id, principal, object string
 		var k approvalKey
@@ -110,7 +115,7 @@ func LoadApprovals(ctx context.Context, tx db.Tx, source ids.UUID, now time.Time
 			return nil, err
 		}
 		b.ID = ids.Format("apa", u)
-		out.m[k] = b
+		out.m[k], out.objects[k.object] = b, true
 	}
 	return out, rows.Err()
 }

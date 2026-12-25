@@ -98,21 +98,8 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC().Truncate(time.Microsecond)
 }
 
-// emit records a change in the outbox of the transaction that made it.
-func (s *Service) emit(ctx context.Context, tx db.Tx, tenant ids.UUID, topic, subject string, payload map[string]any) error {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "INSERT INTO outbox (tenant_id, id, topic, subject, payload) VALUES ($1,$2,$3,$4,$5)", tenant.String(), ids.New().String(), topic, subject, raw)
-	return err
-}
-
-// record writes the audit event and the outbox entry of one change.
+// record writes the audit event of one change.
 func (s *Service) record(ctx context.Context, tx db.Tx, tenant ids.UUID, actor audit.Actor, action, targetType, targetID string, detail map[string]any) error {
-	if err := s.emit(ctx, tx, tenant, action, targetID, detail); err != nil {
-		return err
-	}
 	return audit.Append(ctx, tx, tenant, audit.Event{Actor: actor, Action: action, Outcome: audit.Success, Target: audit.Target{Type: targetType, ID: targetID}, Detail: detail})
 }
 

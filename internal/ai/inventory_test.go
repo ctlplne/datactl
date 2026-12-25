@@ -351,7 +351,7 @@ func TestPermissionsTenantsAndAudit(t *testing.T) {
 		t.Fatalf("tiers: %v", d.ApprovedTiers)
 	}
 	for _, action := range []string{"ai.register", "ai.status"} {
-		if w.count("SELECT count(*) FROM audit_events WHERE action = $1", action) == 0 || w.count("SELECT count(*) FROM outbox WHERE topic = $1", action) == 0 {
+		if w.count("SELECT count(*) FROM audit_events WHERE action = $1", action) == 0 {
 			t.Fatalf("%s is not recorded", action)
 		}
 	}

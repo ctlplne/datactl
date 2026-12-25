@@ -11,6 +11,7 @@ import (
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/notify"
+	"github.com/ctlplne/datactl/internal/reviews"
 	"github.com/ctlplne/datactl/internal/stewards"
 )
 
@@ -118,6 +119,26 @@ func (p *Messenger) Result(c *cases.Service) func(context.Context, db.Tx, ids.UU
 func (p *Messenger) AskAboutMail(ctx context.Context, tx db.Tx, tenant, user ids.UUID, a gatewayctl.MailAsk) error {
 	m := notify.Message{Recipient: user, Key: a.Key, Subject: a.Subject, Text: a.Text, Link: a.Link, Severity: "high", ExpiresAt: a.ExpiresAt,
 		Ref: notify.Ref{Type: "mail_hold", ID: ids.Format("mhd", a.Hold)}}
+	if _, err := p.n.Enqueue(ctx, tx, tenant, m); err != nil {
+		return err
+	}
+	ways, err := p.n.Reach(ctx, tx, user)
+	if err != nil {
+		return err
+	}
+	for _, w := range ways {
+		m.Channel = w.ID
+		if _, err := p.n.Enqueue(ctx, tx, tenant, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Review tells a reviewer that decisions wait: in the inbox and on every way
+// that reaches the person. It fits reviews.Service.Notify.
+func (p *Messenger) Review(ctx context.Context, tx db.Tx, tenant, user ids.UUID, n reviews.Note) error {
+	m := notify.Message{Recipient: user, Key: n.Key, Subject: n.Subject, Text: n.Text, Link: n.Link, Severity: "info"}
 	if _, err := p.n.Enqueue(ctx, tx, tenant, m); err != nil {
 		return err
 	}

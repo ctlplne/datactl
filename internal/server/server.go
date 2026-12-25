@@ -48,6 +48,8 @@ import (
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/evidence"
 	"github.com/ctlplne/datactl/internal/explorer"
+	"github.com/ctlplne/datactl/internal/export"
+	"github.com/ctlplne/datactl/internal/exposure"
 	"github.com/ctlplne/datactl/internal/gateway"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/identity"
@@ -56,12 +58,14 @@ import (
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/leaving"
 	"github.com/ctlplne/datactl/internal/messenger"
+	"github.com/ctlplne/datactl/internal/metrics"
 	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/notify"
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
 	"github.com/ctlplne/datactl/internal/policies"
 	"github.com/ctlplne/datactl/internal/remote"
+	"github.com/ctlplne/datactl/internal/reviews"
 	"github.com/ctlplne/datactl/internal/scan"
 	"github.com/ctlplne/datactl/internal/sources"
 	"github.com/ctlplne/datactl/internal/stewards"
@@ -109,6 +113,9 @@ type App struct {
 	ai       *ai.Service
 	activity *activity.Service
 	access   *access.Service
+	exposure *exposure.Service
+	export   *export.Service
+	reviews  *reviews.Service
 	notify   *notify.Service
 	gwctl    *gatewayctl.Service
 	bus      *gatewayctl.Bus
@@ -154,8 +161,12 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
 			}
 		}}
-	// Whatever changes what is known about a source has its cases looked at.
+	// Whatever changes what is known about a source has its cases looked at
+	// and its objects ranked again.
 	look := func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+		if err := exposure.Enqueue(ctx, tx, tenant, source); err != nil {
+			return err
+		}
 		return cases.Enqueue(ctx, tx, tenant, source, false)
 	}
 	exec.AfterAccess = func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
@@ -175,7 +186,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec, Secrets: cfg.Place()}
 	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
-	a.evidence = &evidence.Service{DB: d, Keys: km, Log: log, Retention: cfg.Evidence.Retention, Sections: []evidence.Section{cases.Evidence{}, stewards.Evidence{}, access.Evidence{}}}
+	a.evidence = &evidence.Service{DB: d, Keys: km, Log: log, Retention: cfg.Evidence.Retention, Sections: []evidence.Section{cases.Evidence{}, stewards.Evidence{}, access.Evidence{}, reviews.Evidence{}}}
 	a.owners = &stewards.Service{DB: d, Changed: look}
 	a.access = &access.Service{DB: d, Changed: look}
 	a.notify = &notify.Service{DB: d, Keys: km, Log: log, PublicURL: cfg.PublicURL, Secrets: cfg.Place(),
@@ -210,9 +221,21 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.cases.AI = a.ai.Findings
 	a.owners.ChangedAI = reconsider
 	a.activity = &activity.Service{DB: d, Keys: km, Exec: exec, Cases: a.cases, Log: log}
+	a.exposure = &exposure.Service{DB: d, Log: log, Cases: a.cases, Changes: a.changes}
+	a.exposure.Usage = a.activity
+	a.reviews = &reviews.Service{DB: d, Log: log, Stewards: a.owners, Changes: a.changes, Changed: look, Notify: post.Review, Usage: a.activity}
 	a.leaving = &leaving.Service{DB: d, Keys: km}
+	a.export = &export.Service{DB: d, Keys: km, Log: log, Secrets: cfg.Place(),
+		Observe: func(at netx.Attempt) {
+			if !at.Allowed {
+				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
+			}
+		}}
 	a.backups = &backup.Service{DB: d, Released: func(ctx context.Context, tx db.Tx, tenant ids.UUID, gap time.Duration) error {
 		if err := a.cases.Shift(ctx, tx, gap); err != nil {
+			return err
+		}
+		if err := a.export.Restored(ctx, tx); err != nil {
 			return err
 		}
 		return a.gwctl.Restored(ctx, tx, tenant)
@@ -225,7 +248,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.remote.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held, KeysChanged: a.gwctl.KeysChanged,
-		Extensions: []api.Extension{a.sources, a.remote, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
+		Extensions: []api.Extension{a.sources, a.remote, exp, a.access, a.exposure, a.reviews, a.export, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -256,6 +279,10 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		a.runner.Handle(kind, h)
 	}
 	a.runner.Handle(cases.JobEvaluate, a.cases.Handle)
+	a.runner.Handle(exposure.JobCompute, a.exposure.Handle)
+	for kind, h := range a.reviews.Handlers() {
+		a.runner.Handle(kind, h)
+	}
 	a.runner.Handle(cases.JobEvaluateAI, a.cases.HandleAI)
 	for kind, h := range a.ai.Handlers() {
 		a.runner.Handle(kind, h)
@@ -275,7 +302,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		return nil, err
 	}
 	a.inst = inst.InstanceID
-	a.evidence.Instance, a.leaving.Instance = inst.InstanceID, inst.InstanceID
+	a.evidence.Instance, a.leaving.Instance, a.export.Instance = inst.InstanceID, inst.InstanceID, inst.InstanceID
 	if err := a.adoptRootKey(ctx, old, root, others); err != nil {
 		d.Close()
 		return nil, err
@@ -324,6 +351,14 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	background(func(ctx context.Context) { a.bus.Listen(ctx, a.cfg.Database.URL, a.log) })
 	background(a.housekeeping)
+	background(func(ctx context.Context) {
+		a.export.Run(ctx, 5*time.Second, func(ctx context.Context) []ids.UUID {
+			if a.backups.Held() {
+				return nil // nothing is sent until an administrator has looked
+			}
+			return a.tenants(ctx)
+		})
+	})
 	if a.cfg.Worker.Enabled {
 		if n, err := jobs.Resume(ctx, a.db, a.node); err != nil {
 			return err
@@ -352,6 +387,13 @@ func (a *App) Run(ctx context.Context) error {
 		}
 		errs <- srv.Serve(ln)
 	}()
+	if a.cfg.Metrics.Listen != "" {
+		serve, err := a.metricsServer()
+		if err != nil {
+			return err
+		}
+		background(serve)
+	}
 	a.log.Info("datactl is ready", "console", a.cfg.PublicURL, "version", version.Get().Version, "instance", a.inst)
 	if a.cfg.Gateway.Listen != "" {
 		background(func(ctx context.Context) {
@@ -373,6 +415,49 @@ func (a *App) Run(ctx context.Context) error {
 	_ = srv.Shutdown(stop)
 	wg.Wait()
 	return out
+}
+
+// metricsServer opens the separate listener of the metrics. It is opened before
+// the server says that it is ready, so that a wrong address is an error at
+// start.
+func (a *App) metricsServer() (func(context.Context), error) {
+	m := &metrics.Service{DB: a.db, Log: a.log, Version: version.Get().Version}
+	if f := a.cfg.Metrics.TokenFile; f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, fmt.Errorf("metrics token: %w", err)
+		}
+		if m.Token = strings.TrimSpace(string(b)); len(m.Token) < 16 {
+			return nil, fmt.Errorf("the metrics token in %s is shorter than 16 characters", f)
+		}
+	}
+	host, _, err := net.SplitHostPort(a.cfg.Metrics.Listen)
+	if err != nil {
+		return nil, fmt.Errorf("metrics address %s: %w", a.cfg.Metrics.Listen, err)
+	}
+	if ip := net.ParseIP(host); m.Token == "" && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return nil, fmt.Errorf("metrics address %s can be reached from other hosts: set metrics.token_file", a.cfg.Metrics.Listen)
+	}
+	ln, err := net.Listen("tcp", a.cfg.Metrics.Listen)
+	if err != nil {
+		return nil, fmt.Errorf("cannot listen on %s: %w", a.cfg.Metrics.Listen, err)
+	}
+	srv := &http.Server{Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10,
+		ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelDebug)}
+	return func(ctx context.Context) {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				a.log.Error("the metrics listener stopped", "error", err)
+			}
+		}()
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(c)
+		<-done
+	}, nil
 }
 
 // awaitClaim closes claimed once somebody set the installation up, here or on
@@ -470,6 +555,12 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if err := a.ai.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("the AI inventory could not be brought up to date", "error", err)
+			}
+			if _, err := a.exposure.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("exposure could not be brought up to date", "error", err)
+			}
+			if err := a.reviews.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("access reviews could not be moved on", "error", err)
 			}
 			if _, err := a.cases.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Error("cases could not be moved on; deadlines are not being watched", "error", err)

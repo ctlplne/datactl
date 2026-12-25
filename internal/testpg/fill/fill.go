@@ -187,7 +187,7 @@ func (f *Filler) columns(table string) []column {
 			allowed[m[1]] = append(allowed[m[1]], v[1])
 		}
 	}
-	rows, err := f.conn.Query(context.Background(), `SELECT attname::text, format_type(atttypid, atttypmod), NOT attnotnull FROM pg_attribute WHERE attrelid = ('datactl.' || $1)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum`, table)
+	rows, err := f.conn.Query(context.Background(), `SELECT attname::text, format_type(atttypid, atttypmod), NOT attnotnull FROM pg_attribute WHERE attrelid = ('datactl.' || $1)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attidentity <> 'a' ORDER BY attnum`, table)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -254,6 +254,8 @@ func (f *Filler) value(table string, c column) string {
 		return pick(f, []string{"-2147483648", "2147483647", "0", "7"})
 	case "bigint":
 		return pick(f, []string{"0", "7", "9007199254740993", fmt.Sprint(f.rng.IntN(1 << 30))})
+	case "xid8":
+		return pick(f, []string{"0", "7", fmt.Sprint(f.rng.IntN(1 << 30))})
 	case "double precision":
 		return pick(f, doubles)
 	case "interval":

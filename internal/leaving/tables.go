@@ -115,6 +115,18 @@ var tables = []table{
 	{name: "activity_windows", about: "A time in which a service identity is expected to work", key: "id", ids: map[string]string{"id": "win"}},
 	{name: "activity_settings", about: "The thresholds and retention your organisation chose", key: "updated_at"},
 
+	// How exposed data is.
+	{name: "exposure_weights", about: "A version of the weights of the ranking, who proposed it and who activated it", key: "version"},
+	{name: "exposure_scores", about: "The rank of an object with the facts it was computed from, never names or values", key: "object_id"},
+	{name: "exposure_history", about: "Why the rank of an object moved", key: "id", ids: map[string]string{"id": ""}},
+	{name: "exposure_challenges", about: "A factor that one person set aside for an object and another confirmed", key: "id", ids: map[string]string{"id": "xch"}},
+
+	// Access reviews.
+	{name: "review_campaigns", about: "An access review: its scope, deadline and state", key: "id", ids: map[string]string{"id": "rvc", "fallback_id": "usr", "built_object": "obj"}},
+	{name: "review_items", about: "One access that somebody was asked about, what they were shown, the decision and what became of it", key: "id",
+		ids: map[string]string{"id": "rvi", "campaign_id": "rvc", "reviewer_id": "usr", "approval_id": "apa"}},
+	{name: "review_events", about: "One step in the history of an access review", key: "id", ids: map[string]string{"id": "", "campaign_id": "rvc", "item_id": "rvi"}},
+
 	// Who is responsible, and what they did.
 	{name: "stewardships", about: "A person asked to be responsible for a source, object, agent or destination, and the answer", key: "id", ids: map[string]string{"id": "stw"},
 		by: map[string]choice{"target_id": {"target_type", map[string]string{"source": "src", "object": "obj", "agent": "svc", "destination": "dst", "ai": "ais"}}}},
@@ -142,6 +154,10 @@ var tables = []table{
 
 	{name: "mail_holds", about: "Mail that a gateway held for a reviewer: sender, recipients, classes and reason, never the message", key: "id", ids: map[string]string{"id": "mhd", "gateway_id": "svc", "settled_by": "mhd"}, needs: authz.MailRead,
 		without: map[string]string{"message_id": internal}},
+
+	// Export to other systems.
+	{name: "export_streams", about: "A system that events are sent to, what is sent and how far it got", key: "id", ids: map[string]string{"id": "exs"},
+		without: map[string]string{"secret": "The sealed credential. Create a new one.", "lease_owner": internal, "pos_xid": position, "pos_seq": position}},
 
 	// Changes at providers.
 	{name: "changes", about: "A reviewed change at a source: the plan, who proposed, approved and carried it out, and the result", key: "id", ids: map[string]string{"id": "chg"}},
@@ -188,7 +204,8 @@ var absent = map[string]string{
 	"worker_calls":      "Steps that a worker of another site carries out, kept for seconds.",
 	"worker_frames":     "What such a step found, on its way into the inventory.",
 	"activity_pending":  "Events that detection has not looked at yet; they are in activity.jsonl.",
-	"outbox":            "The queue between parts of datactl.",
+	"exposure_sources":  "Which sources still have to be ranked again.",
+	"outbox":            "Events that wait to be exported. They point at records that are in this export.",
 	"gateway_bundles":   "What gateways load: the policies, routes, destinations and rules of this export in compiled form.",
 	"evidence_chunks":   "The bytes of evidence bundles. Download those you need before you leave.",
 	"sso_seen":          "Identifiers of assertions, logout tokens and sign-ins that were used, kept for minutes.",

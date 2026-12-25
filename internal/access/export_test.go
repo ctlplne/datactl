@@ -6,9 +6,6 @@ func (e *Evaluator) Fixes(who *Principal) []Fix {
 	return out
 }
 
-// Removal returns what a proposal takes away.
-func (f Fix) Removal() Removal { return f.removal }
-
 // Refs returns the change references of the steps, in order.
 func (e *Evaluator) Refs(f Fix) []string {
 	var out []string

@@ -2018,9 +2018,42 @@ capabilities:
     title: "Run access review campaigns with evidence and deadlines"
     section: "9"
     stage: D5
-    roles: [approver]
-    status: planned
+    roles: [data_owner, security_analyst, tenant_admin]
+    status: implemented
     evidence: none
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [create-access-review, list-access-reviews, get-access-review, list-access-review-items, list-my-review-items, get-review-item, decide-review-item, close-access-review, cancel-access-review, apply-access-review]
+      docs: [docs/operators/access-reviews.md]
+    proof:
+      - test: internal/reviews.TestEachReviewerSeesTheirOwnItemsAndNobodyReviewsThemselves
+        asserts: "a reviewer sees only their items, never their own access; notes name no data"
+        kind: real
+      - test: internal/reviews.TestDecisionsNotMineAndTwoAnswersAtOnce
+        asserts: "one of simultaneous answers counts; not mine goes to the fallback; nothing is decided after the deadline"
+        kind: real
+      - test: internal/reviews.TestPeopleWhoLeaveAndAccessThatMovesInTheMiddle
+        asserts: "departed reviewers are replaced; access that goes or appears is shown as such"
+        kind: real
+      - test: internal/reviews.TestRemovalsBecomeOneReviewedChangeAndAreSeenToBeGone
+        asserts: "removals wait for approval, then the source loses exactly them; the evidence passes the verifier and holds no names"
+        kind: real
+      - test: internal/reviews.TestARemovalThatWouldTakeAKeptAccessIsNotProposed
+        asserts: "a removal that would end a kept access is left out"
+        kind: real
+      - test: internal/reviews.TestARemovalIsNotConfirmedWhereThePermissionsCannotBeRead
+        asserts: "an item under a gap says so and its removal is not confirmed there"
+        kind: real
+      - test: internal/reviews.TestOnlyWhatIsKnownToBeUnusedIsReviewedAsUnused
+        asserts: "too little evidence or an unnamed use keeps access out of the unused scope"
+        kind: stand_in
+      - test: internal/messenger.TestAReviewerIsRemindedOnTheirChannels
+        asserts: "a reminder reaches the inbox and confirmed channels once"
+        kind: real
+      - test: internal/reviews.TestAnInterruptedBuildGoesOnAndAScopeIsBounded
+        asserts: "an interrupted build finds everything once; a scope beyond the bound fails"
+        kind: real
+    unproven: "No console screen. Changes exist only for providers that datactl can change. Tested with a source in memory."
   - id: ownership.accept
     title: "Assign an owner and deputy who accept in person"
     section: "8"
@@ -2081,9 +2114,36 @@ capabilities:
     title: "Rank exposure and let a user inspect and challenge each factor"
     section: "8"
     stage: D2
-    roles: [security_analyst]
-    status: planned
+    roles: [security_analyst, data_owner, approver, tenant_admin]
+    status: implemented
     evidence: none
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [list-exposure, get-exposure, list-exposure-status, list-exposure-weights, get-exposure-weights, draft-exposure-weights, activate-exposure-weights, list-exposure-challenges, challenge-exposure-factor, decide-exposure-challenge, end-exposure-challenge, open-exposure-cases, propose-exposure-change]
+      docs: [docs/operators/exposure.md]
+    proof:
+      - test: internal/exposure.TestTheRankOnlyMovesTheRightWay
+        asserts: "more reach never ranks lower, an approval never ranks higher and losing knowledge never ranks lower, over random facts and weights"
+        kind: real
+      - test: internal/exposure.TestTheListSaysWhoCanReadWhatAndWhatIsNotKnown
+        asserts: "the order, the factors and the unknown ones; another organisation and another source see nothing"
+        kind: real
+      - test: internal/exposure.TestARankMovesWhenAccessGoesAndSaysWhy
+        asserts: "a removed access lowers the rank and the history names the factor"
+        kind: real
+      - test: internal/exposure.TestWeightsCountOnlyAfterAPreview
+        asserts: "weights count only after activation and an outdated preview cannot be activated"
+        kind: real
+      - test: internal/exposure.TestAChallengeNeedsASecondPersonAndEnds
+        asserts: "nobody confirms their own challenge, unknown factors cannot be set aside, it ends on its date"
+        kind: real
+      - test: internal/exposure.TestAChallengeEndsWhenTheFactorGrows
+        asserts: "more reach ends a confirmed challenge"
+        kind: real
+      - test: internal/exposure.TestTheTopOfTheListBecomesCasesAndAChange
+        asserts: "cases and a proposed change come from the list; nothing changes at the source"
+        kind: real
+    unproven: "No console screen. Unused access is known only where activity feeds cover 90 days without a break; no test ran a real feed into a rank. Tested with a source in memory; no run against a real provider."
   - id: change.contract
     title: "Propose, simulate, approve, execute, observe and reconcile a permission change"
     section: "9"
@@ -3061,6 +3121,65 @@ capabilities:
         kind: real
         run: ci-51813436319
     unproven: "Whether every action writes a record was not proven for each operation. Checkpoints are not sent to an outside store."
+  - id: ops.export
+    title: "Send events to a SIEM, at least once, in order and bounded"
+    section: "20"
+    stage: D5
+    roles: [tenant_admin, auditor]
+    status: implemented
+    evidence: none
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      api: [list-export-streams, get-export-stream, create-export-stream, update-export-stream, delete-export-stream, replay-export-stream]
+      docs: [docs/operators/siem.md]
+    proof:
+      - test: internal/export.TestEventsArriveInOrderAndAgainAfterACrash
+        asserts: "after a server died in the middle the receiver got every event in order; replay sends them again"
+        kind: stand_in
+      - test: internal/export.TestABrokenReceiverHoldsNothingUpAndItsLagShows
+        asserts: "writers go on while a receiver hangs; lag and error code are shown"
+        kind: stand_in
+      - test: internal/export.TestAnEventThatCommitsLateIsNotPassed
+        asserts: "an event of a running transaction is not skipped"
+        kind: real
+      - test: internal/export.TestWhatIsKeptIsBounded
+        asserts: "the number and age of kept events are bounded and loss is counted"
+        kind: real
+      - test: internal/export.TestAGuestCannotSendToTheHost
+        asserts: "an organisation that does not run the host cannot reach it"
+        kind: real
+      - test: internal/export.TestSplunkAndSentinel
+        asserts: "the requests have the shape that the vendors document"
+        kind: stand_in
+      - test: internal/export.TestSyslogOverTLS
+        asserts: "RFC 5424 messages arrive with octet counting over TLS"
+        kind: stand_in
+      - test: internal/export.TestOCSFObjectsHaveWhatTheSchemaRequires
+        asserts: "the required attributes, from a list copied by hand from schema 1.10.0"
+        kind: stand_in
+    unproven: "Never run against Splunk, Microsoft Sentinel or a syslog product. OCSF output was not validated with the schema or a tool. No console screen."
+  - id: ops.metrics
+    title: "Give operators metrics, alert rules and a dashboard"
+    section: "20"
+    stage: D5
+    roles: [host_operator]
+    status: implemented
+    evidence: none
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      cli: ["datactl server"]
+      docs: [docs/operators/metrics.md]
+    proof:
+      - test: internal/metrics.TestMetricsCountAcrossOrganisationsAndNameNothing
+        asserts: "sums over organisations, fixed labels, no names; alert rules and dashboard name only metrics that exist"
+        kind: real
+      - test: internal/metrics.TestATokenIsAskedFor
+        asserts: "without the token nothing is given"
+        kind: real
+      - test: internal/metrics.TestADeadDatabaseIsSaid
+        asserts: "a database that does not answer is reported as down"
+        kind: real
+    unproven: "The alert rules and the dashboard were never loaded into Prometheus or Grafana. No test of the listener in a started server."
   - id: ops.health
     title: "See health, backlog, coverage loss and enforcement state, with alerts"
     section: "20"
@@ -3080,7 +3199,7 @@ capabilities:
         asserts: "health and readiness endpoints answer"
         kind: real
         run: ci-51813436319
-    unproven: "No metrics or traces endpoint, no alerts for the operator of the installation, no runbooks. The healthcheck command has no test."
+    unproven: "No traces endpoint and no runbooks. The healthcheck command has no test."
   - id: ops.endurance
     title: "Run for seven days under mixed load and faults"
     section: "23"

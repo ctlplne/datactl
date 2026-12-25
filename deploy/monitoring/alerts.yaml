@@ -1,0 +1,69 @@
+# Alert rules for Prometheus. The thresholds are starting points; change them to
+# fit the installation. See docs/operators/metrics.md.
+groups:
+  - name: datactl
+    rules:
+      - alert: DatactlDown
+        expr: up{job="datactl"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Prometheus cannot reach datactl"}
+      - alert: DatactlDatabaseDown
+        expr: datactl_database_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "datactl cannot read its database"}
+      - alert: DatactlJobsStuck
+        expr: max(datactl_jobs_oldest_queued_seconds) > 3600
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Background work has waited for more than an hour"}
+      - alert: DatactlJobsDead
+        expr: datactl_jobs{state="dead"} > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "Background jobs gave up"}
+      - alert: DatactlScansStale
+        expr: datactl_sources_stale > 0
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "Some sources were not read on schedule"}
+      - alert: DatactlSourceAlerting
+        expr: datactl_sources_alerting > 0
+        for: 30m
+        labels: {severity: warning}
+        annotations: {summary: "Some sources lost access or lost many objects"}
+      - alert: DatactlGatewaySlow
+        expr: datactl_gateway_added_latency_seconds{quantile="0.95"} > 0.5
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Gateways add more than half a second to one request in twenty"}
+      - alert: DatactlGatewaySpoolGrowing
+        expr: datactl_gateway_spool_records_max > 10000
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "A gateway holds records that the server has not taken"}
+      - alert: DatactlGatewayLost
+        expr: datactl_gateway_copies{state="lost"} > 0 or datactl_gateway_record_gaps > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "A gateway copy fell silent or its records have a gap"}
+      - alert: DatactlBackupOld
+        expr: datactl_backup_succeeded == 0 or datactl_backup_age_seconds > 172800
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "No successful backup in the last two days"}
+      - alert: DatactlExportBehind
+        expr: datactl_export_lag_seconds > 3600
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "A system that receives events is more than an hour behind"}
+      - alert: DatactlExportLosing
+        expr: delta(datactl_export_dropped_events[1h]) > 0
+        labels: {severity: critical}
+        annotations: {summary: "Events were removed before a receiver took them"}
+      - alert: DatactlCasesOverdue
+        expr: datactl_cases_overdue > 0
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "Cases are past the time to fix them"}

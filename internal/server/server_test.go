@@ -149,8 +149,8 @@ func freeAddr(t *testing.T) string {
 // TestSingleHostStart runs the whole server: the setup code reaches the host,
 // claiming it brings up the built-in gateway, and stopping is clean.
 func TestSingleHostStart(t *testing.T) {
-	console, gw := freeAddr(t), freeAddr(t)
-	a := newApp(t, func(c *Config) { c.Listen, c.Gateway.Listen = console, gw })
+	console, gw, measured := freeAddr(t), freeAddr(t), freeAddr(t)
+	a := newApp(t, func(c *Config) { c.Listen, c.Gateway.Listen, c.Metrics.Listen = console, gw, measured })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
@@ -171,6 +171,23 @@ func TestSingleHostStart(t *testing.T) {
 		return resp.StatusCode
 	}
 	eventually("the server is ready", func() bool { return status("http://"+console+"/readyz") == http.StatusNoContent })
+	// The metrics are on a listener of their own, and not on the console.
+	eventually("the metrics are served", func() bool {
+		resp, err := http.Get("http://" + measured + "/metrics") //nolint:gosec // a local test address
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode == http.StatusOK && strings.Contains(string(b), "datactl_database_up 1\n")
+	})
+	if resp, err := http.Get("http://" + console + "/metrics"); err == nil { //nolint:gosec // a local test address
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if strings.Contains(string(b), "datactl_database_up") {
+			t.Error("the console serves the metrics")
+		}
+	}
 	file := filepath.Join(a.cfg.DataDir, "setup-code")
 	st, err := os.Stat(file)
 	if err != nil || st.Mode().Perm() != 0o600 {
@@ -323,5 +340,20 @@ func TestTheProductEndsWhatActsForAPerson(t *testing.T) {
 	admin.Must("GET", "/api/v1/audit/events?action=user.status", nil, &log)
 	if len(log.Items) != 1 || log.Items[0].Detail["grants_revoked"] != float64(1) {
 		t.Errorf("the record does not say what ended: %+v", log.Items)
+	}
+}
+
+func TestMetricsOnAnAddressThatOthersReachNeedAToken(t *testing.T) {
+	a := newApp(t, func(c *Config) { c.Metrics.Listen = "0.0.0.0:0" })
+	if _, err := a.metricsServer(); err == nil || !strings.Contains(err.Error(), "token_file") {
+		t.Fatalf("metrics open to other hosts without a token: %v", err)
+	}
+	short := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(short, []byte("short\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.Metrics.TokenFile = short
+	if _, err := a.metricsServer(); err == nil {
+		t.Fatal("a token of five characters was accepted")
 	}
 }

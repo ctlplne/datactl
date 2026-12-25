@@ -436,20 +436,22 @@ CALL datactl.protect('datactl.jobs');
 CREATE POLICY lookup_jobs ON datactl.jobs FOR ALL TO datactl_lookup USING (true) WITH CHECK (true);
 GRANT SELECT, UPDATE (state, attempts, lease_owner, lease_until, fence, started_at, run_at) ON datactl.jobs TO datactl_lookup;
 
+-- Events that wait for export to another system. Triggers write one in the
+-- transaction of the change, only while some stream wants its class (see
+-- 0017_export.sql). Events are ordered by the transaction that wrote them, then
+-- by number. A reader takes only transactions older than the oldest one still
+-- running, so nothing can appear behind its position and no writer waits.
 CREATE TABLE datactl.outbox (
-  tenant_id     uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
-  id            uuid NOT NULL,
-  topic         text NOT NULL,
-  subject       text NOT NULL DEFAULT '',
-  payload       jsonb NOT NULL,
-  created_at    timestamptz NOT NULL DEFAULT now(),
-  published_at  timestamptz,
-  PRIMARY KEY (tenant_id, id)
+  tenant_id  uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  seq        bigint GENERATED ALWAYS AS IDENTITY,
+  xid        xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  at         timestamptz NOT NULL DEFAULT clock_timestamp(),
+  class      text NOT NULL CHECK (class IN ('audit','decision','case','change','finding')),
+  payload    jsonb NOT NULL,   -- identifiers, codes and counts; never names or values
+  PRIMARY KEY (tenant_id, xid, seq)
 );
-CREATE INDEX outbox_pending ON datactl.outbox (created_at) WHERE published_at IS NULL;
-CALL datactl.protect('datactl.outbox');
-CREATE POLICY lookup_outbox ON datactl.outbox FOR SELECT TO datactl_lookup USING (true);
-GRANT SELECT (tenant_id, id, created_at, published_at) ON datactl.outbox TO datactl_lookup;
+CREATE INDEX outbox_age ON datactl.outbox (tenant_id, at);
+CALL datactl.protect('datactl.outbox', 'tenant_id', 'SELECT, INSERT, UPDATE (xid), DELETE');
 
 CREATE TABLE datactl.auth_throttle (
   key           bytea PRIMARY KEY,
@@ -625,8 +627,3 @@ CREATE FUNCTION datactl.jobs_resume(p_node text) RETURNS integer
     SELECT count(*)::integer FROM e
   $$;
 CALL datactl.lookup_function('datactl.jobs_resume(text)');
-
-CREATE FUNCTION datactl.outbox_tenants(p_limit integer) RETURNS TABLE (tenant_id uuid, oldest timestamptz)
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, datactl
-  AS $$ SELECT o.tenant_id, min(o.created_at) FROM datactl.outbox o WHERE o.published_at IS NULL GROUP BY o.tenant_id ORDER BY 2 LIMIT p_limit $$;
-CALL datactl.lookup_function('datactl.outbox_tenants(integer)');

@@ -55,6 +55,14 @@ const (
 	AIApprove  Permission = "ai.approve"  // approve or prohibit AI systems and accept their changes
 	AIDiscover Permission = "ai.discover" // name the servers and files that discovery reads
 
+	ExportManage Permission = "export.manage" // choose the systems that events are sent to
+
+	ReviewsManage Permission = "reviews.manage" // start and end access review campaigns
+
+	ExposureWeights   Permission = "exposure.weights"   // change how much each factor of the ranking counts
+	ExposureChallenge Permission = "exposure.challenge" // say that one factor of one object should not count
+	ExposureConfirm   Permission = "exposure.confirm"   // confirm or refuse such a challenge of somebody else
+
 	ChangesRead    Permission = "changes.read"
 	ChangesPropose Permission = "changes.propose"
 	ChangesApprove Permission = "changes.approve"
@@ -106,11 +114,11 @@ var roles = []Role{
 		Description: "Manages people, roles, sources and services of one tenant. Cannot approve own changes or view content.",
 		Permissions: with(readBase, UsersRead, UsersManage, RolesManage, SettingsManage, ServicesRead, ServicesManage, SourcesManage, SourcesScan,
 			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport, MailRead,
-			AIManage, AIApprove, AIDiscover, ActivityRead, ActivityManage)},
+			AIManage, AIApprove, AIDiscover, ActivityRead, ActivityManage, ExposureWeights, ReviewsManage, ExportManage)},
 	{ID: "security_analyst", Name: "Security analyst", Privileged: true,
 		Description: "Investigates exposure, reviews findings, proposes changes and policies, works cases.",
 		Permissions: with(readBase, UsersRead, SourcesScan, FindingsReview, ClassifiersManage, OwnershipManage, PoliciesAuthor, DecisionsRead,
-			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease, AIManage, ActivityRead, ActivityManage)},
+			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease, AIManage, ActivityRead, ActivityManage, ExposureChallenge, ReviewsManage)},
 	{ID: "responder", Name: "Incident responder", Privileged: true,
 		Description: "Works cases, contains exposure through reviewed changes and hands evidence to others.",
 		Permissions: with(readBase, CasesWork, ChangesPropose, ChangesExecute, DecisionsRead, AuditRead, EvidenceExport, AssistantUse, ActivityRead)},
@@ -119,16 +127,16 @@ var roles = []Role{
 		Permissions: with(nil, SourcesRead, SourcesManage, SourcesScan, InventoryRead, AccessRead, ServicesRead, CasesRead)},
 	{ID: "data_owner", Name: "Data owner",
 		Description: "Accepts responsibility for data, reviews its findings and access, and approves changes to it.",
-		Permissions: with(nil, SourcesRead, InventoryRead, AccessRead, FindingsReview, ChangesRead, ChangesApprove, CasesRead, CasesWork, ReportsRead, ActivityRead)},
+		Permissions: with(nil, SourcesRead, InventoryRead, AccessRead, FindingsReview, ChangesRead, ChangesApprove, CasesRead, CasesWork, ReportsRead, ActivityRead, ExposureChallenge)},
 	{ID: "data_steward", Name: "Data steward",
 		Description: "Corrects classifications, maintains customer classes and labels.",
-		Permissions: with(readBase, FindingsReview, ClassifiersManage, ChangesPropose)},
+		Permissions: with(readBase, FindingsReview, ClassifiersManage, ChangesPropose, ExposureChallenge)},
 	{ID: "policy_author", Name: "Policy author", Privileged: true,
 		Description: "Writes, tests and deploys policies that another person approved.",
 		Permissions: with(readBase, PoliciesAuthor, PoliciesDeploy, DecisionsRead, AssistantUse)},
 	{ID: "approver", Name: "Independent approver", Privileged: true,
 		Description: "Approves or refuses policies, exceptions and changes that someone else proposed.",
-		Permissions: with(readBase, PoliciesApprove, ChangesApprove, DecisionsRead, AuditRead, MailRead, MailRelease, AIApprove)},
+		Permissions: with(readBase, PoliciesApprove, ChangesApprove, DecisionsRead, AuditRead, MailRead, MailRelease, AIApprove, ExposureConfirm)},
 	{ID: "change_operator", Name: "Change operator", Privileged: true,
 		Description: "Executes approved provider changes and verifies their effect.",
 		Permissions: with(readBase, ChangesPropose, ChangesExecute, CasesWork)},
