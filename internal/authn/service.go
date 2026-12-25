@@ -126,6 +126,9 @@ func (p *Principal) Actor() audit.Actor {
 	if p == nil {
 		return audit.Actor{Type: "anonymous", ID: "anonymous"}
 	}
+	if p.ID.IsNil() {
+		return audit.System // work that datactl does for itself
+	}
 	if p.Kind == "service" {
 		return audit.Actor{Type: "service", ID: ids.Format("svc", p.ID)}
 	}

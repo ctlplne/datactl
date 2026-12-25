@@ -76,7 +76,7 @@ func accuracy(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	eng := classify.NewEngine(classify.Options{Detectors: detect.Builtin(), Bundle: detect.BundleEvidence})
 	acc, err := qual.Measure(ctx, eng, f, *mode)
 	if err != nil {

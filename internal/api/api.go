@@ -558,7 +558,13 @@ func Middleware(log *slog.Logger, secure bool, next http.Handler) http.Handler {
 				}
 			}
 			if strings.HasPrefix(r.URL.Path, "/api/") {
-				log.InfoContext(r.Context(), "request", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+				// Gateways report every few seconds; their successful calls
+				// would bury what people did.
+				level := slog.LevelInfo
+				if strings.HasPrefix(r.URL.Path, "/api/v1/gateway/") && sw.status < 400 {
+					level = slog.LevelDebug
+				}
+				log.Log(r.Context(), level, "request", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
 			}
 		}()
 		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), requestIDKey, id)))

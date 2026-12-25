@@ -70,7 +70,7 @@ func (s *Service) CreateService(ctx context.Context, p *Principal, in ServiceInp
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO service_identities (tenant_id, id, kind, name, site_id, owner_user_id, token_hash, attributes, created_by, expires_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, p.Tenant.String(), id.String(), in.Kind, name, nilText(in.Site), nilText(in.Owner), crypto.HashToken(token), attrs, p.ID.String(), in.ExpiresAt); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, p.Tenant.String(), id.String(), in.Kind, name, nilText(in.Site), nilText(in.Owner), crypto.HashToken(token), attrs, nilText(p.ID), in.ExpiresAt); err != nil {
 			if _, dup := db.IsUnique(err); dup {
 				return fmt.Errorf("%w: a %s named %q already exists", ErrConflict, in.Kind, name)
 			}

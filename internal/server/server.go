@@ -1,0 +1,376 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/api"
+	"github.com/ctlplne/datactl/internal/audit"
+	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/classifiers"
+	"github.com/ctlplne/datactl/internal/classify/detect"
+	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/explorer"
+	"github.com/ctlplne/datactl/internal/gateway"
+	"github.com/ctlplne/datactl/internal/gatewayctl"
+	"github.com/ctlplne/datactl/internal/ids"
+	"github.com/ctlplne/datactl/internal/jobs"
+	"github.com/ctlplne/datactl/internal/keys"
+	"github.com/ctlplne/datactl/internal/netx"
+	"github.com/ctlplne/datactl/internal/parse"
+	"github.com/ctlplne/datactl/internal/parse/sandbox"
+	"github.com/ctlplne/datactl/internal/policies"
+	"github.com/ctlplne/datactl/internal/scan"
+	"github.com/ctlplne/datactl/internal/sources"
+	"github.com/ctlplne/datactl/internal/version"
+	"github.com/ctlplne/datactl/internal/webui"
+)
+
+// RegisterConnectors makes every built-in connector available. It is safe to
+// call once per process.
+var RegisterConnectors = sync.OnceFunc(func() {
+	postgres.Register()
+})
+
+// App is the assembled product.
+type App struct {
+	cfg     Config
+	log     *slog.Logger
+	db      *db.DB
+	keys    *keys.Manager
+	auth    *authn.Service
+	api     *api.API
+	handler http.Handler
+	runner  *jobs.Runner
+	sources *sources.Service
+	gwctl   *gatewayctl.Service
+	bus     *gatewayctl.Bus
+	inst    string
+	claimed chan struct{} // closed when the installation has an administrator
+}
+
+// New opens the database and wires the services. It serves nothing yet.
+func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*App, error) {
+	RegisterConnectors()
+	d, err := db.Open(ctx, cfg.Database.URL, db.Options{MaxConns: cfg.Database.MaxConns})
+	if err != nil {
+		return nil, err
+	}
+	km, err := keys.New(root)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{cfg: cfg, log: log, db: d, keys: km, claimed: make(chan struct{})}
+	a.auth = authn.New(d, km, authn.DefaultConfig(), nil)
+	loader := &classifiers.Loader{DB: d, Keys: km, Detectors: detect.Builtin(), Bundle: detect.BundleEvidence}
+	a.bus = gatewayctl.NewBus()
+	a.gwctl = &gatewayctl.Service{DB: d, Keys: km, Loader: loader, Bus: a.bus}
+	a.auth.OnServiceChange(a.gwctl.ServiceChanged)
+	host, _ := os.Hostname()
+	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Worker: host,
+		Observe: func(at netx.Attempt) {
+			if !at.Allowed {
+				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
+			}
+		}}
+	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
+	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec}
+	exp := &explorer.Service{DB: d, Classifiers: cls}
+	mux := http.NewServeMux()
+	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(),
+		Extensions: []api.Extension{a.sources, exp, cls, &policies.Service{DB: d}, a.gwctl}})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := d.Ping(c); err != nil {
+			http.Error(w, "the database does not answer", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("/", webui.Handler())
+	a.handler = api.WithRemote(cfg.proxies(), api.Middleware(log, cfg.Secure(), mux))
+	a.runner = jobs.NewRunner(d, log, jobs.Options{Owner: host + "/" + fmt.Sprint(os.Getpid()), Queues: []string{"default", "scan"}, Concurrency: cfg.Worker.Concurrency})
+	a.runner.Handle(scan.JobKind, exec.Handle)
+	inst, err := a.auth.Installation(ctx)
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	a.inst = inst.InstanceID
+	return a, nil
+}
+
+// API exposes the operation registry for documentation and tests.
+func (a *App) API() *api.API { return a.api }
+
+// Handler serves the console and API.
+func (a *App) Handler() http.Handler { return a.handler }
+
+// Close releases the database.
+func (a *App) Close() { a.db.Close() }
+
+// Authn exposes authentication for host commands.
+func (a *App) Authn() *authn.Service { return a.auth }
+
+// Run serves until ctx ends.
+func (a *App) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+	background := func(f func(context.Context)) {
+		wg.Add(1)
+		go func() { defer wg.Done(); f(ctx) }()
+	}
+	background(func(ctx context.Context) { a.bus.Listen(ctx, a.cfg.Database.URL, a.log) })
+	background(a.housekeeping)
+	if a.cfg.Worker.Enabled {
+		background(a.runner.Run)
+	}
+	if err := a.announceClaim(ctx); err != nil {
+		return err
+	}
+	background(a.awaitClaim)
+	srv := &http.Server{Addr: a.cfg.Listen, Handler: a.handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10,
+		ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelDebug)}
+	errs := make(chan error, 2)
+	ln, err := net.Listen("tcp", a.cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("cannot listen on %s: %w", a.cfg.Listen, err)
+	}
+	go func() {
+		if a.cfg.TLS.CertFile != "" {
+			srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+			errs <- srv.ServeTLS(ln, a.cfg.TLS.CertFile, a.cfg.TLS.KeyFile)
+			return
+		}
+		errs <- srv.Serve(ln)
+	}()
+	a.log.Info("datactl is ready", "console", a.cfg.PublicURL, "version", version.Get().Version, "instance", a.inst)
+	if a.cfg.Gateway.Listen != "" {
+		background(func(ctx context.Context) {
+			if err := a.localGateway(ctx); err != nil && ctx.Err() == nil {
+				a.log.Error("the built-in gateway stopped", "error", err)
+			}
+		})
+	}
+	var out error
+	select {
+	case <-ctx.Done():
+	case err := <-errs:
+		if !errors.Is(err, http.ErrServerClosed) {
+			out = err
+		}
+	}
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(stop)
+	wg.Wait()
+	return out
+}
+
+// awaitClaim closes claimed once somebody set the installation up, here or on
+// another server of the same database, and removes the used code.
+func (a *App) awaitClaim(ctx context.Context) {
+	for {
+		in, err := a.auth.Installation(ctx)
+		if err == nil && in.Claimed {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	if a.cfg.DataDir != "" {
+		if err := os.Remove(a.codeFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			a.log.Warn("the used setup code file could not be removed", "error", err)
+		}
+	}
+	close(a.claimed)
+}
+
+func (a *App) codeFile() string { return filepath.Join(a.cfg.DataDir, "setup-code") }
+
+// announceClaim prints the setup code while the installation has no
+// administrator. The code goes to a file that only the host can read and to
+// the terminal of the person who started datactl.
+func (a *App) announceClaim(ctx context.Context) error {
+	in, err := a.auth.Installation(ctx)
+	if err != nil || in.Claimed {
+		return err
+	}
+	code, err := a.auth.OpenClaim(ctx)
+	if err != nil {
+		return err
+	}
+	if a.cfg.DataDir != "" {
+		if err := os.WriteFile(a.codeFile(), []byte(code+"\n"), 0o600); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(os.Stderr, "\n  Set up datactl: open %s/setup\n  Setup code:     %s\n  The code works once and expires in 24 hours. Restart datactl for a new one.\n\n", a.cfg.PublicURL, code)
+	return nil
+}
+
+// housekeeping returns expired leases, schedules scans, signs audit
+// checkpoints and prepares partitions.
+func (a *App) housekeeping(ctx context.Context) {
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	last := time.Time{}
+	for {
+		if n, err := jobs.Sweep(ctx, a.db); err != nil && ctx.Err() == nil {
+			a.log.Warn("lease sweep failed", "error", err)
+		} else if n > 0 {
+			a.log.Warn("work was taken back from workers that stopped", "jobs", n)
+		}
+		signing := a.cfg.Checkpoints.Every > 0 && time.Since(last) >= a.cfg.Checkpoints.Every
+		for _, tenant := range a.tenants(ctx) {
+			if _, err := a.sources.Schedule(ctx, tenant, a.log); err != nil && ctx.Err() == nil {
+				a.log.Warn("scan schedule failed", "error", err)
+			}
+			if signing {
+				if err := a.checkpoint(ctx, tenant); err != nil && ctx.Err() == nil {
+					a.log.Error("audit checkpoint failed", "error", err)
+				}
+			}
+		}
+		if signing {
+			last = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (a *App) tenants(ctx context.Context) []ids.UUID {
+	var out []ids.UUID
+	err := a.db.Lookup(ctx, func(ctx context.Context, tx db.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT id::text FROM datactl.tenant_list() WHERE status = 'active'")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+			u, err := ids.ParseUUID(s)
+			if err != nil {
+				return err
+			}
+			out = append(out, u)
+		}
+		return rows.Err()
+	})
+	if err != nil && ctx.Err() == nil {
+		a.log.Warn("tenant list failed", "error", err)
+	}
+	return out
+}
+
+func (a *App) checkpoint(ctx context.Context, tenant ids.UUID) error {
+	var cp *audit.Checkpoint
+	var statement, sig string
+	err := a.db.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) (err error) {
+		if cp, err = audit.SignCheckpoint(ctx, tx, a.keys, tenant, a.inst); err != nil || cp == nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT statement, encode(signature, 'base64') FROM audit_checkpoints WHERE seq = $1", cp.Seq).Scan(&statement, &sig)
+	})
+	if err != nil || cp == nil || a.cfg.Checkpoints.Dir == "" {
+		return err
+	}
+	name := filepath.Join(a.cfg.Checkpoints.Dir, fmt.Sprintf("%s-%012d.checkpoint", cp.Tenant, cp.Seq))
+	return os.WriteFile(name, []byte(statement+"\n"+strings.ReplaceAll(sig, "\n", "")+"\n"), 0o600)
+}
+
+// localGateway runs an enforcement point in the same process for single-host
+// installations. It is an ordinary gateway: it enrols, fetches signed bundles
+// over HTTP and works from its own state.
+func (a *App) localGateway(ctx context.Context) error {
+	dir := filepath.Join(a.cfg.DataDir, "gateway")
+	token, err := a.gatewayToken(ctx, dir)
+	if err != nil || token == "" {
+		return err
+	}
+	server := a.cfg.PublicURL
+	if _, port, err := net.SplitHostPort(a.cfg.Listen); err == nil && a.cfg.TLS.CertFile == "" {
+		server = "http://127.0.0.1:" + port
+	}
+	g, err := gateway.New(gateway.Config{ServerURL: server, Token: token, StateDir: dir, PublicURL: "http://" + a.cfg.Gateway.Listen, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Log: a.log.With("role", "gateway")})
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Addr: a.cfg.Gateway.Listen, Handler: g, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(a.log.Handler(), slog.LevelDebug)}
+	ln, err := net.Listen("tcp", a.cfg.Gateway.Listen)
+	if err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); g.Run(ctx) }()
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(c)
+	}()
+	a.log.Info("the built-in gateway listens", "address", "http://"+a.cfg.Gateway.Listen)
+	err = srv.Serve(ln)
+	<-done
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// gatewayToken enrols the built-in gateway in the platform tenant after the
+// installation was claimed.
+func (a *App) gatewayToken(ctx context.Context, dir string) (string, error) {
+	path := filepath.Join(dir, "token")
+	if b, err := os.ReadFile(path); err == nil {
+		return strings.TrimSpace(string(b)), nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	select {
+	case <-ctx.Done():
+		return "", nil
+	case <-a.claimed:
+	}
+	tenants := a.tenants(ctx)
+	if len(tenants) == 0 {
+		return "", errors.New("no tenant for the built-in gateway")
+	}
+	p := &authn.Principal{Kind: "user", Tenant: tenants[0], ID: ids.Nil}
+	_, token, err := a.gwctl.CreateGateway(ctx, p, a.auth, "built-in", "default")
+	if err != nil {
+		return "", err
+	}
+	return token, os.WriteFile(path, []byte(token+"\n"), 0o600)
+}
+
+// Connectors lists the connectors of this build.
+func Connectors() []connector.Descriptor {
+	RegisterConnectors()
+	return connector.Descriptors()
+}

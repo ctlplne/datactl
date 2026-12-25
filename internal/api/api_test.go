@@ -2,9 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
-	"flag"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -109,50 +107,5 @@ func TestStepUpIsRequiredForSensitiveActions(t *testing.T) {
 	bot.Must("GET", "/api/v1/users", nil, nil)
 	if status, code := bot.Do("POST", "/api/v1/users", map[string]any{"email": "x@halden.example", "name": "X", "roles": []any{}}, nil); status != http.StatusForbidden || code != "step_up_required" {
 		t.Fatalf("a token performed a step-up action: %d %s", status, code)
-	}
-}
-
-func TestPublicSurfaceIsExactlyThis(t *testing.T) {
-	e := apitest.New(t, nil)
-	var public, ids []string
-	for _, r := range e.API.Routes() {
-		if r.Access == "public" {
-			public = append(public, r.ID)
-		}
-		if slices.Contains(ids, r.ID) {
-			t.Errorf("duplicate operation id %s", r.ID)
-		}
-		ids = append(ids, r.ID)
-	}
-	slices.Sort(public)
-	want := []string{"accept-invite", "claim-installation", "get-installation", "sign-in"}
-	if !slices.Equal(public, want) {
-		t.Fatalf("public operations are %v, want %v", public, want)
-	}
-}
-
-var update = flag.Bool("update", false, "rewrite api/openapi.json")
-
-func TestPublishedOpenAPIIsCurrent(t *testing.T) {
-	e := apitest.New(t, nil)
-	doc := e.API.OpenAPI()
-	doc.Info.Version = "v1"
-	got, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got = append(got, '\n')
-	const path = "../../api/openapi.json"
-	if *update {
-		if err := os.MkdirAll("../../api", 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(path)
-	if err != nil || string(want) != string(got) {
-		t.Fatalf("api/openapi.json is out of date; run go test ./internal/api -run OpenAPI -update (%v)", err)
 	}
 }
