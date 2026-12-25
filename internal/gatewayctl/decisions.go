@@ -158,6 +158,8 @@ type DecisionSummary struct {
 	Classes       []string        `json:"classes"`
 	Tier          string          `json:"tier"`
 	Observed      []string        `json:"observed"`
+	Policy        string          `json:"policy" doc:"The id of the policy document that was in force on the gateway"`
+	PolicyRev     int64           `json:"policy_revision" doc:"The revision that decided"`
 	Record        json.RawMessage `json:"record,omitempty" doc:"Full facts and explanation; only for a single decision"`
 }
 
@@ -192,7 +194,7 @@ func (s *Service) listDecisions(ctx context.Context, tx db.Tx, f DecisionFilter)
 		to = &f.To
 	}
 	rows, err := tx.Query(ctx, `SELECT d.id::text, d.at, COALESCE(g.name,''), d.channel, d.action, d.outcome, d.mode, d.subject_id, COALESCE(a.name, d.subject_id), d.on_behalf_of, d.purpose,
-		COALESCE(t.name, d.record->'request'->'destination'->>'kind', ''), d.destination_id, d.rule_id, d.code, d.classes, d.max_tier, d.observed, `+rec+`
+		COALESCE(t.name, d.record->'request'->'destination'->>'kind', ''), d.destination_id, d.rule_id, d.code, d.classes, d.max_tier, d.observed, d.policy_set, d.policy_revision, `+rec+`
 		FROM decisions d LEFT JOIN service_identities g ON g.id = d.gateway_id
 		LEFT JOIN service_identities a ON a.id = datactl.id_from_text(d.subject_id)
 		LEFT JOIN destinations t ON t.id = datactl.id_from_text(d.destination_id)
@@ -208,7 +210,7 @@ func (s *Service) listDecisions(ctx context.Context, tx db.Tx, f DecisionFilter)
 		var d DecisionSummary
 		var id string
 		var record []byte
-		if err := rows.Scan(&id, &d.At, &d.Gateway, &d.Channel, &d.Action, &d.Outcome, &d.Mode, &d.SubjectID, &d.SubjectName, &d.OnBehalfOf, &d.Purpose, &d.Destination, &d.DestinationID, &d.RuleID, &d.Code, &d.Classes, &d.Tier, &d.Observed, &record); err != nil {
+		if err := rows.Scan(&id, &d.At, &d.Gateway, &d.Channel, &d.Action, &d.Outcome, &d.Mode, &d.SubjectID, &d.SubjectName, &d.OnBehalfOf, &d.Purpose, &d.Destination, &d.DestinationID, &d.RuleID, &d.Code, &d.Classes, &d.Tier, &d.Observed, &d.Policy, &d.PolicyRev, &record); err != nil {
 			return nil, err
 		}
 		u, err := ids.ParseUUID(id)

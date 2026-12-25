@@ -3836,6 +3836,13 @@ export interface components {
             observed: string[];
             on_behalf_of?: string;
             outcome: string;
+            /** @description The id of the policy document that was in force on the gateway */
+            policy: string;
+            /**
+             * Format: int64
+             * @description The revision that decided
+             */
+            policy_revision: number;
             purpose?: string;
             /** @description Full facts and explanation; only for a single decision */
             record?: unknown;

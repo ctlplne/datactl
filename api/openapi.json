@@ -4312,6 +4312,15 @@
           "outcome": {
             "type": "string"
           },
+          "policy": {
+            "description": "The id of the policy document that was in force on the gateway",
+            "type": "string"
+          },
+          "policy_revision": {
+            "description": "The revision that decided",
+            "format": "int64",
+            "type": "integer"
+          },
           "purpose": {
             "type": "string"
           },
@@ -4345,7 +4354,9 @@
           "code",
           "classes",
           "tier",
-          "observed"
+          "observed",
+          "policy",
+          "policy_revision"
         ],
         "type": "object"
       },
