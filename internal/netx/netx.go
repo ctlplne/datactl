@@ -55,6 +55,29 @@ func (r Rule) matches(host string, port int) bool {
 	return rh == h
 }
 
+// Covers reports whether everything that other permits is permitted by r too.
+func (r Rule) Covers(other Rule) bool {
+	if r.Port != 0 && r.Port != other.Port {
+		return false
+	}
+	a, b := strings.ToLower(strings.TrimSuffix(r.Host, ".")), strings.ToLower(strings.TrimSuffix(other.Host, "."))
+	if a == b {
+		return true
+	}
+	if suffix, ok := strings.CutPrefix(a, "*."); ok {
+		return strings.HasSuffix(strings.TrimPrefix(b, "*."), "."+suffix)
+	}
+	wide, err := netip.ParsePrefix(a)
+	if err != nil {
+		return false
+	}
+	if narrow, err := netip.ParsePrefix(b); err == nil {
+		return narrow.Bits() >= wide.Bits() && wide.Contains(narrow.Addr())
+	}
+	addr, err := netip.ParseAddr(b)
+	return err == nil && wide.Contains(addr.Unmap())
+}
+
 // Attempt describes one outbound connection attempt.
 type Attempt struct {
 	At      time.Time

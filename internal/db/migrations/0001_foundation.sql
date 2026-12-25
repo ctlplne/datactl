@@ -193,7 +193,11 @@ CREATE TABLE datactl.sites (
   id          uuid NOT NULL,
   name        text NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
   region      text NOT NULL DEFAULT '',
-  detail      text NOT NULL DEFAULT 'full' CHECK (detail IN ('full','opaque_names','summary_only')),
+  -- Who reads the sources of the site: the servers themselves, or workers that
+  -- run there and connect to the server.
+  read_by     text NOT NULL DEFAULT 'server' CHECK (read_by IN ('server','workers')),
+  -- What workers tell about names of objects, fields and accounts.
+  detail      text NOT NULL DEFAULT 'full' CHECK (detail IN ('full','opaque_names')),
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, name)
@@ -577,7 +581,7 @@ BEGIN
            row_number() OVER (PARTITION BY j.tenant_id ORDER BY j.priority, j.run_at, j.id) AS place
     FROM datactl.jobs j
     WHERE j.state = 'queued' AND j.queue = ANY (p_queues) AND j.run_at <= now()
-      AND (p_site IS NULL AND j.site_id IS NULL OR j.site_id = p_site)
+      AND (p_site IS NULL OR j.site_id = p_site)
   ), chosen AS (
     SELECT r.tenant_id, r.id FROM ready r LEFT JOIN running x ON x.tenant_id = r.tenant_id
     ORDER BY COALESCE(x.n, 0) + r.place, r.place LIMIT least(greatest(p_limit, 0), 100)

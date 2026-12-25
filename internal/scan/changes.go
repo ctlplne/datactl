@@ -10,6 +10,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/inventory"
+	"github.com/ctlplne/datactl/internal/reader"
 )
 
 // Some providers keep a feed of changes. A complete listing first remembers a
@@ -24,7 +25,7 @@ import (
 // position remembers the place in the feed before a listing begins. An
 // interrupted listing keeps the first place that it took.
 func (r *run) position(ctx context.Context, s connector.Session) error {
-	d, ok := s.(connector.DeltaReader)
+	d, ok := connector.As[connector.DeltaReader](s)
 	if !ok {
 		return nil
 	}
@@ -42,7 +43,7 @@ func (r *run) position(ctx context.Context, s connector.Session) error {
 			return err
 		}
 		// The listing is worth the same without it. The next scan lists again.
-		r.counts.FeedProblem = clip(err.Error(), 300)
+		r.counts.FeedProblem = reader.Clip(err.Error(), 300)
 		return nil
 	}
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
@@ -54,7 +55,7 @@ func (r *run) position(ctx context.Context, s connector.Session) error {
 // changes stores what the provider reports since the last look. It returns
 // false when only a complete listing can tell what is there.
 func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
-	d, ok := s.(connector.DeltaReader)
+	d, ok := connector.As[connector.DeltaReader](s)
 	var from string
 	if err := r.x.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
 		return tx.QueryRow(ctx, "SELECT CASE WHEN discovered_at IS NULL THEN '' ELSE delta_cursor END FROM sources WHERE id = $1", r.src.ID.String()).Scan(&from)
@@ -116,7 +117,7 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 		err = flush()
 	}
 	if err != nil {
-		return false, classifyError(err)
+		return false, reader.Explain(err)
 	}
 	var children, parents []string
 	for child, parent := range within {
@@ -163,7 +164,7 @@ func (r *run) forgetPosition(ctx context.Context) error {
 // else about access waits for the next complete collection, and access_at keeps
 // saying when that was.
 func (r *run) changedAccess(ctx context.Context, s connector.Session, refs []connector.Ref) error {
-	ar, ok := s.(connector.ObjectAccessReader)
+	ar, ok := connector.As[connector.ObjectAccessReader](s)
 	if !ok || len(refs) == 0 {
 		return nil
 	}
@@ -187,10 +188,10 @@ func (r *run) changedAccess(ctx context.Context, s connector.Session, refs []con
 		})
 		incomplete := errors.Is(err, connector.ErrIncomplete)
 		if err != nil && !incomplete {
-			return classifyError(err)
+			return reader.Explain(err)
 		}
 		if incomplete {
-			r.counts.AccessIncomplete = clip(err.Error(), 300)
+			r.counts.AccessIncomplete = reader.Clip(err.Error(), 300)
 		}
 		if err := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
 			at, err := r.x.Clock(ctx, tx)

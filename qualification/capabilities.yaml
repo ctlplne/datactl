@@ -610,6 +610,35 @@ capabilities:
     unproven: "Not every list, count, search and export of the API has its own two-tenant test. No independent security review."
 
   # Sources
+  - id: sources.sites
+    title: "Read the sources of another site by workers that run there, without sending content"
+    section: "6"
+    stage: D7
+    roles: [tenant_admin]
+    status: implemented
+    evidence: none
+    counterpart: "a worker process and the server in one test, with folders and an in-memory estate"
+    surfaces:
+      api: [list-sites, create-site, update-site, list-workers, worker-take-call, worker-send-frame, worker-get-rules]
+      cli: ["datactl worker"]
+      docs: [docs/operators/workers.md]
+    proof:
+      - test: internal/worker.TestAWorkerFindsWhatTheServerWouldFind
+        asserts: "the same folder read by the server and by a worker gives the same inventory, findings, places and copies, and no value of it is in anything that went over the line"
+        kind: real
+      - test: internal/worker.TestAnotherWorkerGoesOnWhereOneWasLost
+        asserts: "a worker is cut off in the middle of a listing; another one finishes the scan with every object once"
+        kind: stand_in
+      - test: internal/worker.TestOnlyAWorkerOfTheSiteGetsItsWork
+        asserts: "a worker of another site, a gateway, a person and a second process get no step and cannot answer one"
+        kind: real
+      - test: internal/worker.TestChangesNeedTheConsentOfTheSite
+        asserts: "a reviewed change is refused by a worker whose operator does not allow changes, which never learns the password for them, and is carried out by one that does"
+        kind: stand_in
+      - test: internal/worker.TestTheHostOfAWorkerDecides
+        asserts: "folders, files and destinations that the worker's operator did not allow are refused whatever the server says"
+        kind: stand_in
+    unproven: "Not run over a real network between two sites, not at scale, and not with workers of another version. Logs in folders or buckets and the search for AI systems in files are not read by workers."
   - id: sources.manage
     title: "Add, check, activate, scan and retire a source with stored or referenced credentials"
     section: "6"

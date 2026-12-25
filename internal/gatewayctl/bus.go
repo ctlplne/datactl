@@ -82,8 +82,12 @@ func (b *Bus) listen(ctx context.Context, dsn string) error {
 		return err
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	if _, err := conn.Exec(ctx, "LISTEN datactl_bundle"); err != nil {
-		return err
+	// Bundles, and the steps of workers at other sites. Keys of one kind never
+	// look like keys of the other.
+	for _, channel := range []string{"datactl_bundle", "datactl_worker"} {
+		if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
+			return err
+		}
 	}
 	b.wakeAll() // something may have changed while we were away
 	for {

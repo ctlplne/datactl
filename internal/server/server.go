@@ -61,6 +61,7 @@ import (
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
 	"github.com/ctlplne/datactl/internal/policies"
+	"github.com/ctlplne/datactl/internal/remote"
 	"github.com/ctlplne/datactl/internal/scan"
 	"github.com/ctlplne/datactl/internal/sources"
 	"github.com/ctlplne/datactl/internal/stewards"
@@ -111,6 +112,8 @@ type App struct {
 	notify   *notify.Service
 	gwctl    *gatewayctl.Service
 	bus      *gatewayctl.Bus
+	remote   *remote.Hub
+	away     *jobs.Runner // waits for workers of other sites
 	inst     string
 	node     string        // stays the same across restarts of this data directory
 	claimed  chan struct{} // closed when the installation has an administrator
@@ -167,6 +170,8 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		}
 		return look(ctx, tx, tenant, source)
 	}
+	a.remote = &remote.Hub{DB: d, Keys: km, Log: log, Bus: a.bus, Rules: loader.Export, Load: scan.LoadSource, Binding: scan.SecretBinding}
+	exec.Sites = a.remote
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec, Secrets: cfg.Place()}
 	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
@@ -217,10 +222,10 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	} else if st.Held {
 		log.Warn("this installation was restored from a backup and is held; sign in as a platform administrator to finish the restore", "backup_of", st.From)
 	}
-	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
+	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.remote.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held, KeysChanged: a.gwctl.KeysChanged,
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
+		Extensions: []api.Extension{a.sources, a.remote, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -244,6 +249,9 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 			return nil
 		}})
 	a.runner.Handle(scan.JobKind, exec.Handle)
+	// These wait for workers and do little here, so many fit side by side.
+	a.away = jobs.NewRunner(d, log, jobs.Options{Owner: a.node + "/" + ids.New().String(), Queues: []string{scan.QueueAway}, Concurrency: 64})
+	a.away.Handle(scan.JobKind, exec.Handle)
 	for kind, h := range a.changes.Handlers() {
 		a.runner.Handle(kind, h)
 	}
@@ -323,6 +331,7 @@ func (a *App) Run(ctx context.Context) error {
 			a.log.Warn("continuing work that was interrupted when this node stopped", "jobs", n)
 		}
 		background(a.runner.Run)
+		background(a.away.Run)
 	}
 	if err := a.announceClaim(ctx); err != nil {
 		return err
@@ -443,6 +452,9 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.changes.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("changes could not be tidied", "error", err)
+			}
+			if err := a.remote.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("what is left of the steps of workers could not be tidied", "error", err)
 			}
 			if _, err := a.owners.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("ownership could not be tidied", "error", err)

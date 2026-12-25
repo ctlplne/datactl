@@ -3,20 +3,13 @@
 package scan
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
-	"io"
 	"log/slog"
-	"math"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/classify"
@@ -29,22 +22,47 @@ import (
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/parse"
+	"github.com/ctlplne/datactl/internal/reader"
 	"github.com/ctlplne/datactl/internal/secretref"
 )
 
-// JobKind is the queue name of a scan.
+// JobKind is the kind of the job of a scan.
 const JobKind = "source.scan"
+
+// QueueAway is the queue of scans that workers of other sites carry out. The
+// server only waits for them, so many can be under way at the same time.
+const QueueAway = "scan-away"
 
 // Payload names the scan to run.
 type Payload struct {
 	Scan string `json:"scan"`
 }
 
-// Parser turns bytes into segments. Production uses the sandboxed child.
-type Parser func(ctx context.Context, name string, r io.Reader, lim parse.Limits, sink parse.Sink) (parse.Result, error)
-
 // EngineFor builds the classification engine with a tenant's rules.
 type EngineFor func(ctx context.Context, tenant ids.UUID) (*classify.Engine, error)
+
+// Source is the configuration a scan needs.
+type Source = reader.Source
+
+// Secret is a credential of a source.
+type Secret = reader.Secret
+
+// ErrNoChanger means that a source cannot be changed.
+var ErrNoChanger = reader.ErrNoChanger
+
+// Sites reaches the sources of sites that workers read.
+type Sites interface {
+	Open(ctx context.Context, tenant ids.UUID, src Source) (connector.Session, error)
+	OpenChanger(ctx context.Context, tenant ids.UUID, src Source) (connector.Changer, error)
+}
+
+var errAway = jobs.Permanent(&jobs.Coded{Code: "read_by_workers", Text: "the workers of its site read this source, not this process"})
+
+// inspecting is a session whose other end looks at content by itself.
+type inspecting interface {
+	Engine() string
+	Inspect(ctx context.Context, items []reader.Item, emit func(reader.Result) error) error
+}
 
 // Executor runs scans.
 type Executor struct {
@@ -52,13 +70,15 @@ type Executor struct {
 	Keys    *keys.Manager
 	Log     *slog.Logger
 	Engine  EngineFor
-	Parse   Parser
+	Parse   reader.Parser
 	Limits  parse.Limits
 	Observe netx.Observer // receives every outbound connection attempt
 	Worker  string
 	// Secrets is where references to secrets outside datactl may lead on the
 	// host of this worker.
 	Secrets secretref.Place
+	// Sites opens what this process does not reach itself; optional.
+	Sites Sites
 	// AfterAccess runs in the transaction that completes a permission
 	// collection, for example to link accounts with people.
 	AfterAccess func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
@@ -67,25 +87,6 @@ type Executor struct {
 	AfterScan func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
 	// Now allows tests to control time.
 	Now func() time.Time
-}
-
-// Source is the configuration a scan needs.
-type Source struct {
-	ID       ids.UUID
-	Kind     string
-	Name     string
-	Settings map[string]string
-	Scope    connector.Scope
-	Budget   connector.Budget
-	ReadMode string
-	Secrets  map[string]Secret
-}
-
-// Secret is either sealed with the tenant key or a reference resolved on the
-// worker host.
-type Secret struct {
-	Sealed    []byte
-	Reference string
 }
 
 // Counts reports progress and outcome. Every object listed ends in exactly one
@@ -220,8 +221,10 @@ func (r *run) begin(ctx context.Context) error {
 // LoadSource reads what a session needs to connect.
 func LoadSource(ctx context.Context, tx db.Tx, s *Source) error {
 	var settings, scope, budget []byte
-	if err := tx.QueryRow(ctx, "SELECT kind, name, settings, scope, budget, read_mode FROM sources WHERE id = $1 AND status <> 'retired'", s.ID.String()).
-		Scan(&s.Kind, &s.Name, &settings, &scope, &budget, &s.ReadMode); err != nil {
+	var site *string
+	if err := tx.QueryRow(ctx, `SELECT s.kind, s.name, s.settings, s.scope, s.budget, s.read_mode, s.site_id::text, COALESCE(t.read_by = 'workers', false), COALESCE(t.detail = 'opaque_names', false)
+		FROM sources s LEFT JOIN sites t ON t.id = s.site_id WHERE s.id = $1 AND s.status <> 'retired'`, s.ID.String()).
+		Scan(&s.Kind, &s.Name, &settings, &scope, &budget, &s.ReadMode, &site, &s.Away, &s.Opaque); err != nil {
 		if db.IsNoRows(err) {
 			return jobs.Permanent(&jobs.Coded{Code: "source_retired", Text: "the source is retired or gone"})
 		}
@@ -237,6 +240,12 @@ func LoadSource(ctx context.Context, tx db.Tx, s *Source) error {
 		}
 	}
 	s.Budget = spec.Budget()
+	if site != nil {
+		var err error
+		if s.Site, err = ids.ParseUUID(*site); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, "SELECT key, sealed, COALESCE(reference,'') FROM source_secrets WHERE source_id = $1", s.ID.String())
 	if err != nil {
 		return err
@@ -261,47 +270,28 @@ func SecretBinding(source ids.UUID, key string) string {
 
 // Connect opens a session for a source with an egress policy limited to the
 // destinations the connector declares.
-func (x *Executor) Connect(ctx context.Context, tenant ids.UUID, src Source) (connector.Session, connector.Connector, error) {
-	c, ok := connector.Lookup(src.Kind)
-	if !ok {
-		return nil, nil, jobs.Permanent(&jobs.Coded{Code: "unknown_connector", Text: "this version has no connector for " + src.Kind})
+func (x *Executor) Connect(ctx context.Context, tenant ids.UUID, src Source) (connector.Session, error) {
+	if src.Away {
+		if x.Sites == nil {
+			return nil, errAway
+		}
+		return x.Sites.Open(ctx, tenant, src)
+	}
+	c, err := reader.Known(src.Kind)
+	if err != nil {
+		return nil, err
 	}
 	cfg, err := x.config(ctx, tenant, src, c, "source")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	s, err := c.Open(ctx, cfg)
 	if err != nil {
-		return nil, nil, classifyError(err)
+		return nil, reader.Explain(err)
 	}
-	return s, c, nil
+	return s, nil
 }
 
-// Lent refuses settings that use more of the host than its operator lends to
-// the organisation.
-func Lent(place secretref.Place, d connector.Descriptor, settings map[string]string) error {
-	for _, u := range d.HostUses(settings) {
-		var err error
-		switch u.Kind {
-		case connector.HostFolders:
-			err = place.Folder(u.Value)
-		case connector.HostEndpoint:
-			err = place.TokenService(u.Value)
-		case connector.HostIdentity:
-			err = place.Identity()
-		default:
-			err = place.Check("file:" + u.Value)
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", u.Title, err)
-		}
-	}
-	return nil
-}
-
-// config is the only way to a configuration that opens a source, so whatever
-// the settings use of the host is checked here every time, also when they were
-// saved before the operator changed what is lent.
 func (x *Executor) config(ctx context.Context, tenant ids.UUID, src Source, c connector.Connector, purpose string) (connector.Config, error) {
 	var place secretref.Place
 	if err := x.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) (err error) {
@@ -310,41 +300,21 @@ func (x *Executor) config(ctx context.Context, tenant ids.UUID, src Source, c co
 	}); err != nil {
 		return connector.Config{}, err
 	}
-	if err := Lent(place, c.Descriptor(), src.Settings); err != nil {
-		return connector.Config{}, jobs.Permanent(&jobs.Coded{Code: "host_refused", Text: clip(err.Error(), 300)})
-	}
-	policy := netx.NewPolicy()
-	policy.Observe(x.Observe)
-	if place.Guest != "" {
-		policy.Shield(netx.OfTheHost)
-	}
-	cfg := connector.Config{SourceID: ids.Format("src", src.ID), Settings: src.Settings, Budget: src.Budget, Net: policy, Secrets: x.secrets(tenant, src, place),
-		Own: place.Own, ReadFile: func(_ context.Context, path string) ([]byte, error) { return place.File(path) }}
-	rules, err := c.Endpoints(cfg)
-	if err != nil {
-		return cfg, jobs.Permanent(&jobs.Coded{Code: "invalid_settings", Text: err.Error()})
-	}
-	for i := range rules {
-		rules[i].Purpose = purpose + " " + cfg.SourceID
-	}
-	policy.Set(rules)
-	return cfg, nil
+	return reader.Host{Place: place, Observe: x.Observe}.Config(src, c, purpose, x.secrets(tenant, src, place))
 }
-
-// ErrNoChanger means that a source cannot be changed: its connector does not
-// support it, or no account for changes is configured.
-var ErrNoChanger = errors.New("scan: this source has no account for changes")
 
 // ConnectChanger opens a session with the account that makes reviewed changes.
 // Only the change contract calls it.
 func (x *Executor) ConnectChanger(ctx context.Context, tenant ids.UUID, src Source) (connector.Changer, error) {
-	c, ok := connector.Lookup(src.Kind)
-	if !ok {
-		return nil, ErrNoChanger
+	if src.Away {
+		if x.Sites == nil {
+			return nil, errAway
+		}
+		return x.Sites.OpenChanger(ctx, tenant, src)
 	}
-	o, ok := c.(connector.ChangeOpener)
-	if !ok || src.Settings["change_user"] == "" {
-		return nil, ErrNoChanger
+	c, o, err := reader.Changes(src)
+	if err != nil {
+		return nil, err
 	}
 	cfg, err := x.config(ctx, tenant, src, c, "change of source")
 	if err != nil {
@@ -360,7 +330,7 @@ func (x *Executor) CollectAccess(ctx context.Context, tenant, source ids.UUID) (
 	if err := x.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error { return LoadSource(ctx, tx, &src) }); err != nil {
 		return time.Time{}, err
 	}
-	s, _, err := x.Connect(ctx, tenant, src)
+	s, err := x.Connect(ctx, tenant, src)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -391,24 +361,8 @@ func (x *Executor) secrets(tenant ids.UUID, src Source, place secretref.Place) f
 	}
 }
 
-func classifyError(err error) error {
-	switch {
-	case errors.Is(err, connector.ErrDenied):
-		return &jobs.Coded{Code: "access_denied", Text: "the source refused the configured identity"}
-	case errors.Is(err, netx.ErrNotAllowed):
-		return jobs.Permanent(&jobs.Coded{Code: "egress_refused", Text: "the connector tried to reach a destination that is not part of its settings"})
-	case errors.Is(err, context.DeadlineExceeded):
-		return &jobs.Coded{Code: "timeout", Text: "the source did not answer in time"}
-	}
-	var c *jobs.Coded
-	if errors.As(err, &c) {
-		return err
-	}
-	return &jobs.Coded{Code: "source_error", Text: clip(err.Error(), 300)}
-}
-
 func (r *run) execute(ctx context.Context) error {
-	s, _, err := r.x.Connect(ctx, r.tenant, r.src)
+	s, err := r.x.Connect(ctx, r.tenant, r.src)
 	if err != nil {
 		return err
 	}
@@ -450,7 +404,7 @@ func (r *run) note(s connector.Session) {
 	}
 	for _, v := range n.Notes() {
 		if len(r.counts.Notes) < 20 && !slices.Contains(r.counts.Notes, v) {
-			r.counts.Notes = append(r.counts.Notes, clip(v, 300))
+			r.counts.Notes = append(r.counts.Notes, reader.Clip(v, 300))
 		}
 	}
 }
@@ -494,7 +448,7 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 		err = flush("")
 	}
 	if err != nil {
-		return classifyError(err)
+		return reader.Explain(err)
 	}
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
 		d, err := inventory.FinishListing(ctx, tx, r.src.ID, r.start)
@@ -515,13 +469,13 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 }
 
 func (r *run) access(ctx context.Context, s connector.Session) error {
-	if _, ok := s.(connector.AccessReader); !ok {
+	if _, ok := connector.As[connector.AccessReader](s); !ok {
 		return nil
 	}
 	r.counts.AccessSupported = true
 	_, err := r.collect(ctx, s)
 	if errors.Is(err, connector.ErrIncomplete) {
-		r.counts.AccessIncomplete = clip(err.Error(), 300) // keep going and report the gap
+		r.counts.AccessIncomplete = reader.Clip(err.Error(), 300) // keep going and report the gap
 		return nil
 	}
 	return err
@@ -530,7 +484,7 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 // collect reads all permissions once. An error that wraps ErrIncomplete means
 // that what was read is stored and that the rest is unknown.
 func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, error) {
-	ar, ok := s.(connector.AccessReader)
+	ar, ok := connector.As[connector.AccessReader](s)
 	if !ok {
 		return time.Time{}, jobs.Permanent(&jobs.Coded{Code: "access_unsupported", Text: "this connector does not read permissions"})
 	}
@@ -612,7 +566,7 @@ func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, erro
 		})
 	}
 	if err != nil && !incomplete {
-		return at, classifyError(err)
+		return at, reader.Explain(err)
 	}
 	return at, err
 }
@@ -628,15 +582,36 @@ func (x *Executor) Clock(ctx context.Context, tx db.Tx) (at time.Time, err error
 }
 
 func (r *run) content(ctx context.Context, s connector.Session) error {
-	eng, err := r.x.Engine(ctx, r.tenant)
-	if err != nil {
-		return err
+	// Content is looked at here, or where the source is.
+	var version string
+	var look func(ctx context.Context, items []reader.Item, emit func(reader.Result) error) error
+	if far, ok := s.(inspecting); ok {
+		version, look = far.Engine(), far.Inspect
+	} else {
+		eng, err := r.x.Engine(ctx, r.tenant)
+		if err != nil {
+			return err
+		}
+		version = eng.Version()
+		here := reader.Inspector{Engine: eng, Parse: r.x.Parse, Limits: r.x.Limits}
+		look = func(ctx context.Context, items []reader.Item, emit func(reader.Result) error) error {
+			for _, it := range items {
+				found, err := here.Inspect(ctx, s, r.src.ReadMode, it)
+				if err != nil {
+					return err
+				}
+				if err := emit(found); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 	}
 	var after inventory.ContentCursor
 	for {
 		var items []inventory.Pending
 		if err := r.x.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) (err error) {
-			items, after, err = inventory.NextContent(ctx, tx, r.src.ID, eng.Version(), r.start, after, 100)
+			items, after, err = inventory.NextContent(ctx, tx, r.src.ID, version, r.start, after, 100)
 			return err
 		}); err != nil {
 			return err
@@ -644,11 +619,16 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 		if len(items) == 0 {
 			break
 		}
-		for _, it := range items {
-			ins, err := r.inspect(ctx, s, eng, it)
+		ask := make([]reader.Item, len(items))
+		for i, it := range items {
+			ask[i] = item(it)
+		}
+		if err := look(ctx, ask, func(found reader.Result) error {
+			object, err := ids.ParseUUID(found.ID)
 			if err != nil {
 				return err
 			}
+			ins := r.inspection(object, found)
 			if err := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
 				n, err := inventory.RecordInspection(ctx, tx, r.tenant, r.src.ID, r.scan, r.start, ins)
 				if err != nil {
@@ -660,6 +640,9 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 				return err
 			}
 			r.counts.Inspected[ins.State]++
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
@@ -668,231 +651,23 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 	})
 }
 
-// Sample limits. A full read removes the row and byte caps.
-const (
-	sampleRows      = 1000
-	sampleBytes     = 8 << 20
-	maxValueBytes   = 256 << 10
-	inspectDeadline = 10 * time.Minute
-)
-
-// inspect reads and classifies one object. A failure of one object becomes its
-// state; only cancellation and loss of the whole source stop the scan.
-func (r *run) inspect(ctx context.Context, s connector.Session, eng *classify.Engine, it inventory.Pending) (inventory.Inspection, error) {
-	ctx, cancel := context.WithTimeout(ctx, inspectDeadline)
-	defer cancel()
-	out := inventory.Inspection{Object: it.ID, Revision: it.Revision, EngineVersion: eng.Version(), Detail: map[string]any{}}
-	plan := connector.ReadPlan{Mode: r.src.ReadMode}
-	if r.src.ReadMode == "sample" {
-		plan.MaxRows, plan.MaxBytes = sampleRows, sampleBytes
-	}
-	plan.Seed = seed(it.ID)
-	sim := newSimilarity()
-	var err error
-	switch {
-	case len(it.Columns) > 0:
-		err = r.inspectTable(ctx, s, eng, it, plan, sim, &out)
-	default:
-		err = r.inspectObject(ctx, s, eng, it, plan, sim, &out)
-	}
-	if err == nil {
-		for _, b := range sim.bands() {
-			out.Similar = append(out.Similar, r.lookup.Lookup("similar-content", string(b)))
-		}
-		return out, nil
-	}
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.DeadlineExceeded) {
-		return out, cause
-	}
-	switch {
-	case errors.Is(err, connector.ErrDenied):
-		out.State, out.Reason = "denied", "permission_denied"
-	case errors.Is(err, connector.ErrNotFound):
-		out.State, out.Reason = "failed", "gone_before_inspection"
-	case errors.Is(err, context.DeadlineExceeded):
-		out.State, out.Reason = "failed", "timeout"
-	default:
-		var c *jobs.Coded
-		if errors.As(err, &c) {
-			return out, err
-		}
-		out.State, out.Reason = "failed", "read_error"
-		out.Detail["error"] = clip(err.Error(), 200)
-	}
-	return out, nil
+func item(p inventory.Pending) reader.Item {
+	return reader.Item{ID: p.ID.String(), Ref: p.Ref, Name: p.Name, Size: p.Size, Columns: p.Columns, Revision: p.Revision}
 }
 
-func (r *run) inspectTable(ctx context.Context, s connector.Session, eng *classify.Engine, it inventory.Pending, plan connector.ReadPlan, sim *similarity, out *inventory.Inspection) error {
-	tr, ok := s.(connector.TableReader)
-	if !ok {
-		out.State, out.Reason = "unsupported", "connector_reads_metadata_only"
-		return nil
+// inspection prepares what was found for the inventory. Digests of content are
+// stored under a key of the organisation.
+func (r *run) inspection(object ids.UUID, f reader.Result) inventory.Inspection {
+	r.counts.RowsRead += f.Rows
+	r.counts.BytesRead += f.Bytes
+	out := inventory.Inspection{Object: object, Revision: f.Revision, State: f.State, Reason: f.Reason, Detail: f.Detail, Report: f.Report, EngineVersion: f.Engine}
+	if f.Exact != "" {
+		out.Exact = r.lookup.Lookup("exact-content", f.Exact)
 	}
-	names := make([]string, len(it.Columns))
-	for i, c := range it.Columns {
-		names[i] = c.Name
+	for _, b := range f.Similar {
+		out.Similar = append(out.Similar, r.lookup.Lookup("similar-content", string(b)))
 	}
-	insp := eng.Inspect(it.Name, names)
-	// Rows come back in the order of the discovered columns. A connector whose
-	// columns are not fixed by a schema, such as a document store, needs the
-	// list to build them the same way.
-	plan.Columns = names
-	var nested int64
-	stats, err := tr.ReadTable(ctx, it.Ref, plan, func(row connector.Row) error {
-		for i, v := range row.Values {
-			if v == nil || i >= len(names) {
-				continue
-			}
-			text := *v
-			if len(text) > maxValueBytes {
-				text = strings.ToValidUTF8(text[:maxValueBytes], "")
-				out.Detail["long_values_cut"] = true
-			}
-			sim.add(text)
-			if looksNested(text) {
-				if n, err := r.nested(ctx, insp, names[i], row.Number, text); err != nil {
-					return err
-				} else if n > 0 {
-					nested++
-					continue
-				}
-			}
-			insp.Segment(parse.Segment{Kind: parse.KindCell, Field: names[i], Text: text, Record: row.Number, Loc: parse.Location{Row: row.Number}})
-		}
-		return ctx.Err()
-	})
-	if err != nil {
-		return err
-	}
-	r.counts.RowsRead += stats.Rows
-	r.counts.BytesRead += stats.Bytes
-	out.Detail["method"], out.Detail["rows"], out.Detail["bytes"] = stats.Method, stats.Rows, stats.Bytes
-	if stats.Note != "" {
-		out.Detail["note"] = stats.Note
-	}
-	if nested > 0 {
-		out.Detail["nested_values"] = nested
-	}
-	out.Report = insp.Report()
-	// What a policy hides from this reader was not inspected, so the table is
-	// never reported as read, let alone as empty.
-	var masked []string
-	for _, c := range it.Columns {
-		if c.Masked != "" {
-			masked = append(masked, c.Name)
-		}
-	}
-	switch {
-	case len(masked) > 0:
-		out.State, out.Reason = "masked", "masked_columns"
-		out.Detail["masked"] = masked
-	case stats.Rows == 0 && stats.Complete:
-		out.State = "empty"
-	case stats.Complete:
-		out.State = "complete"
-	default:
-		out.State, out.Reason = "sampled", "row_sample"
-	}
-	return nil
-}
-
-func looksNested(s string) bool {
-	return len(s) > 2 && (s[0] == '{' && s[len(s)-1] == '}' || s[0] == '[' && s[len(s)-1] == ']')
-}
-
-// nested parses a JSON value inside a column, so that a personal field in a
-// document column is found under its own path.
-func (r *run) nested(ctx context.Context, insp *classify.Inspection, column string, record int64, text string) (int64, error) {
-	var n int64
-	res, err := r.x.Parse(ctx, "value.json", strings.NewReader(text), r.x.Limits, func(seg parse.Segment) error {
-		if seg.Kind == parse.KindHeader {
-			return nil
-		}
-		seg.Kind, seg.Record, seg.Loc.Row = parse.KindField, record, record
-		if seg.Field == "" {
-			seg.Field = column
-		} else {
-			seg.Field = column + "." + seg.Field
-		}
-		insp.Segment(seg)
-		n++
-		return nil
-	})
-	if err != nil || res.Status != parse.StatusComplete || !strings.Contains(res.MediaType, "json") {
-		return 0, err
-	}
-	return n, nil
-}
-
-func (r *run) inspectObject(ctx context.Context, s connector.Session, eng *classify.Engine, it inventory.Pending, plan connector.ReadPlan, sim *similarity, out *inventory.Inspection) error {
-	or, ok := s.(connector.ObjectReader)
-	if !ok {
-		out.State, out.Reason = "unsupported", "connector_reads_metadata_only"
-		return nil
-	}
-	body, ver, err := or.OpenObject(ctx, it.Ref, plan)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
-	digest := crypto.NewDigest()
-	counted := &countReader{r: io.TeeReader(body, digest)}
-	insp := eng.Inspect(it.Name, nil)
-	res, err := r.x.Parse(ctx, it.Name, counted, r.x.Limits, func(seg parse.Segment) error {
-		sim.add(seg.Text)
-		insp.Segment(seg)
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	// Whatever the parser left unread still counts toward the exact digest.
-	if _, err := io.Copy(io.Discard, io.LimitReader(counted, r.x.Limits.MaxInputBytes)); err != nil {
-		return err
-	}
-	r.counts.BytesRead += counted.n
-	if ver.Revision != "" {
-		out.Revision = ver.Revision
-	}
-	size := ver.Size
-	if size == 0 {
-		size = it.Size
-	}
-	truncated := plan.MaxBytes > 0 && size > plan.MaxBytes && counted.n >= plan.MaxBytes || counted.n < size
-	out.Detail["media_type"], out.Detail["bytes"], out.Detail["segments"] = res.MediaType, counted.n, res.Segments
-	if res.Entries > 0 {
-		out.Detail["entries"] = res.Entries
-	}
-	if len(res.Reasons) > 0 {
-		out.Detail["reasons"] = res.Reasons
-	}
-	if v := res.Properties["isolation"]; v != "" {
-		out.Detail["isolation"] = v
-	}
-	out.Report = insp.Report()
-	out.State = string(res.Status)
-	if len(res.Reasons) > 0 {
-		out.Reason = res.Reasons[0].Code
-	}
-	if truncated && (res.Status == parse.StatusComplete || res.Status == parse.StatusPartial) {
-		out.State, out.Reason = "sampled", "byte_sample"
-		out.Detail["size"] = size
-	}
-	if !truncated && counted.n > 0 {
-		out.Exact = r.lookup.Lookup("exact-content", crypto.FormatDigest(digest.Sum(nil)))
-	}
-	return nil
-}
-
-type countReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
+	return out
 }
 
 // heartbeat stores progress and stops the scan when someone cancelled it.
@@ -954,7 +729,7 @@ func (r *run) finish(ctx context.Context, j *jobs.Job, runErr error) error {
 			if errors.As(runErr, &c) {
 				code, detail = c.Code, c.Text
 			} else {
-				code, detail = "internal", clip(runErr.Error(), 300)
+				code, detail = "internal", reader.Clip(runErr.Error(), 300)
 			}
 			status = "failed"
 			retry = !j.Last() && !isPermanent(runErr)
@@ -1025,90 +800,4 @@ func isPermanent(err error) bool {
 		}
 	}
 	return false
-}
-
-func clip(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	if len(s) <= n {
-		return s
-	}
-	return strings.ToValidUTF8(s[:n], "")
-}
-
-func seed(id ids.UUID) int64 {
-	return int64(binary.BigEndian.Uint64(id[8:]) & math.MaxInt64)
-}
-
-// similarity computes MinHash bands over word shingles. Two documents that
-// share most of their text share at least one band with high probability, which
-// finds edited copies without storing any text.
-type similarity struct {
-	words []uint64
-	mins  [numHashes]uint64
-	seen  bool
-	total int
-}
-
-const (
-	numHashes = 64
-	bandSize  = 4
-	shingle   = 5
-	maxTokens = 2_000_000
-)
-
-func newSimilarity() *similarity {
-	s := &similarity{}
-	for i := range s.mins {
-		s.mins[i] = math.MaxUint64
-	}
-	return s
-}
-
-func (s *similarity) add(text string) {
-	if s.total >= maxTokens {
-		return
-	}
-	for w := range strings.FieldsFuncSeq(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		h := fnv.New64a()
-		_, _ = h.Write(bytes.ToLower([]byte(w)))
-		s.words = append(s.words, h.Sum64())
-		s.total++
-		if len(s.words) == shingle {
-			x := uint64(14695981039346656037)
-			for _, v := range s.words {
-				x = (x ^ v) * 1099511628211
-			}
-			for i := range s.mins {
-				// Cheap independent permutations: multiply by odd constants.
-				y := (x ^ uint64(i)*0x9E3779B97F4A7C15) * (0xff51afd7ed558ccd + 2*uint64(i))
-				y ^= y >> 33
-				s.mins[i] = min(s.mins[i], y)
-			}
-			s.seen = true
-			copy(s.words, s.words[1:])
-			s.words = s.words[:shingle-1]
-		}
-	}
-}
-
-// bands returns the band keys, or nothing for texts too short to compare.
-func (s *similarity) bands() [][]byte {
-	if !s.seen || s.total < 40 {
-		return nil
-	}
-	var out [][]byte
-	for b := 0; b < numHashes; b += bandSize {
-		key := make([]byte, 1, 1+8*bandSize)
-		key[0] = byte(b / bandSize)
-		for _, v := range s.mins[b : b+bandSize] {
-			key = binary.BigEndian.AppendUint64(key, v)
-		}
-		out = append(out, key)
-	}
-	return out
 }

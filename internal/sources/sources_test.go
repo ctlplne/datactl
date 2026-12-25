@@ -390,6 +390,74 @@ func TestAStoredCredentialNeverGoesSomewhereElse(t *testing.T) {
 	}
 }
 
+// TestASiteThatTheServerReads puts a source into a site and moves it. Its scan
+// used to wait for ever, because no runner took the jobs of a site.
+func TestASiteThatTheServerReads(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	site := func(name, readBy string) (out sources.Site) {
+		admin.Must("POST", "/api/v1/sites", map[string]any{"name": name, "region": "", "read_by": readBy}, &out)
+		return out
+	}
+	office, plant, abroad := site("Office", "server"), site("Plant", "server"), site("Abroad", "workers")
+	input := func(site string, secrets map[string]string, version int) map[string]any {
+		return map[string]any{"kind": "shelf", "name": "Shelf", "description": "", "site_id": site, "environment": "production", "settings": map[string]string{"label": "x"}, "secrets": secrets,
+			"scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "version": version}
+	}
+	var src sources.Source
+	admin.Must("POST", "/api/v1/sources", input(office.ID, map[string]string{"password": "copper-22"}, 0), &src)
+	path := "/api/v1/sources/" + src.ID
+	var chk sources.CheckResult
+	admin.Must("POST", path+"/check", map[string]any{}, &chk)
+	admin.Must("POST", path+"/status", map[string]any{"status": "active", "reason": "ready"}, &src)
+	var sc sources.Scan
+	admin.Must("POST", path+"/scans", map[string]any{"kind": "full"}, &sc)
+	if done := waitScan(t, admin, sc.ID); done.Status != "succeeded" {
+		t.Fatalf("the scan of a source at a site: %+v", done)
+	}
+
+	// The same server reads the other site, so the credential may stay.
+	move := func(site string, secrets map[string]string) {
+		t.Helper()
+		var now sources.Source // a new one: an answer leaves out what is not known
+		admin.Must("PUT", path, input(site, secrets, src.Version), &now)
+		src = now
+	}
+	if move(plant.ID, map[string]string{}); src.SiteID != plant.ID || src.CheckOK == nil {
+		t.Fatalf("moved to a site with the same reader: %+v", src)
+	}
+	// Other machines read the third site. They get no credential that was not
+	// entered for them, and what an old check proved is not true there.
+	if status, code := admin.Do("PUT", path, input(abroad.ID, map[string]string{}, src.Version), nil); status != http.StatusConflict || code != "credential_required" {
+		t.Errorf("moved to other readers without the credential: %d %s", status, code)
+	}
+	if move(abroad.ID, map[string]string{"password": "copper-23"}); src.SiteID != abroad.ID || src.CheckOK != nil {
+		t.Errorf("moved to other readers: %+v", src)
+	}
+	if status, _ := admin.Do("PUT", path, input("sit_01maqhwxpme4nr6rkah6m5aqys", map[string]string{"password": "copper-23"}, src.Version), nil); status < 400 {
+		t.Error("moved to a site that does not exist")
+	}
+	// Whoever answers for one site cannot take a source to another one.
+	engineer := admin.Join("eng@halden.example", authn.RoleGrant{Role: "data_engineer", ScopeType: "site", ScopeID: abroad.ID})
+	if status, code := engineer.Do("PUT", path, input(office.ID, map[string]string{"password": "copper-24"}, src.Version), nil); status != http.StatusBadRequest {
+		t.Errorf("moved out of one's own site: %d %s", status, code)
+	}
+	var sites struct{ Items []sources.Site }
+	admin.Must("GET", "/api/v1/sites", nil, &sites)
+	for _, x := range sites.Items {
+		if x.ID == abroad.ID && (x.Sources != 1 || x.Workers != 0 || x.ReadBy != "workers") {
+			t.Errorf("the list of sites: %+v", x)
+		}
+	}
+	admin.Must("PUT", "/api/v1/sites/"+abroad.ID, map[string]any{"name": "Abroad again", "region": "se", "read_by": "server"}, &abroad)
+	if abroad.Name != "Abroad again" || abroad.ReadBy != "server" {
+		t.Errorf("changed: %+v", abroad)
+	}
+	if status, _ := engineer.Do("PUT", "/api/v1/sites/"+abroad.ID, map[string]any{"name": "Mine", "region": "", "read_by": "workers"}, nil); status != http.StatusForbidden {
+		t.Errorf("somebody without the right changed who reads a site: %d", status)
+	}
+}
+
 // TestSecretsOfTheHost is about references: only an administrator names one,
 // and only from the directory that the operator of the host set aside.
 func TestSecretsOfTheHost(t *testing.T) {

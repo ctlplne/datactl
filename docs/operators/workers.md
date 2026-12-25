@@ -1,0 +1,69 @@
+# Workers: read the sources of another site from there
+
+Some sources cannot be reached from the server, or their content must not leave the place where it is. A **worker** runs at that place. It asks the server for work over HTTPS, reads the sources there, and sends back names, permissions and what was found. Nothing has to be open towards it.
+
+| | Server reads the source | Workers of the site read it |
+|---|---|---|
+| Connections | From the server to the source | From the worker to the server, and from the worker to the source |
+| Content | Read and classified on the server host, in memory | Read and classified on the worker's host, in memory. It is never sent: the protocol has no message for it |
+| Credentials | Sealed in datactl, or kept on the server host | Kept on the worker's host (`file:/…`), or sealed in datactl and sent to the worker for the step that needs them |
+| Reviewed changes | By the server | By the worker, only if whoever runs it allows that |
+
+## Set it up
+
+1. In the console open **Sources, Sites**, add a site and let its **workers** read it. Or:
+
+   ```
+   POST /api/v1/sites
+   {"name": "Lindau", "region": "de", "read_by": "workers"}
+   ```
+
+2. Make an identity for the worker: **People, Service identities**, kind *worker*, and choose the site. The token is shown once. Two workers can share an identity; give each host its own if you want to stop one without the other.
+
+3. On a host at the site, put the token into a file that only the worker's user can read, and start the worker:
+
+   ```sh
+   datactl worker --server https://datactl.example.com --token-file /etc/datactl/worker.token --allow db1.lindau.example:5432
+   ```
+
+   Add `--ca FILE` when a private authority signed the server's certificate. The page of the site shows the worker as connected within a few seconds.
+
+4. Add the source and choose the site. Name its credentials as files on the worker's host, for example `file:/etc/datactl/secrets/lindau-db`, so that datactl never holds them. Then check it: the check runs at the site.
+
+Everything else works as for other sources: scans, schedules, who can reach what, cases and changes.
+
+## What the server can and cannot ask for
+
+The worker's host belongs to whoever runs the worker. These options limit what any answer of the server can make it do:
+
+| Option | Effect |
+|---|---|
+| `--allow HOST:PORT` | Sources lead only there. `*.example.com:443`, `10.1.0.0/16:5432` and `HOST:*` work too. Repeat it for more. Without it, a source leads where its settings say |
+| `--secrets DIR` | Credentials can only be named below these directories; `/etc/datactl/secrets` by default |
+| `--folders DIR` | Sources of files can only read below these folders. Without it they read what the worker's user can read |
+| `--allow-changes` | Reviewed and approved changes of permissions are carried out here. Without it the server gets an error that says so, and never sends the credentials for changes |
+| `--slots N` | At most so many steps at the same time; 4 by default |
+
+The server can ask a worker for these steps and no others: sign in, check, estimate, list objects, read permissions, read what changed since a place in a feed, read who used what, read labels, look at the content of objects and tell what was found, and, if allowed, look at, make or take back one reviewed change. A worker refuses a step that it does not know.
+
+## Several workers, updates and failures
+
+Start as many workers for a site as you like, on several hosts. Each step goes to one of them.
+
+- **A worker disappears.** After 45 seconds without a sign the server takes its step back, and another worker goes on from the last checkpoint. A worker that is cut off gives its step up before that.
+- **A change was under way.** It is carried to its end once it has begun. If its answer is lost, datactl looks at the source before it does anything else.
+- **No worker is connected.** Scans wait and are tried again. The home page says which site nobody reads, and what datactl knows about its sources gets old visibly.
+- **The server is away.** Workers ask again, up to every 30 seconds. Nothing is lost: a scan goes on from its checkpoint.
+- **Updates.** Update the server first, then the workers, one after the other. An older worker keeps working and refuses only steps that it does not know. A worker of a newer protocol than the server is told so.
+
+`GET /api/v1/workers` lists the workers with host, version, what they can read, whether they make changes, and when they were last heard.
+
+## Move a source, or a site
+
+Moving a source to a site with other readers needs its credentials again, and the check has to pass again: a stored credential is never handed to machines that it was not entered for. Letting workers read a site that the server used to read is a decision of an administrator with a second factor. From then on the server does not connect to these sources, and credentials that are kept in datactl travel to the workers of the site.
+
+## Limits
+
+- Logs of activity in folders or buckets, and the search for AI systems in files, are still read by the server only. For a source that workers read, use a feed that pushes, or counters.
+- One listing of a source is read by one worker at a time.
+- A worker needs about as much memory as the largest document that it may read, for each slot.

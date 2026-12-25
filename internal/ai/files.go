@@ -73,7 +73,7 @@ func (s *Service) discoverFiles(ctx context.Context, tenant, source ids.UUID, b 
 		o.worse("refused", "The files source is retired, paused or not a source of files.")
 		return
 	}
-	session, _, err := s.Exec.Connect(ctx, tenant, src)
+	session, err := s.Exec.Connect(ctx, tenant, src)
 	if err != nil {
 		o.worse("refused", "The files source cannot be opened. Check its settings and what the host lends.")
 		return

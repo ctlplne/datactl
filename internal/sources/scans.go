@@ -68,7 +68,9 @@ func (s *Service) enqueue(ctx context.Context, tx db.Tx, tenant, source ids.UUID
 		return nil, err
 	}
 	var siteText *string
-	if err := tx.QueryRow(ctx, "SELECT site_id::text FROM sources WHERE id = $1", source.String()).Scan(&siteText); err != nil {
+	queue := "scan"
+	if err := tx.QueryRow(ctx, "SELECT s.site_id::text, CASE WHEN t.read_by = 'workers' THEN $2 ELSE $3 END FROM sources s LEFT JOIN sites t ON t.id = s.site_id WHERE s.id = $1",
+		source.String(), scan.QueueAway, queue).Scan(&siteText, &queue); err != nil {
 		return nil, err
 	}
 	var site ids.UUID
@@ -78,7 +80,7 @@ func (s *Service) enqueue(ctx context.Context, tx db.Tx, tenant, source ids.UUID
 			return nil, err
 		}
 	}
-	if _, _, err := jobs.Enqueue(ctx, tx, tenant, jobs.Spec{Kind: scan.JobKind, Queue: "scan", Site: site, Payload: scan.Payload{Scan: ids.Format("scn", id)}, DedupeKey: ids.Format("scn", id)}); err != nil {
+	if _, _, err := jobs.Enqueue(ctx, tx, tenant, jobs.Spec{Kind: scan.JobKind, Queue: queue, Site: site, Payload: scan.Payload{Scan: ids.Format("scn", id)}, DedupeKey: ids.Format("scn", id)}); err != nil {
 		return nil, err
 	}
 	scans, err := listScans(ctx, tx, source, id.String(), 1, "")

@@ -31,9 +31,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | privacy | 5 | 0 | 0 | 5 |
 | risk | 1 | 0 | 0 | 1 |
 | scan | 0 | 1 | 0 | 1 |
-| sources | 9 | 21 | 11 | 41 |
+| sources | 9 | 22 | 11 | 42 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 30 | 62 | 35 | 127 |
+| **all** | 30 | 63 | 35 | 128 |
 
 ## Rows by strongest evidence
 
@@ -62,20 +62,20 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | privacy | 0 | 0 | 0 | 5 | 5 |
 | risk | 0 | 0 | 0 | 1 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 12 | 2 | 8 | 19 | 41 |
+| sources | 12 | 2 | 8 | 20 | 42 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 54 | 2 | 30 | 41 | 127 |
+| **all** | 54 | 2 | 30 | 42 | 128 |
 
-Rows in total: 127.
+Rows in total: 128.
 
 ## Findings by severity
 
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
-| high | 8 | 0 | 13 | 0 |
+| high | 7 | 1 | 13 | 0 |
 | medium | 0 | 4 | 15 | 0 |
-| low | 2 | 7 | 4 | 0 |
+| low | 1 | 8 | 4 | 0 |
 
 ## Open findings
 
@@ -88,8 +88,6 @@ Rows in total: 127.
 | F-0042 | high | No multi-host failover or disaster recovery has been run |
 | F-0043 | high | No human trial |
 | F-0044 | high | No independent security review |
-| F-0046 | high | A source that belongs to a site is never read |
-| F-0033 | low | Several roles that the documents name are one process |
 | F-0039 | low | The file format page speaks of text recognition that cannot be set up |
 
 ## Recorded runs

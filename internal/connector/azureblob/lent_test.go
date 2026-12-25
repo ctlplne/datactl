@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ctlplne/datactl/internal/scan"
+	"github.com/ctlplne/datactl/internal/reader"
 	"github.com/ctlplne/datactl/internal/secretref"
 )
 
@@ -14,14 +14,14 @@ func TestWhatTheOperatorOfTheHostLends(t *testing.T) {
 	guest := secretref.Place{Dirs: []string{"/etc/datactl/secrets"}}.For("acme", false)
 	for _, mode := range []string{ModeManagedID, ModeWorkloadID} {
 		set := map[string]string{"credential_mode": mode}
-		if err := scan.Lent(runsHost, descriptor, set); err != nil {
+		if err := reader.Lent(runsHost, descriptor, set); err != nil {
 			t.Fatal(err)
 		}
-		if err := scan.Lent(guest, descriptor, set); !errors.Is(err, secretref.ErrPlace) {
+		if err := reader.Lent(guest, descriptor, set); !errors.Is(err, secretref.ErrPlace) {
 			t.Fatalf("%s: another organisation was lent the identity of the server: %v", mode, err)
 		}
 	}
-	if err := scan.Lent(runsHost, descriptor, map[string]string{"credential_mode": ModeSAS, "ca_file": "/etc/passwd"}); err == nil {
+	if err := reader.Lent(runsHost, descriptor, map[string]string{"credential_mode": ModeSAS, "ca_file": "/etc/passwd"}); err == nil {
 		t.Fatal("a file outside the directories for secrets was lent")
 	}
 }

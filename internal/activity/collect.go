@@ -253,7 +253,7 @@ func (r *run) dir(ctx context.Context) (logDir, error) {
 	if err := r.s.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error { return scan.LoadSource(ctx, tx, &src) }); err != nil {
 		return nil, err
 	}
-	sess, _, err := r.s.Exec.Connect(ctx, r.tenant, src)
+	sess, err := r.s.Exec.Connect(ctx, r.tenant, src)
 	if err != nil {
 		var c *jobs.Coded
 		if errors.As(err, &c) {
@@ -805,12 +805,12 @@ func (r *run) counters(ctx context.Context) error {
 	if err := r.s.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error { return scan.LoadSource(ctx, tx, &src) }); err != nil {
 		return err
 	}
-	sess, _, err := r.s.Exec.Connect(ctx, r.tenant, src)
+	sess, err := r.s.Exec.Connect(ctx, r.tenant, src)
 	if err != nil {
 		return &cannotRead{"unreachable", "the source could not be opened"}
 	}
 	defer sess.Close()
-	reader, ok := sess.(connector.ActivityReader)
+	reader, ok := connector.As[connector.ActivityReader](sess)
 	if !ok {
 		return &cannotRead{"unsupported", "this source reports no counters"}
 	}
@@ -891,7 +891,7 @@ func (r *run) reported(ctx context.Context) error {
 	if err := r.s.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error { return scan.LoadSource(ctx, tx, &src) }); err != nil {
 		return err
 	}
-	sess, _, err := r.s.Exec.Connect(ctx, r.tenant, src)
+	sess, err := r.s.Exec.Connect(ctx, r.tenant, src)
 	if err != nil {
 		return &cannotRead{"unreachable", "the source could not be opened"}
 	}

@@ -243,6 +243,17 @@ type Noter interface {
 	Notes() []string
 }
 
+// As returns what a session can do besides the basics. A session that stands for
+// one at another site has every method, and says itself which of them its other
+// end has.
+func As[T any](s Session) (T, bool) {
+	t, ok := s.(T)
+	if far, stands := s.(interface{ Can(what any) bool }); ok && stands && !far.Can((*T)(nil)) {
+		ok = false
+	}
+	return t, ok
+}
+
 // ErrCursorExpired means the provider no longer accepts a delta cursor.
 var ErrCursorExpired = errors.New("connector: change cursor expired")
 

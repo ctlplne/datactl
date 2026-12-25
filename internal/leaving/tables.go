@@ -53,6 +53,7 @@ var tables = []table{
 	// The organisation.
 	{name: "tenants", about: "Your organisation in datactl, one row", key: "id", ids: map[string]string{"id": "ten"}},
 	{name: "sites", about: "A place or legal entity with data and workers of its own", key: "id", ids: map[string]string{"id": "sit"}},
+	{name: "workers", about: "A process that reads or read the sources of a site from there", key: "id", ids: map[string]string{"id": "wrk", "service_id": "svc"}},
 	{name: "users", about: "A person who can sign in, or could", key: "id", ids: map[string]string{"id": "usr"},
 		without: map[string]string{"password_hash": chosen, "scim_rev": internal}},
 	{name: "groups", about: "A group of people that receives roles", key: "id", ids: map[string]string{"id": "grp"}},

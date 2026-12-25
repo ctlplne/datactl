@@ -11,7 +11,8 @@ datactl has no telemetry, licence check, update check or model call of its own. 
 | Part | Sends to | On by default | How to turn it off |
 |---|---|---|---|
 | Server (console, API, jobs) | Its PostgreSQL | yes | It is the product |
-| Scans and provider changes (run inside the server) | The sources you add | runs jobs; no source exists until you add one | `worker.enabled: false`, or pause or retire a source |
+| Scans and provider changes in the server | The sources you add, except those of sites that workers read | runs jobs; no source exists until you add one | `worker.enabled: false`, or pause or retire a source |
+| Worker | The server; the sources of its site | no worker runs until you start one | Stop the process; suspend its identity |
 | Gateway | Registered destinations; the control plane | built-in gateway listens on 127.0.0.1:8480 and refuses everything until a policy is deployed | `gateway.listen: ""` in the server configuration; do not run `datactl gateway` |
 | Single sign-on | The identity provider that you configured | no provider exists | Disable or delete the provider |
 | AI discovery | The MCP servers and model services that you named | no place is named | Disable or delete the discovery source |
@@ -19,8 +20,6 @@ datactl has no telemetry, licence check, update check or model call of its own. 
 | Backups | A directory or an S3 bucket that you name | no | Do not pass `--backup-to`, do not enable the backup timer or job |
 | Audit checkpoint copies | A directory you name | no (checkpoints are signed every 15 minutes and kept in the database) | Leave `checkpoints.dir` empty |
 | PostgreSQL download | repo1.maven.org | no | Do not pass `--download-postgres` |
-
-There is no separate `datactl worker` command. Scans and changes run inside `datactl server` and `datactl start`.
 
 ## Server
 
@@ -49,6 +48,20 @@ Downloads (evidence bundles, the complete export) go to the signed-in caller and
 | Retention | Inventory and findings stay. Retiring a source deletes its stored credentials. |
 | Default | Nothing is scanned until a source is added, checked and activated. |
 | Turn off | Pause or retire the source; set its schedule to manual; `worker.enabled: false` stops all jobs. |
+
+### Worker
+
+| | |
+|---|---|
+| Reads | The sources of its site: metadata, access rules and content within scope and budget. Files that hold its token and the credentials that sources name, from the places that its operator set aside. |
+| Works on it | In memory on the worker's host, with the same parser child as the server. |
+| Stores | Nothing on disk. |
+| Sends | To the server, over HTTPS with its token: that it is there (host name, version, kinds of sources that it knows), and the results of the steps that it was given: facts, never source values. To the sources: the requests of their connectors. A reviewed change only with `--allow-changes`. |
+| Receives | Steps with the settings of the source and the credentials that the step needs, and the rules that the organisation classifies with (lists of exact values as keyed digests). |
+| Default | No worker runs. A site is read by the server until an administrator says otherwise. |
+| Turn off | Stop the process. To refuse it, suspend or revoke its service identity. |
+
+Between the two, steps and results pass through two tables of the server's database for seconds. They hold facts and no credentials.
 
 Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` package; each connection goes through `internal/netx`):
 
@@ -193,7 +206,10 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/redis` | Source reads |
 | `internal/connector/s3` | Source reads and account reads |
 | `internal/connector/snowflake` | Source reads, token requests and reviewed revocations |
-| `internal/scan` | Builds the egress policy of a source |
+| `internal/reader` | Builds the egress policy of a source |
+| `internal/remote` | Hands steps to workers and takes their results; opens no connection |
+| `internal/scan` | Reads sources through their sessions |
+| `internal/worker` | The server, from a worker |
 | `internal/sources` | Checks the addresses of a source |
 | `internal/gateway` | Destinations and the control plane |
 | `internal/gatewayctl` | A listening database connection for policy changes |

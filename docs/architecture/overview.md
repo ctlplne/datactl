@@ -20,7 +20,7 @@ flowchart LR
     gw["datactl gateway\nlocal policy evaluation,\nmodel, MCP and transfer enforcement"]
     parser["parser child process\nno network, resource limits"]
     worker --- parser
-    worker -- "outbound HTTPS: leases jobs,\nreports findings and coverage" --> api
+    worker -- "outbound HTTPS: asks for steps,\nreports findings and coverage" --> api
     gw -- "outbound HTTPS: fetches signed bundles,\nuploads decision records" --> api
     apps["Applications and agents"] --> gw
     worker -- "read-only" --> stores[("Data stores, files,\nSaaS, identity systems")]
@@ -32,12 +32,12 @@ flowchart LR
 
 One binary provides every role. A small site runs all of them in one process with a bundled PostgreSQL. A larger installation uses an external PostgreSQL and runs gateways next to the applications.
 
-The diagram and the tables show the design. Today there is no separate worker process: scans and provider changes run inside `datactl server`, so the server must be able to reach the sources, and it reads customer content while it scans. Several servers on separate hosts have not been run. [Data flows](data-flows.md) describes what the code does now.
+A site is read by the server itself or by workers that run at the site ([decision 0015](decisions/0015-workers.md)). The server reads customer content only for sources that it reads itself. Several servers on separate hosts have not been run. [Data flows](data-flows.md) describes what the code does now.
 
 | Component | Owns | Never does |
 |---|---|---|
-| Server | Administration, inventory, policy authoring and approval, cases, privacy workflows, audit, evidence signing requests | Read customer content during normal operation, sit on the path of an individual gateway decision |
-| Worker | Authorised reads, parsing, classification, permission collection, reconciliation, approved provider changes through a separate privileged identity | Accept inbound connections, keep a copy of customer content |
+| Server | Administration, inventory, orchestration of scans and changes, policy authoring and approval, cases, privacy workflows, audit, evidence signing requests | Read content of a site that has workers, sit on the path of an individual gateway decision |
+| Worker | Steps at the sources of its site: authorised reads, parsing, classification, permission collection, approved provider changes through a separate privileged identity | Accept inbound connections, send or keep customer content |
 | Parser child | Turning untrusted bytes into bounded text | Use the network, read other files, run longer than its budget |
 | Gateway | Deciding and enforcing for each request with a signed local bundle | Call the server to decide, release content it could not inspect when policy requires inspection |
 | Verifier | Checking exported evidence with a separately supplied key | Contact the server or the database |
@@ -54,7 +54,7 @@ Observation, coaching and enforcement are recorded as different things. An obser
 
 ## The path of a scan
 
-A source is registered with a credential reference, a permission manifest, a scope and a load budget. The scheduler creates jobs. A worker leases a job, reads metadata first, then only the content the scope allows, parses it in a restricted child process, classifies locally and reports findings with counts, confidence, coverage and safe explanations. Matched values never leave the worker. Coverage states keep absent, empty, denied, excluded, unsupported, encrypted, throttled, partial, sampled and stale apart.
+A source is registered with a credential reference, a permission manifest, a scope and a load budget. The scheduler creates jobs, and a job reads the source through a session of its connector: in the server, or in a worker of the source's site. It reads metadata first, then only the content the scope allows, parses it in a restricted child process, classifies it where it was read, and reports findings with counts, confidence, coverage and safe explanations. Matched values never leave the process that read them. Coverage states keep absent, empty, denied, excluded, unsupported, encrypted, throttled, partial, sampled and stale apart.
 
 A permission read that is refused one container or one group does not give up on the rest. It records a gap: the facts under it stay, every answer that rests on them says since when they could not be confirmed, a case or a change does not count them as confirmed, and what was removed elsewhere still ends. Only a read that breaks off ends nothing. `GET /api/v1/sources/{id}/access-gaps` lists what is closed, since when, why and how much lies under it.
 
@@ -74,7 +74,8 @@ People accept responsibility for sources, folders, agents and destinations, and 
 |---|---|---|
 | Browser to server | Any browser | Server-side sessions, CSRF tokens, step-up for sensitive actions, strict content security policy |
 | Tenant to tenant | Any authenticated user | Forced row-level security, tenant-bound transactions, per-tenant keys |
-| Worker to server | A compromised worker | Per-worker identity, scoped job leases, schema validation of every report |
+| Worker to server | A compromised worker | An identity bound to one site, steps given away once, bounds and checks on every result, credentials only for the step at hand |
+| Server to worker | A compromised server | The worker's operator decides where sources lead, which files they use and whether changes are made; no step returns content |
 | Document to parser | Any file | Separate process with no network, memory, time and size limits |
 | Agent to gateway | Prompts, tool output, model output | Treated as data only; they never grant authority; facts come from verified sources |
 | Provider to connector | API responses | Schema checks, bounds, no trust in names as identity |

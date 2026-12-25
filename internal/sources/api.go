@@ -218,9 +218,13 @@ func (s *Service) Register(a *api.API) {
 
 // Site groups sources, workers and gateways of one location.
 type Site struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Region    string    `json:"region"`
-	Detail    string    `json:"detail" enum:"full,opaque_names,summary_only" doc:"How much detail workers of this site send to the server"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Region    string     `json:"region"`
+	ReadBy    string     `json:"read_by" enum:"server,workers" doc:"Who reads the sources of the site"`
+	Detail    string     `json:"detail" enum:"full" doc:"What workers tell about names of objects, fields and accounts"`
+	Sources   int64      `json:"sources"`
+	Workers   int64      `json:"workers" doc:"Workers that are connected now"`
+	HeardAt   *time.Time `json:"heard_at,omitempty" doc:"Last sign of a worker"`
+	CreatedAt time.Time  `json:"created_at"`
 }

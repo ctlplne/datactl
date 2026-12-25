@@ -11,6 +11,7 @@ Installs and runs datactl.
 | [Install](operators/install.md), [without a network](operators/install-offline.md) | Put datactl on a host, Docker or Kubernetes. The builds are rehearsals. |
 | [Upgrade](operators/upgrade.md), [uninstall](operators/uninstall.md) | Change or remove an installation |
 | [Backups](operators/backup.md) | Back up, check, rehearse and restore |
+| [Workers](operators/workers.md) | Read the sources of another site from there, without sending their content |
 | [Secrets](operators/secrets.md) | Keep credentials in datactl or on the host |
 | [Keys](operators/keys.md) | Replace the root key and the signing keys, and what to do when one was stolen |
 | [What datactl can read](reference/file-formats.md) | Know which files are inspected, and what is reported when one is not |

@@ -58,6 +58,8 @@ var publicNames = map[string]string{ //nolint:gosec // schema names, not credent
 	"bundle.Binding":         "PolicyBinding",
 	"bundle.Host":            "UpstreamHost",
 	"bundle.Signed":          "SignedBundle",
+	"remote.Answer":          "WorkerFrameAnswer",
+	"remote.Hello":           "WorkerHello",
 	"cases.Asked":            "CaseAsked",
 	"cases.Calendar":         "CaseCalendar",
 	"cases.Event":            "CaseEvent",

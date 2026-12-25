@@ -21,6 +21,7 @@ import (
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/netx"
+	"github.com/ctlplne/datactl/internal/reader"
 	"github.com/ctlplne/datactl/internal/scan"
 	"github.com/ctlplne/datactl/internal/secretref"
 )
@@ -217,7 +218,9 @@ func validate(in *Input) (connector.Descriptor, error) {
 // references checks the secrets that are named instead of given. The operator
 // of the host keeps them for datactl, so only an administrator of the
 // organisation can use one, and only from the places set aside.
-func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, secrets map[string]string) error {
+// Where workers read the source, their operator keeps the secrets, and each of
+// their hosts checks the place itself.
+func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, by reads, secrets map[string]string) error {
 	place, err := s.Secrets.ForTenant(ctx, tx)
 	if err != nil {
 		return err
@@ -229,6 +232,9 @@ func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, 
 		if !p.Access.Can(authz.SettingsManage) {
 			return fmt.Errorf("%w: only an administrator can name a secret that is kept on the host; type the %s instead", authn.ErrForbidden, key)
 		}
+		if by.away {
+			continue
+		}
 		if err := place.Check(v); err != nil {
 			return fmt.Errorf("%w: %s: %w", ErrInvalid, key, err)
 		}
@@ -236,10 +242,34 @@ func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, 
 	return nil
 }
 
+// reads says who reads the sources of a site.
+type reads struct {
+	site   ids.UUID
+	away   bool // workers of the site, not this server
+	opaque bool // and they keep names there
+}
+
+func readsOf(ctx context.Context, tx db.Tx, site string) (r reads, err error) {
+	if site == "" {
+		return r, nil
+	}
+	if r.site, err = ids.Parse("sit", site); err != nil {
+		return r, err
+	}
+	err = tx.QueryRow(ctx, "SELECT read_by = 'workers', detail = 'opaque_names' FROM sites WHERE id = $1", r.site.String()).Scan(&r.away, &r.opaque)
+	if db.IsNoRows(err) {
+		return r, fmt.Errorf("%w: the site does not exist", ErrInvalid)
+	}
+	return r, err
+}
+
+// same reports whether the same machines read the sources of both.
+func (r reads) same(o reads) bool { return r.away == o.away && (!r.away || r.site == o.site) }
+
 // lent checks what the settings use of the host. Only an administrator of the
 // organisation can let a source sign in with a file of the host or as the host
 // itself, or send either to another address than before.
-func (s *Service) lent(ctx context.Context, tx db.Tx, p *authn.Principal, c connector.Connector, old, now map[string]string) error {
+func (s *Service) lent(ctx context.Context, tx db.Tx, p *authn.Principal, c connector.Connector, by reads, old, now map[string]string) error {
 	d := c.Descriptor()
 	uses := d.HostUses(now)
 	if len(uses) == 0 {
@@ -249,8 +279,10 @@ func (s *Service) lent(ctx context.Context, tx db.Tx, p *authn.Principal, c conn
 	if err != nil {
 		return err
 	}
-	if err := scan.Lent(place, d, now); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	if !by.away { // a worker asks the operator of its own host
+		if err := reader.Lent(place, d, now); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
 	}
 	var before []connector.HostUse
 	if old != nil {
@@ -310,11 +342,15 @@ func (s *Service) Create(ctx context.Context, p *authn.Principal, in Input) (*So
 	id := ids.New()
 	var out *Source
 	err = s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
-		if err := s.references(ctx, tx, p, in.Secrets); err != nil {
+		by, err := readsOf(ctx, tx, in.SiteID)
+		if err != nil {
+			return err
+		}
+		if err := s.references(ctx, tx, p, by, in.Secrets); err != nil {
 			return err
 		}
 		c, _ := connector.Lookup(in.Kind)
-		if err := s.lent(ctx, tx, p, c, nil, in.Settings); err != nil {
+		if err := s.lent(ctx, tx, p, c, by, nil, in.Settings); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sources (tenant_id, id, kind, name, description, site_id, environment, settings, scope, budget, read_mode, schedule, quiet_hours, created_by)
@@ -394,14 +430,32 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 		if in.Version != cur.Version {
 			return ErrVersion
 		}
-		if err := s.references(ctx, tx, p, in.Secrets); err != nil {
+		was, err := readsOf(ctx, tx, cur.SiteID)
+		if err != nil {
+			return err
+		}
+		by, err := readsOf(ctx, tx, in.SiteID)
+		if err != nil {
+			return err
+		}
+		if in.SiteID != cur.SiteID && !p.Access.Can(authz.SourcesManage) && !p.Access.CanOn(authz.SourcesManage, ids.Nil, by.site) {
+			return fmt.Errorf("%w: your role does not cover the other site", ErrInvalid)
+		}
+		if was.opaque != by.opaque && cur.DiscoveredAt != nil {
+			return fmt.Errorf("%w: names stay at one of the two sites, so every object would come back as another one; add the source again at the other site", ErrConflict)
+		}
+		if err := s.references(ctx, tx, p, by, in.Secrets); err != nil {
 			return err
 		}
 		c, _ := connector.Lookup(cur.Kind)
-		if err := s.lent(ctx, tx, p, c, cur.Settings, in.Settings); err != nil {
+		if err := s.lent(ctx, tx, p, c, by, cur.Settings, in.Settings); err != nil {
 			return err
 		}
-		if what, yes := moved(c, cur.Settings, in.Settings); yes {
+		what, yes := moved(c, cur.Settings, in.Settings)
+		if !was.same(by) {
+			what, yes = "who reads the source", true
+		}
+		if yes {
 			for _, st := range cur.Secrets {
 				if _, given := in.Secrets[st.Key]; !given {
 					return fmt.Errorf("%w: %s changed, so enter %s again; a stored credential is never sent to a place it was not given for", ErrCredential, what, st.Key)
@@ -412,10 +466,10 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 		// anything, and a different scope means the old listing is not complete:
 		// a feed of changes would never mention what was left out before.
 		tag, err := tx.Exec(ctx, `UPDATE sources SET name = $1, description = $2, environment = $3, settings = $4, scope = $5, budget = $6, read_mode = $7, schedule = $8, quiet_hours = $9,
-			check_report = CASE WHEN settings = $4::jsonb THEN check_report END, check_ok = CASE WHEN settings = $4::jsonb THEN check_ok END,
+			check_report = CASE WHEN settings = $4::jsonb AND $13 THEN check_report END, check_ok = CASE WHEN settings = $4::jsonb AND $13 THEN check_ok END, site_id = $12,
 			delta_cursor = CASE WHEN settings = $4::jsonb AND scope = $5::jsonb THEN delta_cursor ELSE '' END,
 			version = version + 1, updated_at = now() WHERE id = $10 AND version = $11`,
-			in.Name, in.Description, in.Environment, mustJSON(in.Settings), mustJSON(in.Scope), mustJSON(in.Budget), in.ReadMode, in.Schedule, mustJSON(in.QuietHours), id.String(), in.Version)
+			in.Name, in.Description, in.Environment, mustJSON(in.Settings), mustJSON(in.Scope), mustJSON(in.Budget), in.ReadMode, in.Schedule, mustJSON(in.QuietHours), id.String(), in.Version, nilText(by.site), was.same(by))
 		if err != nil {
 			if _, dup := db.IsUnique(err); dup {
 				return fmt.Errorf("%w: a source named %q already exists", ErrConflict, in.Name)
@@ -434,7 +488,7 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 		}
 		slices.Sort(changed)
 		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "source.update", Outcome: audit.Success,
-			Target: audit.Target{Type: "source", ID: ids.Format("src", id)}, Detail: map[string]any{"version": in.Version + 1, "secrets_changed": changed, "read_mode": in.ReadMode}}); err != nil {
+			Target: audit.Target{Type: "source", ID: ids.Format("src", id)}, Detail: map[string]any{"version": in.Version + 1, "secrets_changed": changed, "read_mode": in.ReadMode, "site": in.SiteID}}); err != nil {
 			return err
 		}
 		out, err = s.get(ctx, tx, id, false)
@@ -793,7 +847,7 @@ func (s *Service) Check(ctx context.Context, p *authn.Principal, id ids.UUID) (*
 }
 
 func (s *Service) probe(ctx context.Context, tenant ids.UUID, src scan.Source) (*connector.CheckReport, *connector.Estimate, error) {
-	sess, _, err := s.Exec.Connect(ctx, tenant, src)
+	sess, err := s.Exec.Connect(ctx, tenant, src)
 	if err != nil {
 		return nil, nil, err
 	}
