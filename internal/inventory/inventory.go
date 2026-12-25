@@ -638,8 +638,12 @@ func RecordInspection(ctx context.Context, tx db.Tx, tenant, source, scan ids.UU
 func RefreshTier(ctx context.Context, tx db.Tx, object ids.UUID) error {
 	// Masked, tokenised, anonymised and test values do not expose anybody. They
 	// make an object internal, not restricted.
-	rows, err := tx.Query(ctx, `SELECT DISTINCT CASE WHEN data_state IN ('masked','tokenized','anonymized','test') AND tier <> 'public' THEN 'internal' ELSE tier END
-		FROM findings WHERE object_id = $1 AND status IN ('open','confirmed')`, object.String())
+	harmless := make([]string, len(classify.Harmless))
+	for i, s := range classify.Harmless {
+		harmless[i] = string(s)
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT CASE WHEN data_state = ANY($2) AND tier <> 'public' THEN 'internal' ELSE tier END
+		FROM findings WHERE object_id = $1 AND status IN ('open','confirmed')`, object.String(), harmless)
 	if err != nil {
 		return err
 	}

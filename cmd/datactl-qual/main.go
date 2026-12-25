@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 
 	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/classify/detect"
@@ -17,7 +19,8 @@ import (
 
 const usage = `usage:
   datactl-qual check [qualification-dir]
-  datactl-qual accuracy --corpus FILE [--mode inline|inspection] [--json]`
+  datactl-qual accuracy --corpus FILE [--mode inline|inspection] [--json]
+  datactl-qual documents --files DIR --labels FILE [--json]`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -32,6 +35,8 @@ func main() {
 		err = check(os.Args[2:])
 	case "accuracy":
 		err = accuracy(ctx, os.Args[2:])
+	case "documents":
+		err = documents(ctx, os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -91,5 +96,41 @@ func accuracy(ctx context.Context, args []string) error {
 	}
 	p, r := acc.Totals()
 	fmt.Printf("\n%d records, mode %s, engine %s: precision %.3f, recall %.3f\n", acc.Records, acc.Mode, acc.Engine, p, r)
+	return nil
+}
+
+// documents measures whole files, as a scan of a file share would.
+func documents(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("documents", flag.ContinueOnError)
+	files := fs.String("files", "", "directory with the documents")
+	labels := fs.String("labels", "", "labels.jsonl of the same corpus")
+	asJSON := fs.Bool("json", false, "print the full result as JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	eng := classify.NewEngine(classify.Options{Detectors: detect.Builtin(), Bundle: detect.BundleEvidence})
+	r, err := qual.MeasureDocuments(ctx, eng, *files, *labels)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return json.NewEncoder(os.Stdout).Encode(r)
+	}
+	fmt.Printf("%-34s %5s %6s %6s %6s %6s %9s\n", "class", "n", "prec", "low", "recall", "low", "lookalike")
+	for _, c := range r.Classes {
+		fmt.Printf("%-34s %5d %6.3f %6.3f %6.3f %6.3f %4d/%-4d\n", c.Class, c.Positives, c.Precision, c.PrecisionLow, c.Recall, c.RecallLow, c.LookalikeHits, c.Lookalikes)
+	}
+	for _, m := range []struct {
+		name string
+		s    map[string]*qual.Slice
+	}{{"language", r.Languages}, {"format", r.Formats}} {
+		fmt.Printf("\nrecall by %s:", m.name)
+		for _, k := range slices.Sorted(maps.Keys(m.s)) {
+			fmt.Printf(" %s %.2f", k, m.s[k].Recall)
+		}
+	}
+	p, rec := r.Totals()
+	fmt.Printf("\n\ntiers %v\ncounts %v\nfiles without anything sensitive: %d, of those reported as sensitive: %d\nunreadable: %d\n", r.Tiers, r.Counts, r.Clean, r.CleanHits, r.Unreadable)
+	fmt.Printf("%d files, split %s, engine %s: precision %.3f, recall %.3f\n", r.Files, r.Split, r.Engine, p, rec)
 	return nil
 }

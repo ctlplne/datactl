@@ -23,6 +23,10 @@ const (
 	StateAnonymized State = "anonymized" // evidence that identifiers were removed
 )
 
+// Harmless lists the states of values that do not expose anybody. They make an
+// object internal at most.
+var Harmless = []State{StateTest, StateMasked, StateTokenized, StateAnonymized}
+
 // Signal is one reason for or against a match. Detail must be safe to show and
 // store: it names the evidence and never quotes the matched value.
 type Signal struct {

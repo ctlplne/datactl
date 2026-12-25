@@ -211,6 +211,22 @@ type Report struct {
 	Engine   string           `json:"engine"`
 }
 
+// Tier returns the most sensitive tier that the findings expose.
+func (r *Report) Tier() taxonomy.Tier {
+	best := taxonomy.Tier("")
+	for i, f := range r.Findings {
+		t := f.Tier
+		if slices.Contains(Harmless, f.State) && t != taxonomy.TierPublic {
+			t = taxonomy.TierInternal
+		}
+		if i == 0 {
+			best = t
+		}
+		best = taxonomy.MaxTier(best, t)
+	}
+	return best
+}
+
 // Inspection collects evidence for one object.
 type Inspection struct {
 	eng       *Engine
