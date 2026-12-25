@@ -445,6 +445,12 @@ func (s *Service) RulesChanged(ctx context.Context, tx db.Tx, tenant ids.UUID) e
 	return s.rebuildAll(ctx, tx, tenant, "classifier.change")
 }
 
+// Restored makes new bundles after a restore. The backup does not hold the old
+// ones, and their numbers have jumped so that every gateway accepts these.
+func (s *Service) Restored(ctx context.Context, tx db.Tx, tenant ids.UUID) error {
+	return s.rebuildAll(ctx, tx, tenant, "restore")
+}
+
 // ensureGroup creates the default gateway group on first use.
 func ensureGroup(ctx context.Context, tx db.Tx, tenant ids.UUID, name string) error {
 	_, err := tx.Exec(ctx, "INSERT INTO gateway_groups (tenant_id, name) VALUES ($1,$2) ON CONFLICT DO NOTHING", tenant.String(), name)

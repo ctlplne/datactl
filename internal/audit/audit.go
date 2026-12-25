@@ -288,6 +288,17 @@ type Checkpoint struct {
 	Instance string `json:"instance"`
 }
 
+// ReadCheckpoint reads a checkpoint file: the statement, and the signature on
+// the next line. It does not check the signature, which needs the key.
+func ReadCheckpoint(b []byte) (*Checkpoint, error) {
+	statement, _, _ := strings.Cut(string(b), "\n")
+	var cp Checkpoint
+	if err := json.Unmarshal([]byte(statement), &cp); err != nil || cp.Schema != CheckpointSchema || cp.Seq <= 0 {
+		return nil, errors.New("audit: not a checkpoint")
+	}
+	return &cp, nil
+}
+
 // SignCheckpoint signs the current head when it has advanced since the last
 // checkpoint. It returns nil when there is nothing new.
 func SignCheckpoint(ctx context.Context, tx db.Tx, km *keys.Manager, tenant ids.UUID, instance string) (*Checkpoint, error) {

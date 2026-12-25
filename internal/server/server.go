@@ -18,6 +18,7 @@ import (
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/backup"
 	"github.com/ctlplne/datactl/internal/cases"
 	"github.com/ctlplne/datactl/internal/changes"
 	"github.com/ctlplne/datactl/internal/classifiers"
@@ -82,6 +83,7 @@ type App struct {
 	node     string        // stays the same across restarts of this data directory
 	claimed  chan struct{} // closed when the installation has an administrator
 	evidence *evidence.Service
+	backups  *backup.Service
 }
 
 // New opens the database and wires the services. It serves nothing yet.
@@ -135,10 +137,21 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.cases = &cases.Service{DB: d, Exec: exec, Stewards: a.owners, Messenger: post, Log: log}
 	a.owners.Notify = post.Owner
 	a.notify.OnResult = post.Result(a.cases)
-	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.cases.Attention}}
+	a.backups = &backup.Service{DB: d, Released: func(ctx context.Context, tx db.Tx, tenant ids.UUID, gap time.Duration) error {
+		if err := a.cases.Shift(ctx, tx, gap); err != nil {
+			return err
+		}
+		return a.gwctl.Restored(ctx, tx, tenant)
+	}}
+	if st, err := a.backups.Refresh(ctx); err != nil {
+		return nil, err
+	} else if st.Held {
+		log.Warn("this installation was restored from a backup and is held; sign in as a platform administrator to finish the restore", "backup_of", st.From)
+	}
+	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
-	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(),
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, cls, &policies.Service{DB: d}, a.gwctl}})
+	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held,
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, a.backups, cls, &policies.Service{DB: d}, a.gwctl}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -154,7 +167,13 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	if a.node, err = nodeID(cfg.DataDir); err != nil {
 		return nil, err
 	}
-	a.runner = jobs.NewRunner(d, log, jobs.Options{Owner: a.node + "/" + ids.New().String(), Queues: []string{"default", "scan"}, Concurrency: cfg.Worker.Concurrency})
+	a.runner = jobs.NewRunner(d, log, jobs.Options{Owner: a.node + "/" + ids.New().String(), Queues: []string{"default", "scan"}, Concurrency: cfg.Worker.Concurrency,
+		Only: func() []string {
+			if a.backups.Held() {
+				return []string{"scan"} // reading sources is safe, and shows what changed
+			}
+			return nil
+		}})
 	a.runner.Handle(scan.JobKind, exec.Handle)
 	for kind, h := range a.changes.Handlers() {
 		a.runner.Handle(kind, h)
@@ -326,7 +345,13 @@ func (a *App) housekeeping(ctx context.Context) {
 			a.log.Warn("work was taken back from workers that stopped", "jobs", n)
 		}
 		signing := a.cfg.Checkpoints.Every > 0 && time.Since(last) >= a.cfg.Checkpoints.Every
+		if _, err := a.backups.Refresh(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("the state of the installation could not be read", "error", err)
+		}
 		for _, tenant := range a.tenants(ctx) {
+			if a.backups.Held() {
+				continue // nothing ends, starts or is sent until an administrator has looked
+			}
 			if _, err := a.sources.Schedule(ctx, tenant, a.log); err != nil && ctx.Err() == nil {
 				a.log.Warn("scan schedule failed", "error", err)
 			}
@@ -468,10 +493,31 @@ func (a *App) gatewayToken(ctx context.Context, dir string) (string, error) {
 	}
 	p := &authn.Principal{Kind: "user", Tenant: tenants[0], ID: ids.Nil}
 	_, token, err := a.gwctl.CreateGateway(ctx, p, a.auth, "built-in", "default")
+	if errors.Is(err, authn.ErrConflict) {
+		// The database knows it, and this data directory is new: the
+		// installation was restored or moved. The old token dies.
+		var id ids.UUID
+		if id, err = a.builtInGateway(ctx, tenants[0]); err == nil {
+			token, err = a.auth.RotateServiceToken(ctx, p, id)
+		}
+	}
 	if err != nil {
 		return "", err
 	}
 	return token, os.WriteFile(path, []byte(token+"\n"), 0o600)
+}
+
+func (a *App) builtInGateway(ctx context.Context, tenant ids.UUID) (id ids.UUID, err error) {
+	err = a.db.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
+		var s string
+		if err := tx.QueryRow(ctx, "SELECT id::text FROM service_identities WHERE kind = 'gateway' AND name = 'built-in' AND status = 'active'").Scan(&s); err != nil {
+			return fmt.Errorf("the built-in gateway: %w", err)
+		}
+		var err error
+		id, err = ids.ParseUUID(s)
+		return err
+	})
+	return id, err
 }
 
 // Connectors lists the connectors of this build.

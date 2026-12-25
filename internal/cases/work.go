@@ -342,6 +342,13 @@ func (s *Service) informHolder(ctx context.Context, tx db.Tx, tenant ids.UUID, c
 	return nil
 }
 
+// Shift moves the deadlines of open cases. After a restore nobody could work
+// for a while, and nobody is late because of that.
+func (s *Service) Shift(ctx context.Context, tx db.Tx, gap time.Duration) error {
+	_, err := tx.Exec(ctx, "UPDATE cases SET next_at = next_at + $1, answer_by = answer_by + $1, fix_by = fix_by + $1 WHERE closed_at IS NULL", gap)
+	return err
+}
+
 // Tick does what is due: the next person is asked, late work is called out,
 // exceptions end, and cases of people who left find somebody new. All of it
 // rests on stored times, so a restart loses nothing.

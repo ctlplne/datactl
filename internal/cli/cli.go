@@ -39,6 +39,8 @@ func commands() []command {
 		{name: "gateway", summary: "Run an enforcement point next to your applications", run: runGateway},
 		{name: "scan", summary: "Classify files on this computer without a server", run: scanFiles},
 		{name: "migrate", summary: "Apply or show database schema steps", run: migrate},
+		{name: "backup", summary: "Write, list and check backups, and rehearse a restore", run: backupCommand},
+		{name: "restore", summary: "Restore a backup into an empty database", run: restoreCommand},
 		{name: "recover-admin", summary: "Give an administrator who lost access a new invitation", run: recoverAdmin},
 		{name: "healthcheck", summary: "Exit 0 when a server or gateway is ready", run: healthcheck},
 		{name: "version", summary: "Show the version", run: func(context.Context, []string) error {
@@ -132,8 +134,19 @@ func start(ctx context.Context, args []string) error {
 	bin := fs.String("postgres-bin", "", "use initdb and postgres from this directory instead of the bundled archive")
 	archive := fs.String("postgres-archive", "", "bundled PostgreSQL archive (default: next to the datactl program)")
 	download := fs.Bool("download-postgres", false, "allow downloading the pinned PostgreSQL archive from Maven Central")
+	backups := fs.String("backup-to", "", "write a backup to this directory regularly, ideally on another disk or system")
+	var recipients many
+	fs.Var(&recipients, "recovery-key", "file with a public recovery key for the backups (see \"datactl backup new-key\")")
+	every := fs.Duration("backup-every", time.Hour, "how often to write a backup")
 	level := fs.String("log-level", "info", "debug, info, warn or error")
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if (*backups == "") != (len(recipients) == 0) {
+		return errors.New("give --backup-to and --recovery-key together")
+	}
+	keys, err := recipientKeys(recipients)
+	if err != nil {
 		return err
 	}
 	cfg, err := server.Load("")
@@ -174,6 +187,24 @@ func start(ctx context.Context, args []string) error {
 		<-pg.Done()
 		cancel(errors.New("the private database stopped; see postgres/postgres.log in the data directory"))
 	}()
+	if *backups != "" {
+		w := writer{to: *backups, keys: keys, keep: 30 * 24 * time.Hour, log: log}
+		go func() {
+			// The root key exists as soon as the server has started once.
+			for ctx.Err() == nil {
+				if _, err := os.Stat(cfg.RootKeyFile); err == nil {
+					break
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(time.Second):
+				}
+			}
+			if err := repeat(ctx, *every, log, func() error { return w.write(ctx, pg.OwnerDSN, cfg.RootKeyFile, "") }); err != nil {
+				log.Error("no backups are written", "error", err)
+			}
+		}()
+	}
 	err = run(ctx, cfg, true, log)
 	if cause := context.Cause(ctx); err == nil && cause != nil && !errors.Is(cause, context.Canceled) {
 		return cause

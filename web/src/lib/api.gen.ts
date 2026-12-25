@@ -147,6 +147,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What became of backups, checks and restore drills
+         * @description Backups are written by the datactl backup command, which runs beside the server.
+         */
+        get: operations["list-backups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/case-plans": {
         parameters: {
             query?: never;
@@ -1132,6 +1152,43 @@ export interface paths {
         put?: never;
         /** Create the first tenant and administrator with the setup code */
         post: operations["claim-installation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/installation/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the hold after a restore
+         * @description Gateways get new policy bundles, messages and changes go out again, and deadlines of open cases move by the time that was lost.
+         */
+        post: operations["release-installation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/installation/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a restore from a backup could not know */
+        get: operations["get-restore"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2745,6 +2802,45 @@ export interface components {
             id?: string;
             type?: string;
         };
+        BackupRun: {
+            backup_id: string;
+            /** Format: int64 */
+            bytes: number;
+            detail: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            finished_at?: string;
+            host?: string;
+            /** @enum {string} */
+            kind: "backup" | "check" | "drill";
+            name?: string;
+            place: string;
+            problem?: string;
+            /** @description Identifiers of the recovery keys that open it */
+            recovery_keys: string[];
+            /** Format: int64 */
+            rows: number;
+            /**
+             * Format: date-time
+             * @description The backup holds everything up to here
+             */
+            snapshot_at?: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "running" | "done" | "failed";
+        };
+        Backups: {
+            /** @description The last one that succeeded */
+            last_backup?: components["schemas"]["BackupRun"];
+            /** @description The last restore drill that succeeded */
+            last_drill?: components["schemas"]["BackupRun"];
+            problems: string[];
+            /** @description A backup succeeded lately and a restore of one was tried lately */
+            protected: boolean;
+            runs: components["schemas"]["BackupRun"][];
+        };
         BudgetSpec: {
             /** Format: int64 */
             bytes_per_second?: number;
@@ -3713,6 +3809,22 @@ export interface components {
         EndStewardshipRequest: {
             note: string;
         };
+        Ended: {
+            /** Format: int64 */
+            api_tokens: number;
+            /** Format: int64 */
+            approved_changes: number;
+            /** Format: int64 */
+            evidence_bundles: number;
+            /** Format: int64 */
+            invitations: number;
+            /** Format: int64 */
+            messages: number;
+            /** Format: int64 */
+            paused_changes: number;
+            /** Format: int64 */
+            task_grants: number;
+        };
         Enrollment: {
             secret: string;
             uri: string;
@@ -3974,6 +4086,23 @@ export interface components {
             /** Format: int64 */
             upstream_status?: number;
         };
+        GatewayReview: {
+            id: string;
+            /**
+             * Format: int64
+             * @description The newest bundle in the backup
+             */
+            known_sequence: number;
+            /** @description It has a bundle that was made after the backup */
+            newer: boolean;
+            /**
+             * Format: date-time
+             * @description Absent when it has not reported since the restore
+             */
+            seen_at?: string;
+            /** Format: int64 */
+            sequence: number;
+        };
         GatewayRoute: {
             credential?: string;
             destination_id: string;
@@ -4125,7 +4254,14 @@ export interface components {
         Installation: {
             claim_open: boolean;
             claimed: boolean;
+            /** @description It was restored from a backup, and only platform administrators can work until one of them releases it */
+            held: boolean;
             instance_id: string;
+            /**
+             * Format: date-time
+             * @description The backup knows nothing after this moment
+             */
+            restored_from?: string;
         };
         InviteUserRequest: {
             /** Format: email */
@@ -5003,6 +5139,12 @@ export interface components {
             /** @description Each code works once. Store them where you keep other emergency credentials. */
             codes: string[];
         };
+        ReleaseInstallationRequest: {
+            /** @description Replace the newer policy of gateways with the one from the backup */
+            accept_older_policy?: boolean;
+            /** @description What you checked; it goes into the audit log */
+            note?: string;
+        };
         ResetUserFactorRequest: {
             /** @description How you confirmed the person's identity */
             reason: string;
@@ -5023,6 +5165,22 @@ export interface components {
         };
         ReverseChangeRequest: {
             reason: string;
+        };
+        Review: {
+            backup_id?: string;
+            /** @description What the restore ended, because the backup cannot know whether it was still valid */
+            ended: components["schemas"]["Ended"];
+            held: boolean;
+            /** @description A gateway has a policy bundle that this backup does not know. Releasing replaces it with the older policy of the backup. */
+            newer_policy: boolean;
+            /** Format: date-time */
+            restored_at?: string;
+            /**
+             * Format: date-time
+             * @description Everything after this moment is missing
+             */
+            restored_from?: string;
+            tenants: components["schemas"]["TenantReview"][];
         };
         RevokeGrantRequest: {
             reason: string;
@@ -5526,6 +5684,38 @@ export interface components {
             rules: components["schemas"]["RuleSummary"][];
             source: string;
             title: string;
+        };
+        TenantReview: {
+            /**
+             * Format: int64
+             * @description An agent that was revoked after the backup is active again
+             */
+            active_agents: number;
+            /**
+             * Format: int64
+             * @description Somebody who was suspended after the backup is active again
+             */
+            active_people: number;
+            /** Format: int64 */
+            administrators: number;
+            gateways: components["schemas"]["GatewayReview"][];
+            /**
+             * Format: int64
+             * @description An outside checkpoint proves that the trail had gone this far
+             */
+            known_audit_record?: number;
+            /** Format: int64 */
+            last_audit_record: number;
+            /** Format: int64 */
+            paused_changes: number;
+            /**
+             * Format: int64
+             * @description Sources that were read again since the restore
+             */
+            scanned_since: number;
+            slug: string;
+            /** Format: int64 */
+            sources: number;
         };
         TermDefinition: {
             /** Format: double */
@@ -6341,6 +6531,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditChainCheck"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backups"];
                 };
             };
             /** @description Bad Request */
@@ -11000,6 +11255,149 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "release-installation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseInstallationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

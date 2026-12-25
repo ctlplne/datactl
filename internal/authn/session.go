@@ -16,9 +16,11 @@ import (
 
 // Installation describes whether the first administrator exists.
 type Installation struct {
-	InstanceID string `json:"instance_id"`
-	Claimed    bool   `json:"claimed"`
-	ClaimOpen  bool   `json:"claim_open"`
+	InstanceID   string     `json:"instance_id"`
+	Claimed      bool       `json:"claimed"`
+	ClaimOpen    bool       `json:"claim_open"`
+	Held         bool       `json:"held" doc:"It was restored from a backup, and only platform administrators can work until one of them releases it"`
+	RestoredFrom *time.Time `json:"restored_from,omitempty" doc:"The backup knows nothing after this moment"`
 }
 
 // Installation reads the state.
@@ -26,8 +28,11 @@ func (s *Service) Installation(ctx context.Context) (Installation, error) {
 	var in Installation
 	err := s.db.Lookup(ctx, func(ctx context.Context, tx db.Tx) error {
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT instance_id::text, claimed, claim_open FROM datactl.installation_state()").Scan(&id, &in.Claimed, &in.ClaimOpen); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT instance_id::text, claimed, claim_open, held, restored_from FROM datactl.installation_state()").Scan(&id, &in.Claimed, &in.ClaimOpen, &in.Held, &in.RestoredFrom); err != nil {
 			return err
+		}
+		if !in.Held {
+			in.RestoredFrom = nil
 		}
 		u, err := ids.ParseUUID(id)
 		in.InstanceID = ids.Format("ins", u)

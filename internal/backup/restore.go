@@ -364,6 +364,10 @@ const sequenceJump = 1_000_000
 // that the server sends nothing out until an administrator releases it.
 func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepTokens bool) error {
 	cut := out.Manifest.SnapshotAt
+	id, err := ids.Parse("bkp", out.Manifest.ID)
+	if err != nil {
+		return err
+	}
 	count := func(n *int64, sql string, args ...any) error {
 		tag, err := tx.Exec(ctx, sql, args...)
 		if n != nil {
@@ -391,6 +395,8 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		count(nil, "UPDATE datactl.jobs SET state = 'queued', lease_owner = NULL, lease_until = NULL, run_at = $1 WHERE state = 'leased'", now),
 		count(nil, "UPDATE datactl.jobs SET state = 'cancelled', finished_at = $1 WHERE state = 'queued' AND kind IN ('notify.deliver','evidence.build','change.execute')", now),
 		count(nil, "UPDATE datactl.gateway_groups SET sequence = sequence + $1", sequenceJump),
+		// The backup was not finished when it looked at this table.
+		count(nil, "UPDATE datactl.backup_runs SET state = 'done', finished_at = $1, snapshot_at = $2, row_count = $3 WHERE state = 'running' AND backup_id = $4", out.Manifest.CreatedAt, cut, out.Manifest.Rows(), id.String()),
 	)
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("end what the backup cannot vouch for: %w", err)

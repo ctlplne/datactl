@@ -36,6 +36,7 @@ type Deps struct {
 	Log           *slog.Logger
 	SecureCookies bool // true when the console is reached over HTTPS
 	Extensions    []Extension
+	Held          func() bool // the installation was restored and waits for an administrator
 }
 
 // Extension registers more operations, so that each domain package owns its
@@ -81,6 +82,7 @@ type Op struct {
 	StepUp     bool             // needs a second factor confirmed in the last minutes
 	MaxBody    int64            // request body limit; 1 MiB when zero
 	Secret     bool             // the answer holds a one-time secret that is never stored
+	WhileHeld  bool             // services may call it while a restored installation is held
 }
 
 // Problem is the error body, an RFC 9457 problem document with a stable code.
@@ -336,6 +338,11 @@ func (a *API) guard(o Op) func(huma.Context, func(huma.Context)) {
 			a.write(c, Fail(http.StatusForbidden, "csrf", "The request did not come from the console. Reload the page and try again."))
 			return
 		}
+		if a.deps.Held != nil && a.deps.Held() && !mayWhileHeld(o, p) {
+			c.SetHeader("Retry-After", "30")
+			a.write(c, Fail(http.StatusServiceUnavailable, "held", "This installation was restored from a backup. An administrator is checking what the backup cannot know. Try again later."))
+			return
+		}
 		if prob := a.authorize(o, p); prob != nil {
 			if prob.Status == http.StatusForbidden && prob.Code == "forbidden" {
 				_ = a.deps.DB.InTenant(c.Context(), p.Tenant, func(ctx context.Context, tx db.Tx) error {
@@ -356,6 +363,16 @@ func (a *API) guard(o Op) func(huma.Context, func(huma.Context)) {
 		}
 		next(c)
 	}
+}
+
+// mayWhileHeld lets platform administrators work on a restored installation,
+// lets everybody see who they are and sign out, and takes reports of gateways.
+// Somebody who was suspended after the backup would otherwise be back at work.
+func mayWhileHeld(o Op, p *authn.Principal) bool {
+	if p.Kind == "service" {
+		return o.WhileHeld
+	}
+	return o.PendingMFA || p.PlatformTenant && p.Access.Can(authz.PlatformSettings)
 }
 
 func (a *API) authorize(o Op, p *authn.Principal) *Problem {

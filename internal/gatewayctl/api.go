@@ -321,7 +321,7 @@ func (s *Service) registerGateway(a *api.API) {
 		Tenant string   `json:"tenant"`
 		Keys   []string `json:"bundle_keys" doc:"Pin these on first contact, or install them out of band"`
 	}
-	api.Register(a, api.Op{ID: "gateway-trust", Method: http.MethodGet, Path: "/api/v1/gateway/trust", Tag: tag, Services: services, Summary: "Keys that sign bundles for this tenant"},
+	api.Register(a, api.Op{ID: "gateway-trust", Method: http.MethodGet, Path: "/api/v1/gateway/trust", Tag: tag, Services: services, WhileHeld: true, Summary: "Keys that sign bundles for this tenant"},
 		func(ctx context.Context, p *authn.Principal, _ *struct{}) (*body[keysOut], error) {
 			out := keysOut{Tenant: ids.Format("ten", p.Tenant), Keys: []string{}}
 			err := s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
@@ -384,7 +384,7 @@ func (s *Service) registerGateway(a *api.API) {
 				cancel()
 			}
 		})
-	api.Register(a, api.Op{ID: "gateway-records", Method: http.MethodPost, Path: "/api/v1/gateway/records", Tag: tag, Services: services, MaxBody: 32 << 20, Summary: "Upload decision records in order"},
+	api.Register(a, api.Op{ID: "gateway-records", Method: http.MethodPost, Path: "/api/v1/gateway/records", Tag: tag, Services: services, WhileHeld: true, MaxBody: 32 << 20, Summary: "Upload decision records in order"},
 		func(ctx context.Context, p *authn.Principal, in *struct{ Body Batch }) (*body[Accepted], error) {
 			out, err := s.StoreRecords(ctx, p, in.Body)
 			if err != nil {
@@ -392,7 +392,7 @@ func (s *Service) registerGateway(a *api.API) {
 			}
 			return &body[Accepted]{*out}, nil
 		})
-	api.Register(a, api.Op{ID: "gateway-heartbeat", Method: http.MethodPost, Path: "/api/v1/gateway/heartbeat", Tag: tag, Services: services, Status: http.StatusNoContent, Summary: "Report the applied bundle and health"},
+	api.Register(a, api.Op{ID: "gateway-heartbeat", Method: http.MethodPost, Path: "/api/v1/gateway/heartbeat", Tag: tag, Services: services, WhileHeld: true, Status: http.StatusNoContent, Summary: "Report the applied bundle and health"},
 		func(ctx context.Context, p *authn.Principal, in *struct{ Body Heartbeat }) (*struct{}, error) {
 			h := in.Body
 			report := h.Report

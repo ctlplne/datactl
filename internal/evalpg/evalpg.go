@@ -56,6 +56,7 @@ type Options struct {
 	Archive  string // TXZ archive; empty looks next to the executable
 	Bin      string // directory with initdb and postgres, used instead of an archive
 	Download bool   // allow fetching the pinned archive from Maven Central
+	Empty    bool   // leave the database without a schema, for a restore
 	Log      *slog.Logger
 }
 
@@ -67,6 +68,7 @@ type Instance struct {
 	done     chan struct{}
 	log      *slog.Logger
 	bin      string
+	password string // of the runtime role
 }
 
 // Start initialises the data directory on first use and runs the server until
@@ -112,7 +114,7 @@ func Start(ctx context.Context, o Options) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := &Instance{done: make(chan struct{}), log: o.Log, bin: bin,
+	in := &Instance{done: make(chan struct{}), log: o.Log, bin: bin, password: appPW,
 		OwnerDSN: dsn(sock, "datactl", "datactl_owner", ownerPW), AppDSN: dsn(sock, "datactl", db.AppRole, appPW)}
 	admin, logPath := dsn(sock, "postgres", "datactl_owner", ownerPW), filepath.Join(dir, "postgres.log")
 	adopted, err := in.adopt(ctx, data, admin)
@@ -128,15 +130,23 @@ func Start(ctx context.Context, o Options) (*Instance, error) {
 		in.Stop()
 		return nil, err
 	}
+	if o.Empty {
+		return in, nil
+	}
 	if _, err := db.Migrate(ctx, in.OwnerDSN, func(m db.Migration) { o.Log.Info("applying schema step", "step", m.Version, "name", m.Name) }); err != nil {
 		in.Stop()
 		return nil, err
 	}
-	if err := db.SetAppPassword(ctx, in.OwnerDSN, appPW); err != nil {
+	if err := in.OpenForServer(ctx); err != nil {
 		in.Stop()
 		return nil, err
 	}
 	return in, nil
+}
+
+// OpenForServer gives the runtime role its password, once there is a schema.
+func (in *Instance) OpenForServer(ctx context.Context) error {
+	return db.SetAppPassword(ctx, in.OwnerDSN, in.password)
 }
 
 func (in *Instance) launch(data, sock, logPath string, env []string) error {
@@ -478,12 +488,20 @@ func unpack(raw []byte, dir string) error {
 
 // RunningDSN returns the runtime address of a private database that another
 // process already runs.
-func RunningDSN(dir string) (string, error) {
+func RunningDSN(dir string) (string, error) { return running(dir, db.AppRole, "app.password") }
+
+// RunningOwnerDSN returns the owner's address of a private database that
+// another process already runs, for backups.
+func RunningOwnerDSN(dir string) (string, error) {
+	return running(dir, "datactl_owner", "owner.password")
+}
+
+func running(dir, role, password string) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "app.password"))
+	b, err := os.ReadFile(filepath.Join(dir, password))
 	if err != nil {
 		return "", err
 	}
@@ -494,5 +512,5 @@ func RunningDSN(dir string) (string, error) {
 	if _, err := os.Stat(filepath.Join(sock, ".s.PGSQL.5432")); err != nil {
 		return "", errors.New("the private database is not running")
 	}
-	return dsn(sock, "datactl", db.AppRole, string(bytes.TrimSpace(b))), nil
+	return dsn(sock, "datactl", role, string(bytes.TrimSpace(b))), nil
 }

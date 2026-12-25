@@ -140,6 +140,7 @@ type Runner struct {
 	handlers map[string]Handler
 	running  sync.WaitGroup
 	onDead   func(ctx context.Context, tx db.Tx, j *Job, code, detail string) error
+	only     func() []string
 }
 
 // Options configure a runner.
@@ -153,6 +154,9 @@ type Options struct {
 	// OnDead runs in the transaction that gives up on a job, for example to
 	// open a case.
 	OnDead func(ctx context.Context, tx db.Tx, j *Job, code, detail string) error
+	// Only limits the queues for a time. It is asked before every claim; nil
+	// means all of them.
+	Only func() []string
 }
 
 // NewRunner builds a runner.
@@ -170,7 +174,7 @@ func NewRunner(d *db.DB, log *slog.Logger, opt Options) *Runner {
 		opt.Poll = time.Second
 	}
 	return &Runner{db: d, log: log, owner: opt.Owner, queues: opt.Queues, site: opt.Site, lease: opt.Lease, poll: opt.Poll,
-		slots: opt.Concurrency, handlers: map[string]Handler{}, onDead: opt.OnDead}
+		slots: opt.Concurrency, handlers: map[string]Handler{}, onDead: opt.OnDead, only: opt.Only}
 }
 
 // Handle registers the handler for a kind before Run.
@@ -236,9 +240,15 @@ func (r *Runner) claim(ctx context.Context, n int) ([]*Job, error) {
 		s := r.site.String()
 		site = &s
 	}
+	queues := r.queues
+	if r.only != nil {
+		if q := r.only(); q != nil {
+			queues = q
+		}
+	}
 	err := r.db.Lookup(ctx, func(ctx context.Context, tx db.Tx) error {
 		refs = nil
-		rows, err := tx.Query(ctx, "SELECT tenant_id::text, job_id::text, fence FROM datactl.jobs_claim($1, $2, $3, $4, $5)", r.owner, r.queues, site, n, r.lease)
+		rows, err := tx.Query(ctx, "SELECT tenant_id::text, job_id::text, fence FROM datactl.jobs_claim($1, $2, $3, $4, $5)", r.owner, queues, site, n, r.lease)
 		if err != nil {
 			return err
 		}
