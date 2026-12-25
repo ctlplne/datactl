@@ -1,0 +1,23 @@
+#!/bin/sh
+# Creates the service account before any file is unpacked, because the data
+# directory in the package belongs to it.
+set -e
+case "$1" in
+install | upgrade)
+	if ! getent group datactl >/dev/null; then
+		groupadd --system datactl
+	fi
+	if ! getent passwd datactl >/dev/null; then
+		useradd --system --gid datactl --home-dir /var/lib/datactl --no-create-home \
+			--shell /usr/sbin/nologin --comment "datactl service account" datactl
+	fi
+	if ! getent group datactl-backup >/dev/null; then
+		groupadd --system datactl-backup
+	fi
+	if ! getent passwd datactl-backup >/dev/null; then
+		useradd --system --gid datactl-backup --home-dir /var/lib/datactl-backup --no-create-home \
+			--shell /usr/sbin/nologin --comment "datactl backup account" datactl-backup
+	fi
+	;;
+esac
+exit 0

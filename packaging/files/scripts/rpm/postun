@@ -1,0 +1,20 @@
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload || true
+fi
+if [ "$1" -eq 0 ]; then
+	cat <<'EOF'
+datactl is removed. These stay, because they are yours:
+  /var/lib/datactl   data, keys and the private database
+  /var/lib/datactl-backup  backups written by datactl-backup.service (keep them: they are the way back)
+  /etc/datactl       settings (files you changed are kept)
+  the user and group "datactl"
+To delete them as well, run as root:
+  rm -rf /var/lib/datactl /etc/datactl && userdel datactl && userdel datactl-backup && chown -R root:root /var/lib/datactl-backup && chmod 0700 /var/lib/datactl-backup
+Deleting /var/lib/datactl removes the root key and the database. Without the root key nobody can open stored credentials in a plain copy of the database.
+A backup (datactl backup create) holds its own copy of the root key: to bring everything back you need the recovery key and a backup file. Keep both.
+Before deleting, read /usr/share/doc/datactl/operators/leaving.md (complete export, what stays at other systems).
+Nothing was changed at the systems datactl was connected to; remove accounts, roles
+and access keys that you created there for datactl yourself.
+EOF
+fi
+exit 0

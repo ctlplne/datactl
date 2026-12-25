@@ -1,0 +1,128 @@
+{{- define "datactl.gatewayPod" }}
+{{- $ca := .Values.gateway.caSecretName | default .Values.server.tls.secretName }}
+metadata:
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+  {{- with .Values.gateway.podAnnotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  serviceAccountName: {{ include "datactl.name" . }}
+  automountServiceAccountToken: false
+  {{- include "datactl.podSecurity" . | nindent 2 }}
+  {{- with .Values.image.pullSecrets }}
+  imagePullSecrets: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: gateway
+      image: {{ include "datactl.image" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      args:
+        - gateway
+        - --listen=0.0.0.0:8480
+        - --state=/var/lib/datactl-gateway
+        - --token-file=/secrets/gateway/token
+        - --server={{ include "datactl.serverUrl" . }}
+        {{- if $ca }}
+        - --ca=/secrets/server-ca/ca.crt
+        {{- end }}
+      {{- with .Values.gateway.extraEnv }}
+      env: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      ports:
+        - {name: http, containerPort: 8480}
+      readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 10, failureThreshold: 6}
+      livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 20, failureThreshold: 6}
+      resources: {{- toYaml .Values.gateway.resources | nindent 8 }}
+      {{- include "datactl.containerSecurity" . | nindent 6 }}
+      volumeMounts:
+        - {name: token, mountPath: /secrets/gateway, readOnly: true}
+        - {name: state, mountPath: /var/lib/datactl-gateway}
+        - {name: tmp, mountPath: /tmp}
+        {{- if $ca }}
+        - {name: server-ca, mountPath: /secrets/server-ca, readOnly: true}
+        {{- end }}
+        {{- if .Values.gateway.secrets.secretName }}
+        - {name: route-secrets, mountPath: /etc/datactl/secrets, readOnly: true}
+        {{- end }}
+  volumes:
+    - name: token
+      secret: {secretName: {{ .Values.gateway.tokenSecret }}, defaultMode: 0440}
+    {{- if not .Values.gateway.persistence.enabled }}
+    - {name: state, emptyDir: {sizeLimit: 1Gi}}
+    {{- end }}
+    - {name: tmp, emptyDir: {sizeLimit: 512Mi}}
+    {{- if $ca }}
+    - name: server-ca
+      secret: {secretName: {{ $ca }}, defaultMode: 0440, items: [{key: ca.crt, path: ca.crt}]}
+    {{- end }}
+    {{- if .Values.gateway.secrets.secretName }}
+    - name: route-secrets
+      secret: {secretName: {{ .Values.gateway.secrets.secretName }}, defaultMode: 0440}
+    {{- end }}
+  {{- with .Values.gateway.nodeSelector }}
+  nodeSelector: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.gateway.tolerations }}
+  tolerations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.gateway.affinity }}
+  affinity: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+{{- $_ := required "gateway.tokenSecret is required when the gateway is enabled: a Secret with the key token" .Values.gateway.tokenSecret }}
+{{- if .Values.gateway.persistence.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "datactl.name" . }}-gateway
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  serviceName: {{ include "datactl.name" . }}-gateway
+  replicas: {{ .Values.gateway.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: gateway
+  template: {{- include "datactl.gatewayPod" . | nindent 4 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.gateway.persistence.storageClassName }}
+        storageClassName: {{ .Values.gateway.persistence.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.gateway.persistence.size }}
+{{- else }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "datactl.name" . }}-gateway
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: gateway
+  template: {{- include "datactl.gatewayPod" . | nindent 4 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "datactl.name" . }}-gateway
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  type: {{ .Values.gateway.service.type }}
+  selector: {{- include "datactl.selector" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+  ports:
+    - {name: http, port: {{ .Values.gateway.service.port }}, targetPort: http}
+{{- end }}

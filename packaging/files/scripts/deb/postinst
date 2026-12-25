@@ -1,0 +1,32 @@
+#!/bin/sh
+set -e
+case "$1" in
+configure)
+	# The package ships these, but an earlier removal may have left others behind.
+	install -d -o datactl -g datactl -m 0750 /var/lib/datactl
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+		if [ -n "$2" ]; then
+			# An upgrade: services that were running continue with the new program.
+			for unit in datactl.service datactl-server.service datactl-gateway.service; do
+				systemctl try-restart "$unit" || true
+			done
+		fi
+	fi
+	if [ -z "$2" ]; then
+		cat <<'EOF'
+
+datactl is installed. Nothing has been started and nothing has been sent anywhere.
+
+  One host, with a private PostgreSQL:   systemctl enable --now datactl
+  Your own PostgreSQL:                   see /usr/share/doc/datactl/operators/install.md
+
+Your data will live in /var/lib/datactl and your settings in /etc/datactl.
+Removing the package keeps both. Setup code after the first start:
+  journalctl -u datactl | grep -A2 "Set up datactl"
+
+EOF
+	fi
+	;;
+esac
+exit 0

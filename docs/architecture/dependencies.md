@@ -10,6 +10,7 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Policy documents, configuration, ledgers and YAML files in scanned sources. The standard library has no YAML parser. |
 | `github.com/danielgtaylor/huma/v2` | MIT | Typed API operations, request validation and the generated OpenAPI document. Keeps the published contract equal to the code. |
 | `golang.org/x/crypto` | BSD-3-Clause | Argon2id and scrypt through `internal/crypto`. Not in the standard library. |
+| `golang.org/x/crypto/x509roots/fallback` | BSD-3-Clause | The public root certificates, compiled in through `internal/netx`. The standard library uses them only when the system has no roots of its own, as in the container image, which holds nothing but the programs. Without them every https source, webhook and model call fails there. Keep it current: it is the list of authorities that the image trusts. |
 | `golang.org/x/net` | BSD-3-Clause | HTML tokenizer for scanned documents, and idle time handling for HTTP. |
 | `golang.org/x/text` | BSD-3-Clause | Decoding of legacy character sets and Unicode normalisation in scanned documents. |
 | `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits) and the file system connector (`openat`, `statx`, extended attributes, macOS ACLs). |
@@ -72,6 +73,16 @@ Direct runtime dependencies of the console in `web/`. Exact versions are in `web
 | `yaml` | ISC | Reading and writing policy documents in the rule builder, so that the builder and the text show the same document. The server stays the authority and checks every document. |
 | `qrcode-generator` | MIT | Drawing the authenticator QR code in the browser as SVG, so the secret never leaves the page. |
 | `@fontsource-variable/sora`, `@fontsource-variable/syne`, `@fontsource/dm-mono` | OFL-1.1 (font files), MIT (packaging) | The interface typeface, the wordmark typeface and the machine data typeface, served from the binary. |
+
+## Release packaging tools
+
+Used only by `packaging/` to write the release (`make dist`). They are build tools: no product binary links them, and `internal/archtest` fails when one of them enters `datactl`, `datactl-verify`, `datactl-verify-release` or the container helper, or when the packager links a module that is not listed here.
+
+| Module | Licence | Used for |
+|---|---|---|
+| `github.com/google/rpmpack` | Apache-2.0 | Writes `.rpm` packages in pure Go, so that a release can be built on any computer without `rpmbuild`. Debian packages, archives, images, the SBOM and the manifest are written with the standard library. |
+| `github.com/cavaliergopher/cpio` | BSD-3-Clause | The payload format inside an rpm, needed by rpmpack. |
+| `github.com/klauspost/pgzip` | MIT | Gzip of the rpm payload, needed by rpmpack. |
 
 ## Development and test only
 

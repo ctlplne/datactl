@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]},
+        "pullSecrets": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "publicUrl": {"type": "string", "pattern": "^(https://[^/\\s]+(/.*)?)?$"},
+    "trustedProxies": {"type": "array", "items": {"type": "string"}},
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["bundled", "external"]},
+        "bundled": {"type": "object"},
+        "external": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"existingSecret": {"type": "string"}, "migrate": {"type": "boolean"}}
+        }
+      }
+    },
+    "rootKey": {"type": "object", "additionalProperties": false, "properties": {"existingSecret": {"type": "string"}}},
+    "server": {
+      "type": "object",
+      "properties": {
+        "replicas": {"type": "integer", "minimum": 1, "maximum": 10},
+        "workerConcurrency": {"type": "integer", "minimum": 1, "maximum": 64},
+        "logLevel": {"enum": ["debug", "info", "warn", "error"]}
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "replicas": {"type": "integer", "minimum": 1, "maximum": 50},
+        "tokenSecret": {"type": "string"},
+        "serverUrl": {"type": "string"}
+      }
+    },
+    "backup": {"type": "object"},
+    "ingress": {"type": "object"},
+    "networkPolicy": {"type": "object"},
+    "serviceAccount": {"type": "object"},
+    "podSecurityUser": {"type": "integer", "minimum": 1000}
+  }
+}

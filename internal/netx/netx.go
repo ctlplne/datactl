@@ -17,6 +17,12 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	// Root certificates for a system that has none, such as the container image,
+	// which has no files besides the programs. The standard library uses them only
+	// when it finds no roots of the system, so a host with its own roots is not
+	// affected. See docs/operators/install.md for how to add a private authority.
+	_ "golang.org/x/crypto/x509roots/fallback"
 )
 
 // ErrNotAllowed means the destination is not on the allowlist.

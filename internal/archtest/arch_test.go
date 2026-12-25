@@ -94,7 +94,10 @@ func TestCryptographyStaysInOnePackage(t *testing.T) {
 	// Checksums of public content are not a security boundary. Each exception
 	// says why a direct hash is acceptable.
 	exceptions := map[string][]string{
-		module + "/cmd/datactl-verify": {"crypto/ed25519", "crypto/sha256"}, // independent verifier
+		module + "/cmd/datactl-verify":         {"crypto/ed25519", "crypto/sha256"},                                                         // independent verifier
+		module + "/cmd/datactl-verify-release": {"crypto/ed25519", "crypto/sha256"},                                                         // independent check of a download
+		module + "/internal/netx":              {"golang.org/x/crypto/x509roots/fallback", "golang.org/x/crypto/x509roots/fallback/bundle"}, // public roots, no primitives
+		module + "/packaging":                  {"crypto/md5"},                                                                              // the md5sums file that the Debian package format requires; a checklist, not a security boundary
 	}
 	for _, p := range packages(t) {
 		if !isProduct(p.ImportPath) || under(p.ImportPath, "internal/crypto") {
@@ -112,22 +115,22 @@ func TestCryptographyStaysInOnePackage(t *testing.T) {
 	}
 }
 
-func TestVerifierUsesOnlyTheStandardLibrary(t *testing.T) {
-	found := false
-	defer func() {
-		if !found {
-			t.Error("cmd/datactl-verify was not found, so nothing was checked")
-		}
-	}()
-	for _, p := range packages(t) {
-		if p.ImportPath != module+"/cmd/datactl-verify" {
-			continue
-		}
-		found = true
-		for _, imp := range p.Imports {
-			if strings.Contains(strings.Split(imp, "/")[0], ".") {
-				t.Errorf("the verifier imports %s; it must stay standard library only", imp)
+func TestVerifiersUseOnlyTheStandardLibrary(t *testing.T) {
+	for _, cmd := range []string{"cmd/datactl-verify", "cmd/datactl-verify-release"} {
+		found := false
+		for _, p := range packages(t) {
+			if p.ImportPath != module+"/"+cmd {
+				continue
 			}
+			found = true
+			for _, imp := range p.Imports {
+				if strings.Contains(strings.Split(imp, "/")[0], ".") {
+					t.Errorf("%s imports %s; it must stay standard library only", cmd, imp)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s was not found, so nothing was checked", cmd)
 		}
 	}
 }

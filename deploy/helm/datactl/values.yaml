@@ -1,0 +1,147 @@
+# Values for the datactl chart. Nothing is pulled from a registry unless you
+# point image.repository at one. The image archive from the release can be
+# loaded into your registry or into every node.
+image:
+  repository: datactl
+  tag: ""            # default: the chart's appVersion
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# The address people open, for example https://datactl.example.com. Required.
+# TLS ends at your ingress or load balancer; datactl itself listens on plain
+# HTTP inside the cluster and refuses to serve passwords without a https address here.
+publicUrl: ""
+
+# Addresses (CIDR) of proxies whose X-Forwarded-For header may be believed.
+trustedProxies: []
+
+database:
+  # bundled: a single PostgreSQL pod with a volume, for evaluation and small sites.
+  # external: your own PostgreSQL 15 or newer (recommended for production).
+  mode: bundled
+  bundled:
+    # Tag and digest; deploy/postgres.image holds the same reference and a test keeps them equal.
+    image: postgres:16@sha256:dd87c419ad69e8562b03fd781b009f1c3c8bc23e01aa3b95621b7397385691f8
+    storage: 10Gi
+    storageClassName: ""
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {memory: 2Gi}
+  external:
+    # A Secret with the key "url" (runtime role datactl_app) and, if the chart
+    # should apply schema steps, "owner-url" (schema owner) and "app-password"
+    # (the password that the runtime role will use).
+    existingSecret: ""
+    migrate: true
+
+# The root key protects stored credentials. A random key is generated at the
+# first install and kept in a Secret that the chart will not replace. Back it up:
+# without it nobody can open the stored credentials in a plain copy of the database
+# (a backup made with "datactl backup create" holds its own copy and opens with the recovery key).
+rootKey:
+  existingSecret: ""   # a Secret with the key "root.key" (32 random bytes in base64)
+
+server:
+  replicas: 1
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  service:
+    type: ClusterIP
+    port: 8470
+  # Encrypt the traffic between pods that reach the server (the gateway, probes, your ingress).
+  # A Secret of type kubernetes.io/tls with tls.crt and tls.key; add ca.crt for the gateway to check it.
+  # Without it the server speaks plain HTTP inside the cluster: use a service mesh then, or set this.
+  tls:
+    secretName: ""
+  # A Secret whose keys become files in /etc/datactl/secrets, where source credentials can be
+  # referenced as file:/etc/datactl/secrets/KEY (docs/operators/secrets.md). Optional.
+  secrets:
+    secretName: ""
+  workerConcurrency: 4
+  logLevel: info
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  extraEnv: []
+
+gateway:
+  enabled: false
+  replicas: 2
+  # A Secret with the key "token": the token that the console shows when you
+  # add a gateway. The gateway starts only when this is set.
+  tokenSecret: ""
+  # Where the gateway reaches the server. Default: the server service in this release.
+  serverUrl: ""
+  # The authority that signed the server's certificate: a Secret with the key ca.crt. Default:
+  # the server's own TLS Secret when it has ca.crt.
+  caSecretName: ""
+  # A Secret whose keys become files in /etc/datactl/secrets for credentials of routes. Optional.
+  secrets:
+    secretName: ""
+  extraEnv: []
+  # The gateway keeps decision records that the server has not received yet in its state
+  # directory. Without persistence that directory is an emptyDir: when a pod is rescheduled or
+  # restarted on another node, the records it still holds are lost, and so is its copy identity.
+  # With persistence the gateway runs as a StatefulSet with one claim per replica.
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClassName: ""
+  service:
+    type: ClusterIP
+    port: 8480
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecretName: ""
+
+networkPolicy:
+  enabled: true
+  # Who may reach the console and API. The default is every pod in the same
+  # namespace; add your ingress controller's namespace here.
+  serverIngressFrom:
+    - podSelector: {}
+  # Who may reach the gateway: your applications and agents.
+  gatewayIngressFrom:
+    - podSelector: {}
+  # The server reads from the sources you configure and may need to reach
+  # addresses that the chart cannot know. These rules replace the default
+  # of allowing all outbound traffic from the server.
+  serverEgress: []
+
+# Backups. Off by default. A CronJob runs "datactl backup create" with the database
+# role datactl_backup, which reads every row and changes nothing. The server never
+# gets these credentials. See docs/operators/backup.md.
+backup:
+  enabled: false
+  schedule: "17 * * * *"
+  # A Secret with the key "url": the address of the role datactl_backup. Allow the
+  # role to sign in first: ALTER ROLE datactl_backup LOGIN PASSWORD '...';
+  databaseSecret: ""
+  # A Secret with the key "root.key" (the one the server uses; see rootKey).
+  rootKeySecret: ""
+  # A ConfigMap or Secret with the key "recovery.pub", the public recovery key.
+  recoveryKeyConfigMap: ""
+  # A PersistentVolumeClaim that the CronJob writes into, ideally on another system.
+  existingClaim: ""
+  keep: 720h
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 1Gi}
+
+serviceAccount:
+  annotations: {}
+
+podSecurityUser: 65532

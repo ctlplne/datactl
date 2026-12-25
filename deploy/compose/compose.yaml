@@ -1,0 +1,138 @@
+# datactl with PostgreSQL, one command: docker compose up -d
+#
+# Nothing here needs editing. On the first start a helper creates the secrets
+# (database passwords, the root key, a private TLS certificate) and keeps them
+# in volumes. No password is written in this file or shipped in the image.
+# Load the image once first; nothing is pulled from a registry for datactl:
+#   docker load -i datactl_@VERSION@_image_oci.tar
+#
+# Optional settings, in the environment or a .env file next to this file:
+#   DATACTL_HOSTNAME      name people use to open the console (default localhost)
+#   DATACTL_PORT          console port on this computer (default 8470)
+#   DATACTL_BIND          address to listen on (default 127.0.0.1; 0.0.0.0 for everyone)
+#   DATACTL_GATEWAY_PORT  built-in gateway port (default 8480)
+#   DATACTL_SECRETS_DIR   host directory with credentials for sources (default: an empty volume)
+name: datactl
+
+x-datactl: &datactl
+  image: datactl:${DATACTL_VERSION:-@VERSION@}
+  pull_policy: never
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:mode=1777,size=256m"]
+
+services:
+  # Creates secrets and configuration once, then exits. Safe to run again.
+  init:
+    <<: *datactl
+    entrypoint: ["/usr/local/bin/datactl-init"]
+    command: ["prepare"]
+    environment:
+      DATACTL_PUBLIC_URL: https://${DATACTL_HOSTNAME:-localhost}:${DATACTL_PORT:-8470}
+    volumes:
+      - config:/config
+      - pgsecret:/pgsecret
+    restart: "no"
+    networks: [backend]
+
+  postgres:
+    image: ${DATACTL_POSTGRES_IMAGE:-postgres:16@sha256:dd87c419ad69e8562b03fd781b009f1c3c8bc23e01aa3b95621b7397385691f8}
+    pull_policy: missing
+    environment:
+      # The cluster's own administrator. Only the migrate step uses it, once, to
+      # create datactl_owner (an ordinary role without superuser rights) and its database.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /pgsecret/password
+      POSTGRES_INITDB_ARGS: --auth=scram-sha-256 --data-checksums
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgsecret:/pgsecret:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Applies schema steps and sets the runtime role's password. Runs at every
+  # start, so an upgraded image migrates before the server starts.
+  migrate:
+    <<: *datactl
+    entrypoint: ["/usr/local/bin/datactl-init"]
+    command: ["migrate"]
+    volumes:
+      - config:/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [backend]
+
+  # Optional: docker compose --profile backup up -d
+  # Writes an encrypted backup every 15 minutes into the "backups" volume (or the
+  # directory in DATACTL_BACKUP_DIR) with the database role datactl_backup. It needs the
+  # public recovery key in ./recovery.pub (see docs/operators/backup.md). The private
+  # key never comes here.
+  backup:
+    <<: *datactl
+    profiles: [backup]
+    entrypoint: ["/usr/local/bin/datactl-init"]
+    command: ["backup"]
+    volumes:
+      - config:/config:ro
+      - ${DATACTL_BACKUP_DIR:-backups}:/backup
+      - ${DATACTL_RECOVERY_PUB:-./recovery.pub}:/recovery.pub:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [backend]
+
+  datactl:
+    <<: *datactl
+    command: ["server", "--config", "/config/server.yaml"]
+    ports:
+      - "${DATACTL_BIND:-127.0.0.1}:${DATACTL_PORT:-8470}:8470"
+      - "${DATACTL_BIND:-127.0.0.1}:${DATACTL_GATEWAY_PORT:-8480}:8480"
+    volumes:
+      - config:/config:ro
+      - data:/var/lib/datactl
+      # Credentials that sources may name as file:/etc/datactl/secrets/NAME
+      # (docs/operators/secrets.md). A directory of the host, or the empty volume "secrets".
+      - ${DATACTL_SECRETS_DIR:-secrets}:/etc/datactl/secrets:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/datactl", "healthcheck", "--ca", "/config/tls/ca.pem", "--url", "https://localhost:8470/readyz"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks: [backend, default]
+
+networks:
+  # Between datactl and PostgreSQL only; PostgreSQL has no route to the outside.
+  backend:
+    internal: true
+
+volumes:
+  config:
+  pgsecret:
+  pgdata:
+  data:
+  backups:
+  secrets:

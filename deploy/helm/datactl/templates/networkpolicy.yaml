@@ -1,0 +1,79 @@
+{{- if .Values.networkPolicy.enabled }}
+# Every pod of this release starts closed. Each policy below opens exactly what the component needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "datactl.name" . }}-default-deny
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "datactl.name" . }}-server
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  policyTypes: [Ingress{{ if .Values.networkPolicy.serverEgress }}, Egress{{ end }}]
+  ingress:
+    - from:
+        {{- toYaml .Values.networkPolicy.serverIngressFrom | nindent 8 }}
+        {{- if .Values.gateway.enabled }}
+        - podSelector:
+            matchLabels: {{- include "datactl.selector" . | nindent 14 }}
+              app.kubernetes.io/component: gateway
+        {{- end }}
+      ports:
+        - {port: 8470, protocol: TCP}
+  {{- with .Values.networkPolicy.serverEgress }}
+  egress: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- if .Values.gateway.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "datactl.name" . }}-gateway
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: gateway
+  policyTypes: [Ingress]
+  ingress:
+    - from: {{- toYaml .Values.networkPolicy.gatewayIngressFrom | nindent 8 }}
+      ports:
+        - {port: 8480, protocol: TCP}
+{{- end }}
+{{- if eq .Values.database.mode "bundled" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "datactl.name" . }}-postgresql
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: postgresql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "datactl.selector" . | nindent 14 }}
+              app.kubernetes.io/component: server
+        {{- if .Values.backup.enabled }}
+        # The backup job reads the database with the role datactl_backup.
+        - podSelector:
+            matchLabels: {{- include "datactl.selector" . | nindent 14 }}
+              app.kubernetes.io/component: backup
+        {{- end }}
+      ports:
+        - {port: 5432, protocol: TCP}
+{{- end }}
+{{- end }}

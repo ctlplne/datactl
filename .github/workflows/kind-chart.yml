@@ -1,0 +1,134 @@
+name: Chart on kind
+
+# Installs the Helm chart on a throwaway kind cluster with the locally built image: no registry,
+# nothing published, nothing uploaded. It enforces network policies (kindnet does since kind 0.24),
+# claims the first administrator, scans a lab database, turns on the gateway with TLS, runs a
+# backup job, upgrades and uninstalls.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "packaging/**"
+      - "deploy/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/kind-chart.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kind-chart-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -mod=readonly
+  VERSION: 0.1.0-rehearsal.1
+  NS: datactl
+
+jobs:
+  kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Console and release files for linux/amd64 (they stay on this runner)
+        run: |
+          (cd web && npm ci && npm run build)
+          go run ./packaging/cmd/datactl-dist keygen --out "$RUNNER_TEMP/rehearsal.key"
+          go run ./packaging/cmd/datactl-dist build --version "$VERSION" --targets linux/amd64 --key "$RUNNER_TEMP/rehearsal.key" --trust-root rehearsal --out "$RUNNER_TEMP/dist"
+          docker load -i "$RUNNER_TEMP/dist/datactl_${VERSION}_image_linux_amd64.tar"
+          go build -o "$RUNNER_TEMP/smoke" ./packaging/cmd/datactl-smoke
+          go build -o "$RUNNER_TEMP/datactl" ./cmd/datactl
+      - name: Cluster
+        uses: helm/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1.12.0
+        with:
+          version: v0.29.0
+          node_image: kindest/node:v1.33.1@sha256:050072256b9a903bd914c0b2866828150cb229cea0efe5892e2b644d5dd3b34f
+          cluster_name: datactl-rehearsal
+          wait: 120s
+      - name: Load the image into the cluster and start the lab database
+        run: |
+          kind load docker-image "datactl:${VERSION}" --name datactl-rehearsal
+          kubectl create namespace "$NS"
+          LAB=$(cat deploy/postgres.image)
+          sed "s#LAB_IMAGE#$LAB#" packaging/tests/kind-lab.yaml | kubectl -n "$NS" apply -f -
+          kubectl -n "$NS" wait --for=condition=Ready pod/lab --timeout=180s
+          sleep 5
+          kubectl -n "$NS" exec -i lab -- psql -U postgres -v ON_ERROR_STOP=1 -q < packaging/tests/lab.sql
+      - name: Server certificate for the cluster (a private authority made here)
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:3072 -nodes -keyout ca.key -out ca.crt -days 2 -subj "/CN=datactl rehearsal CA"
+          openssl req -newkey rsa:3072 -nodes -keyout tls.key -out tls.csr -subj "/CN=datactl-server"
+          printf 'subjectAltName=DNS:datactl-server,DNS:datactl-server.%s.svc,DNS:localhost,IP:127.0.0.1\n' "$NS" > san.ext
+          openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out tls.crt -days 2 -extfile san.ext
+          kubectl -n "$NS" create secret generic srvtls --from-file=tls.crt --from-file=tls.key --from-file=ca.crt
+      - name: Install the chart, with server TLS
+        run: |
+          helm install datactl deploy/helm/datactl --namespace "$NS" \
+            --set image.repository=datactl --set image.tag="$VERSION" --set image.pullPolicy=Never \
+            --set publicUrl=https://localhost:8470 --set server.tls.secretName=srvtls \
+            --set database.bundled.image="$(cat deploy/postgres.image)" --wait --timeout 8m
+          kubectl -n "$NS" get pods -o wide
+      - name: Claim the first administrator and scan the lab database
+        run: |
+          kubectl -n "$NS" port-forward svc/datactl-server 8470:8470 &
+          sleep 5
+          kubectl -n "$NS" logs deploy/datactl-server | sed -n 's/.*Setup code: *//p' | tail -1 > "$RUNNER_TEMP/code"
+          "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --code-file "$RUNNER_TEMP/code" \
+            --state "$RUNNER_TEMP/state.json" --lab-host "lab.$NS.svc:5432" --gateway-token-file "$RUNNER_TEMP/gw.token"
+      - name: Network policies are enforced
+        run: |
+          # A pod without the labels of this release must not reach the database ...
+          if kubectl -n "$NS" run probe --rm -i --restart=Never --image="$(cat deploy/postgres.image)" --labels=app=probe --command -- pg_isready -h datactl-postgresql -p 5432 -t 8; then
+            echo "an unrelated pod reached the database"; exit 1
+          fi
+          # ... and the server, which is allowed, does (the scan and the claim above prove it).
+          kubectl -n "$NS" exec datactl-postgresql-0 -- pg_isready -h 127.0.0.1
+      - name: Turn on the gateway with TLS
+        run: |
+          kubectl -n "$NS" create secret generic gwtoken --from-file=token="$RUNNER_TEMP/gw.token"
+          helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values \
+            --set gateway.enabled=true --set gateway.tokenSecret=gwtoken --set gateway.replicas=1 --wait --timeout 5m
+          kubectl -n "$NS" get deploy datactl-gateway
+          kubectl -n "$NS" logs deploy/datactl-gateway | tail -5
+          kubectl -n "$NS" exec deploy/datactl-gateway -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8480/readyz
+      - name: A backup job
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir keys && ./datactl backup new-key --out keys
+          kubectl -n "$NS" create configmap recovery --from-file=recovery.pub=keys/recovery.pub
+          printf '%s\n' 'apiVersion: v1' 'kind: PersistentVolumeClaim' 'metadata: {name: backups}' 'spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}' | kubectl -n "$NS" apply -f -
+          ADMIN=$(kubectl -n "$NS" get secret datactl-db -o jsonpath='{.data.admin-password}' | base64 -d)
+          BK=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+          kubectl -n "$NS" exec datactl-postgresql-0 -- env PGPASSWORD="$ADMIN" psql -h 127.0.0.1 -U postgres -d datactl -v ON_ERROR_STOP=1 -c "ALTER ROLE datactl_backup LOGIN PASSWORD '$BK'"
+          kubectl -n "$NS" create secret generic backupdb --from-literal=url="postgres://datactl_backup:$BK@datactl-postgresql:5432/datactl?sslmode=disable"
+          cd - >/dev/null
+          helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values \
+            --set backup.enabled=true --set backup.databaseSecret=backupdb --set backup.recoveryKeyConfigMap=recovery --set backup.existingClaim=backups --wait --timeout 5m
+          kubectl -n "$NS" create job --from=cronjob/datactl-backup backup-now
+          kubectl -n "$NS" wait --for=condition=complete job/backup-now --timeout=300s
+          kubectl -n "$NS" logs job/backup-now | grep "backup written"
+      - name: Upgrade keeps the data
+        run: |
+          helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values --set server.podAnnotations.rehearsal=upgraded --wait --timeout 8m
+          kubectl -n "$NS" port-forward svc/datactl-server 8471:8470 &
+          sleep 5
+          curl -s --cacert "$RUNNER_TEMP/ca.crt" --resolve localhost:8471:127.0.0.1 https://localhost:8471/api/v1/installation | grep '"claimed":true'
+      - name: Uninstall keeps the secrets and the volume
+        run: |
+          helm uninstall datactl --namespace "$NS"
+          kubectl -n "$NS" get secret datactl-root-key datactl-db
+          kubectl -n "$NS" get pvc
+          kubectl delete namespace "$NS" --wait=true

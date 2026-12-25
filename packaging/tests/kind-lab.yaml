@@ -1,0 +1,25 @@
+# A lab database for the cluster rehearsal: invented data only (packaging/tests/lab.sql).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lab
+  labels: {app: lab}
+spec:
+  securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: postgres
+      image: LAB_IMAGE
+      env:
+        - {name: POSTGRES_PASSWORD, value: lab-postgres-password-only}
+      ports: [{containerPort: 5432}]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      volumeMounts: [{name: run, mountPath: /var/run/postgresql}]
+  volumes: [{name: run, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab
+spec:
+  selector: {app: lab}
+  ports: [{port: 5432}]

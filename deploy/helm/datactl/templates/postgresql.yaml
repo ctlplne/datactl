@@ -1,0 +1,82 @@
+{{- if eq .Values.database.mode "bundled" }}
+# A single PostgreSQL pod for evaluation and small sites. Use database.mode
+# external for production: it gives you your own backup, replication and upgrade story.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-postgresql
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  serviceName: {{ .Release.Name }}-postgresql
+  replicas: 1
+  selector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: postgresql
+  template:
+    metadata:
+      labels: {{- include "datactl.labels" . | nindent 8 }}
+        app.kubernetes.io/component: postgresql
+    spec:
+      serviceAccountName: {{ include "datactl.name" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgresql
+          image: {{ .Values.database.bundled.image }}
+          env:
+            # The cluster's own administrator; datactl uses datactl_owner, created by init.sql.
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_INITDB_ARGS, value: "--auth=scram-sha-256 --data-checksums"}
+            - name: POSTGRES_PASSWORD_FILE
+              value: /secrets/db/admin-password
+          ports:
+            - {name: postgresql, containerPort: 5432}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "datactl_owner", "-d", "datactl", "-h", "127.0.0.1"]}
+            periodSeconds: 5
+            failureThreshold: 30
+          resources: {{- toYaml .Values.database.bundled.resources | nindent 12 }}
+          {{- include "datactl.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+            - {name: db, mountPath: /secrets/db, readOnly: true}
+            - {name: db, mountPath: /docker-entrypoint-initdb.d/10-datactl.sql, subPath: init.sql, readOnly: true}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - name: db
+          secret: {secretName: {{ include "datactl.dbSecret" . }}, defaultMode: 0440}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.database.bundled.storageClassName }}
+        storageClassName: {{ .Values.database.bundled.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.database.bundled.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-postgresql
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  clusterIP: None
+  selector: {{- include "datactl.selector" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+  ports:
+    - {name: postgresql, port: 5432, targetPort: postgresql}
+{{- end }}

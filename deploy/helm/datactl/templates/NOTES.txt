@@ -1,0 +1,23 @@
+datactl {{ .Chart.AppVersion }} is installed as release {{ .Release.Name }}.
+
+Setup code for the first administrator (printed once by the server, valid for 24 hours):
+  kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ include "datactl.name" . }}-server | grep -A2 "Set up datactl"
+Then open {{ .Values.publicUrl }}/setup.
+
+Reach it without an ingress, for a first look:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "datactl.name" . }}-server 8470:{{ .Values.server.service.port }}
+(the console refuses to serve passwords unless publicUrl is an https address that points at your ingress or proxy)
+
+Your root key is in the Secret {{ include "datactl.rootKeySecret" . }}. Back it up: without it nobody can open the stored credentials in a plain copy of the database. A backup made with "datactl backup create" holds its own copy and opens with the recovery key.
+Removing the release keeps that Secret and the database volume. See docs/operators/uninstall.md.
+{{- if and .Values.gateway.enabled (not .Values.server.tls.secretName) }}
+
+WARNING: the gateway reaches the server over plain HTTP inside the cluster. Its token and the policy it fetches cross the
+cluster network unencrypted. Choose on purpose: set server.tls.secretName (a Secret with tls.crt, tls.key and ca.crt), or run
+a service mesh that encrypts pod to pod traffic and say so by keeping this setting.
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (not .Values.server.tls.secretName) }}
+{{- end }}
+The default network policy lets only pods of this namespace reach the console. If your ingress controller runs in another
+namespace, add it to networkPolicy.serverIngressFrom, for example
+  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}

@@ -1,0 +1,56 @@
+[Unit]
+Description=datactl on one host: console, API, worker, gateway and a private PostgreSQL
+Documentation=file:///usr/share/doc/datactl/operators/install.md
+After=network.target
+# One host runs either this unit or the separate server unit, never both,
+# because both use the console port and the data directory.
+Conflicts=datactl-server.service
+
+# A start that keeps failing (for example a schema step that cannot apply) stops after five
+# tries instead of looping for ever: journalctl -u datactl
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=datactl
+Group=datactl
+Environment=HOME=/var/lib/datactl
+EnvironmentFile=-/etc/datactl/datactl.env
+ExecStart=/usr/bin/datactl start --data /var/lib/datactl
+# The first start prints a one-time setup code to the journal:
+#   journalctl -u datactl | grep -A2 "Set up datactl"
+Restart=on-failure
+RestartSec=5
+# PostgreSQL is given up to 30 seconds to stop cleanly.
+TimeoutStopSec=60
+LimitNOFILE=65536
+UMask=0077
+
+# Hardening. The service reads and writes /var/lib/datactl and nothing else.
+ReadWritePaths=/var/lib/datactl
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+RemoveIPC=false
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,54 @@
+[Unit]
+Description=datactl server (control plane, API and console) against your own PostgreSQL
+Documentation=file:///usr/share/doc/datactl/operators/install.md
+After=network-online.target
+Wants=network-online.target
+Conflicts=datactl.service
+# Not configured yet: copy /etc/datactl/server.env.example to /etc/datactl/server.env.
+ConditionPathExists=/etc/datactl/server.env
+
+# A start that keeps failing (for example a schema step that cannot apply) stops after five
+# tries instead of looping for ever: journalctl -u datactl-server
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=datactl
+Group=datactl
+Environment=DATACTL_DATA_DIR=/var/lib/datactl/server
+EnvironmentFile=/etc/datactl/server.env
+ExecStart=/usr/bin/datactl server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65536
+UMask=0077
+StateDirectory=datactl/server
+StateDirectoryMode=0700
+
+ReadWritePaths=/var/lib/datactl
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

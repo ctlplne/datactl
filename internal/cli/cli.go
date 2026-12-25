@@ -3,6 +3,8 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/evalpg"
 	"github.com/ctlplne/datactl/internal/gateway"
+	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
 	"github.com/ctlplne/datactl/internal/secretref"
 	"github.com/ctlplne/datactl/internal/server"
@@ -42,6 +45,7 @@ func commands() []command {
 		{name: "migrate", summary: "Apply or show database schema steps", run: migrate},
 		{name: "backup", summary: "Write, list and check backups, and rehearse a restore", run: backupCommand},
 		{name: "restore", summary: "Restore a backup into an empty database", run: restoreCommand},
+		{name: "root-key", summary: "Create the root key file of a server", run: rootKey},
 		{name: "recover-admin", summary: "Give an administrator who lost access a new invitation", run: recoverAdmin},
 		{name: "healthcheck", summary: "Exit 0 when a server or gateway is ready", run: healthcheck},
 		{name: "version", summary: "Show the version", run: func(context.Context, []string) error {
@@ -272,6 +276,7 @@ func runGateway(ctx context.Context, args []string) error {
 	dir := fs.String("state", "/var/lib/datactl-gateway", "state directory")
 	listen := fs.String("listen", "127.0.0.1:8480", "address for agents and applications")
 	public := fs.String("public-url", "", "address agents use, shown to operators")
+	ca := fs.String("ca", "", "file with the certificate authority that signed the control plane's certificate (added to the system and built-in roots)")
 	trust := fs.String("trust", "", "file with bundle keys, one per line; empty trusts the keys seen on first contact")
 	var secrets many
 	fs.Var(&secrets, "secrets", "directory with credentials that routes may name as file:/…; repeat it for more (default "+secretref.SystemDir+" and secrets/ in the state directory)")
@@ -320,7 +325,14 @@ func runGateway(ctx context.Context, args []string) error {
 	if *public == "" {
 		*public = "http://" + *listen
 	}
-	g, err := gateway.New(gateway.Config{ServerURL: strings.TrimRight(*srv, "/"), Token: token, StateDir: *dir, PublicURL: *public, TrustedKeys: keys, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Secrets: place, Log: log})
+	var caPEM []byte
+	if *ca != "" {
+		var err error
+		if caPEM, err = os.ReadFile(*ca); err != nil {
+			return err
+		}
+	}
+	g, err := gateway.New(gateway.Config{ServerURL: strings.TrimRight(*srv, "/"), Token: token, StateDir: *dir, PublicURL: *public, TrustedKeys: keys, ControlCA: caPEM, Detectors: detect.Builtin(), BundleRule: detect.BundleEvidence, Parse: sandbox.Parse, Secrets: place, Log: log})
 	if err != nil {
 		return err
 	}
@@ -421,8 +433,17 @@ func recoverAdmin(ctx context.Context, args []string) error {
 func healthcheck(ctx context.Context, args []string) error {
 	fs := flags("healthcheck", "Asks a server or gateway whether it is ready.")
 	addr := fs.String("url", "http://127.0.0.1:8470/readyz", "readiness address")
+	ca := fs.String("ca", "", "file with one more certificate authority to trust for an https address (added to the system and built-in roots)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
+	}
+	client := http.DefaultClient
+	if *ca != "" {
+		pool, err := caPool(*ca)
+		if err != nil {
+			return err
+		}
+		client = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
 	}
 	c, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -430,7 +451,7 @@ func healthcheck(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -440,4 +461,13 @@ func healthcheck(ctx context.Context, args []string) error {
 		return fmt.Errorf("not ready: %s", strings.TrimSpace(string(b)))
 	}
 	return nil
+}
+
+// caPool reads one more authority and adds it to the roots a client trusts.
+func caPool(path string) (*x509.CertPool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return netx.RootsWith(b)
 }

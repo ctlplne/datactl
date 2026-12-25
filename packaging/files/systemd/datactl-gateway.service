@@ -1,0 +1,52 @@
+[Unit]
+Description=datactl gateway (enforcement point next to your applications)
+Documentation=file:///usr/share/doc/datactl/operators/install.md
+After=network-online.target
+Wants=network-online.target
+# Not configured yet: create /etc/datactl/gateway.token (see gateway.env).
+ConditionPathExists=/etc/datactl/gateway.token
+
+# A start that keeps failing (for example a schema step that cannot apply) stops after five
+# tries instead of looping for ever: journalctl -u datactl-gateway
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=datactl
+Group=datactl
+EnvironmentFile=/etc/datactl/gateway.env
+ExecStart=/usr/bin/datactl gateway --state /var/lib/datactl/gateway --token-file /etc/datactl/gateway.token --listen ${DATACTL_GATEWAY_LISTEN}
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65536
+UMask=0077
+StateDirectory=datactl/gateway
+StateDirectoryMode=0700
+
+ReadWritePaths=/var/lib/datactl
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

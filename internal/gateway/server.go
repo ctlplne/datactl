@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,10 +41,13 @@ type Config struct {
 	// Parse reads attachments. Nil parses in this process; the product gives
 	// the sandboxed parser, because attachments are not trusted.
 	Parse   func(ctx context.Context, name string, r io.Reader, lim parse.Limits, sink parse.Sink) (parse.Result, error)
-	Control *http.Client    // client for the control plane; nil uses TLS with system roots
-	Secrets secretref.Place // where the credentials that routes name are kept on this host
-	Log     *slog.Logger
-	Now     func() time.Time
+	Control *http.Client // client for the control plane; nil uses TLS with system roots
+	// ControlCA is one more certificate authority, in PEM, that the gateway trusts for the
+	// control plane next to the roots of the system and the built-in public roots.
+	ControlCA []byte
+	Secrets   secretref.Place // where the credentials that routes name are kept on this host
+	Log       *slog.Logger
+	Now       func() time.Time
 }
 
 // Gateway is one enforcement point.
@@ -103,7 +107,15 @@ func New(cfg Config) (*Gateway, error) {
 	g.upstream = g.net.Transport()
 	g.control = cfg.Control
 	if g.control == nil {
-		g.control = &http.Client{Transport: g.net.Transport(), Timeout: 60 * time.Second}
+		tr := g.net.Transport()
+		if len(cfg.ControlCA) > 0 {
+			pool, err := netx.RootsWith(cfg.ControlCA)
+			if err != nil {
+				return nil, fmt.Errorf("control plane authority: %w", err)
+			}
+			tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		}
+		g.control = &http.Client{Transport: tr, Timeout: 60 * time.Second}
 	}
 	g.net.Set([]netx.Rule{g.controlRule()})
 	if err := g.load(); err != nil {

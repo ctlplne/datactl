@@ -1,0 +1,23 @@
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload || true
+	if [ "$1" -ge 2 ]; then
+		for unit in datactl.service datactl-server.service datactl-gateway.service; do
+			systemctl try-restart "$unit" || true
+		done
+	fi
+fi
+if [ "$1" -eq 1 ]; then
+	cat <<'EOF'
+
+datactl is installed. Nothing has been started and nothing has been sent anywhere.
+
+  One host, with a private PostgreSQL:   systemctl enable --now datactl
+  Your own PostgreSQL:                   see /usr/share/doc/datactl/operators/install.md
+
+Your data will live in /var/lib/datactl and your settings in /etc/datactl.
+Removing the package keeps both. Setup code after the first start:
+  journalctl -u datactl | grep -A2 "Set up datactl"
+
+EOF
+fi
+exit 0

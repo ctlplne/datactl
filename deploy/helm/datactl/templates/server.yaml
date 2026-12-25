@@ -1,0 +1,158 @@
+{{- $url := required "publicUrl is required: the https address people open, for example https://datactl.example.com" .Values.publicUrl }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "datactl.name" . }}-server
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.server.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels: {{- include "datactl.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      {{- with .Values.server.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "datactl.name" . }}
+      automountServiceAccountToken: false
+      {{- include "datactl.podSecurity" . | nindent 6 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if or (eq .Values.database.mode "bundled") .Values.database.external.migrate }}
+      initContainers:
+        # Applies schema steps and sets the runtime role's password. It repeats
+        # until the database answers, so the order of start does not matter.
+        - name: migrate
+          image: {{ include "datactl.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate", "--app-password-file", "/secrets/db/app-password"]
+          env: {{- include "datactl.dbEnv" . | nindent 12 }}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          {{- include "datactl.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: db, mountPath: /secrets/db, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ include "datactl.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["server"]
+          env:
+            {{- include "datactl.dbEnv" . | nindent 12 }}
+            - {name: DATACTL_LISTEN, value: "0.0.0.0:8470"}
+            - {name: DATACTL_PUBLIC_URL, value: {{ $url | quote }}}
+            - {name: DATACTL_DATA_DIR, value: /var/lib/datactl}
+            - {name: DATACTL_ROOT_KEY_FILE, value: /secrets/root/root.key}
+            {{- if .Values.server.tls.secretName }}
+            - {name: DATACTL_TLS_CERT_FILE, value: /secrets/tls/tls.crt}
+            - {name: DATACTL_TLS_KEY_FILE, value: /secrets/tls/tls.key}
+            {{- end }}
+            # Empty: the gateway runs as its own deployment.
+            - {name: DATACTL_GATEWAY_LISTEN, value: ""}
+            - {name: DATACTL_LOG_FORMAT, value: json}
+            - {name: DATACTL_LOG_LEVEL, value: {{ .Values.server.logLevel | quote }}}
+            {{- if .Values.trustedProxies }}
+            - {name: DATACTL_TRUSTED_PROXIES, value: {{ join "," .Values.trustedProxies | quote }}}
+            {{- end }}
+            {{- with .Values.server.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8470}
+          readinessProbe: {httpGet: {path: /readyz, port: http, scheme: {{ include "datactl.serverScheme" . | upper }}}, periodSeconds: 10, failureThreshold: 6}
+          livenessProbe: {httpGet: {path: /healthz, port: http, scheme: {{ include "datactl.serverScheme" . | upper }}}, periodSeconds: 20, failureThreshold: 6}
+          startupProbe: {httpGet: {path: /healthz, port: http, scheme: {{ include "datactl.serverScheme" . | upper }}}, periodSeconds: 5, failureThreshold: 60}
+          resources: {{- toYaml .Values.server.resources | nindent 12 }}
+          {{- include "datactl.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: root-key, mountPath: /secrets/root, readOnly: true}
+            - {name: data, mountPath: /var/lib/datactl}
+            - {name: tmp, mountPath: /tmp}
+            {{- if .Values.server.tls.secretName }}
+            - {name: tls, mountPath: /secrets/tls, readOnly: true}
+            {{- end }}
+            {{- if .Values.server.secrets.secretName }}
+            - {name: source-secrets, mountPath: /etc/datactl/secrets, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- if .Values.server.tls.secretName }}
+        - name: tls
+          secret: {secretName: {{ .Values.server.tls.secretName }}, defaultMode: 0440}
+        {{- end }}
+        {{- if .Values.server.secrets.secretName }}
+        - name: source-secrets
+          secret: {secretName: {{ .Values.server.secrets.secretName }}, defaultMode: 0440}
+        {{- end }}
+        - name: root-key
+          secret: {secretName: {{ include "datactl.rootKeySecret" . }}, defaultMode: 0440}
+        {{- if or (eq .Values.database.mode "bundled") .Values.database.external.migrate }}
+        - name: db
+          secret: {secretName: {{ if eq .Values.database.mode "bundled" }}{{ include "datactl.dbSecret" . }}{{ else }}{{ .Values.database.external.existingSecret }}{{ end }}, defaultMode: 0440}
+        {{- end }}
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 512Mi}}
+      {{- with .Values.server.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "datactl.name" . }}-server
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  type: {{ .Values.server.service.type }}
+  selector: {{- include "datactl.selector" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports:
+    - {name: http, port: {{ .Values.server.service.port }}, targetPort: http}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "datactl.name" . }}
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+  {{- $ann := .Values.ingress.annotations }}
+  {{- if .Values.server.tls.secretName }}
+  {{- $ann = merge (deepCopy .Values.ingress.annotations) (dict "nginx.ingress.kubernetes.io/backend-protocol" "HTTPS") }}
+  {{- end }}
+  {{- with $ann }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tlsSecretName }}
+  tls:
+    - hosts: [{{ required "ingress.host is required" .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  {{- end }}
+  rules:
+    - host: {{ required "ingress.host is required" .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ include "datactl.name" . }}-server, port: {name: http}}
+{{- end }}

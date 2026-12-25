@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily datactl backup
+Documentation=file:///usr/share/doc/datactl/operators/backup.md
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+# Installed but not enabled. Set up /etc/datactl/backup.env, the recovery
+# public key and the root key copy first (docs/operators/backup.md), then:
+#   systemctl enable --now datactl-backup.timer
+[Install]
+WantedBy=timers.target

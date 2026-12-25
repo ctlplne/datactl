@@ -1,0 +1,8 @@
+apiVersion: v2
+name: datactl
+description: Self-hosted data security platform. Separate server and gateway deployments, restricted pod security, no cluster-wide rights.
+type: application
+# The release build sets both to the release version.
+version: "0.0.0"
+appVersion: "0.0.0"
+kubeVersion: ">=1.25.0-0"

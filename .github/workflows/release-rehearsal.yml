@@ -1,0 +1,331 @@
+name: Release rehearsal
+
+# A rehearsal of the release. It cannot publish: it runs only when somebody
+# starts it, its token can only read the repository, and it signs with a
+# throwaway key that each job creates for itself and never stores. Nothing built
+# leaves the runner that built it: no workflow artifact, no registry, no tag,
+# no release. Jobs that need the files build them again and compare them with
+# the checksums of the two builds that were compared first.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version label of the rehearsal build, for example 0.1.0-rehearsal.1
+        required: true
+        default: 0.1.0-rehearsal.1
+      previous_version:
+        description: Label of the build that the upgrade starts from (built from the same source)
+        required: true
+        default: 0.1.0-rehearsal.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rehearsal-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOFLAGS: -mod=readonly
+  # Inputs reach the scripts as variables, never as part of their text.
+  REHEARSAL_VERSION: ${{ inputs.version }}
+  REHEARSAL_PREVIOUS: ${{ inputs.previous_version }}
+
+jobs:
+  resolve:
+    name: Resolve the commit once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+      epoch: ${{ steps.r.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Commit and its time
+        id: r
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+
+  build-compare:
+    name: Two clean builds are the same bytes
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+    outputs:
+      hashes: ${{ steps.compare.outputs.hashes }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: a
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: b
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Build twice, each from its own checkout with its own caches
+        run: |
+          set -eu
+          cd a && go run ./packaging/cmd/datactl-dist keygen --out "$RUNNER_TEMP/rehearsal.key" > /dev/null && cd ..
+          for c in a b; do
+            (
+              cd "$c"
+              export GOCACHE="$RUNNER_TEMP/gocache-$c" GOMODCACHE="$RUNNER_TEMP/gomod-$c" npm_config_cache="$RUNNER_TEMP/npm-$c"
+              (cd web && npm ci && npm run build)
+              go run ./packaging/cmd/datactl-dist build --version "$REHEARSAL_VERSION" --key "$RUNNER_TEMP/rehearsal.key" --trust-root rehearsal --out "$RUNNER_TEMP/dist-$c"
+            )
+          done
+      - name: Compare every file
+        id: compare
+        run: |
+          set -eu
+          (cd "$RUNNER_TEMP/dist-a" && find . -type f -exec sha256sum {} + | sort -k2) > "$RUNNER_TEMP/a.sums"
+          (cd "$RUNNER_TEMP/dist-b" && find . -type f -exec sha256sum {} + | sort -k2) > "$RUNNER_TEMP/b.sums"
+          wc -l "$RUNNER_TEMP/a.sums" "$RUNNER_TEMP/b.sums"
+          diff "$RUNNER_TEMP/a.sums" "$RUNNER_TEMP/b.sums" && echo "both builds are identical"
+          # The files that do not depend on the key: later jobs rebuild and compare against these.
+          {
+            echo 'hashes<<END_OF_HASHES'
+            cd "$RUNNER_TEMP/dist-a"
+            for f in *_linux_amd64.tar.gz *_image_linux_amd64.tar *_compose.tar.gz *.tgz *_amd64.deb *.x86_64.rpm datactl-verify-release_*_linux_amd64; do
+              [ -f "$f" ] && echo "$(sha256sum "$f" | cut -d' ' -f1) $f"
+            done
+            echo 'END_OF_HASHES'
+          } >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Check the release the way a customer does
+    needs: [resolve, build-compare]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Rebuild and compare with the two builds
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+          HASHES: ${{ needs.build-compare.outputs.hashes }}
+        run: |
+          (cd web && npm ci && npm run build)
+          printf '%s\n' "$HASHES" > "$RUNNER_TEMP/hashes"
+          sh packaging/tests/rebuild-check.sh "$REHEARSAL_VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/hashes"
+      - name: Checksums, then the signature with OpenSSL only
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          V="$REHEARSAL_VERSION"
+          sha256sum --ignore-missing -c "datactl_${V}_SHA256SUMS"
+          KEY=$(grep '^ed25519' "datactl_${V}_release-key.pub" | cut -d: -f3)
+          { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$KEY" | base64 -d; } | openssl pkey -pubin -inform DER -out release-key.pem
+          { printf 'datactl/release-manifest/v1\000'; cat "datactl_${V}_manifest.txt"; } > message
+          base64 -d < "datactl_${V}_manifest.txt.sig" > manifest.sig.bin
+          openssl pkeyutl -verify -pubin -inkey release-key.pem -rawin -in message -sigfile manifest.sig.bin
+      - name: The installer script, tampered and untampered
+        run: sh packaging/tests/install_test.sh "$RUNNER_TEMP/dist"
+      - name: Workflow files are checked too
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  archive:
+    name: Archive and install.sh, scan, backup, restore, upgrade, remove
+    needs: [resolve, build-compare, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      lab:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: lab-postgres-password-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Rebuild the release here and compare it with the two builds
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+          HASHES: ${{ needs.build-compare.outputs.hashes }}
+        run: |
+          (cd web && npm ci && npm run build)
+          printf '%s\n' "$HASHES" > "$RUNNER_TEMP/hashes"
+          sh packaging/tests/rebuild-check.sh "$REHEARSAL_VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/hashes" "$REHEARSAL_PREVIOUS" "$RUNNER_TEMP/dist-previous"
+      - name: Lab database and the smoke program
+        run: |
+          PGPASSWORD=lab-postgres-password-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -q -f packaging/tests/lab.sql
+          go build -o "$RUNNER_TEMP/smoke" ./packaging/cmd/datactl-smoke
+      - name: Install the previous build, then upgrade
+        run: |
+          sh "$RUNNER_TEMP/dist-previous/install.sh" --from "$RUNNER_TEMP/dist-previous" --prefix "$HOME/.local" --yes
+          "$HOME/.local/bin/datactl" version
+          sh "$RUNNER_TEMP/dist/install.sh" --from "$RUNNER_TEMP/dist" --prefix "$HOME/.local" --yes
+          "$HOME/.local/bin/datactl" version
+      - name: Start, claim the first administrator, scan, back up, drill, restore, release
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          DATA="$RUNNER_TEMP/data" KEYS="$RUNNER_TEMP/keys" sh packaging/tests/rehearse-host.sh "$RUNNER_TEMP/smoke" 127.0.0.1:5432
+      - name: A noexec temporary directory is explained, not blamed on the signature
+        run: |
+          docker run --rm --cap-add SYS_ADMIN -v "$RUNNER_TEMP/dist:/dist:ro" -v "$PWD/packaging/tests:/tests:ro" debian:12 sh /tests/noexec-in-container.sh
+      - name: Remove it, keeping then deleting the data
+        run: |
+          D="$RUNNER_TEMP/dist"
+          mkdir -p "$RUNNER_TEMP/data" && echo key > "$RUNNER_TEMP/data/root.key"
+          sh "$D/install.sh" --uninstall --keep-data --yes --prefix "$HOME/.local" --data-dir "$RUNNER_TEMP/data"
+          test -f "$RUNNER_TEMP/data/root.key"
+          sh "$D/install.sh" --from "$D" --prefix "$HOME/.local" --yes
+          sh "$D/install.sh" --uninstall --delete-everything --yes --prefix "$HOME/.local" --data-dir "$RUNNER_TEMP/data"
+          test ! -e "$RUNNER_TEMP/data"
+
+  packages:
+    name: ${{ matrix.name }} package
+    needs: [resolve, build-compare, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Debian 12, image: "debian:12", kind: deb}
+          - {name: Ubuntu 24.04, image: "ubuntu:24.04", kind: deb}
+          - {name: Rocky Linux 9, image: "rockylinux:9", kind: rpm}
+    services:
+      lab:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: lab-postgres-password-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Rebuild the release here and compare it with the two builds
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+          HASHES: ${{ needs.build-compare.outputs.hashes }}
+        run: |
+          (cd web && npm ci && npm run build)
+          printf '%s\n' "$HASHES" > "$RUNNER_TEMP/hashes"
+          sh packaging/tests/rebuild-check.sh "$REHEARSAL_VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/hashes" "$REHEARSAL_PREVIOUS" "$RUNNER_TEMP/dist-previous"
+      - name: Lab database and the smoke program
+        run: |
+          PGPASSWORD=lab-postgres-password-only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -q -f packaging/tests/lab.sql
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/smoke" ./packaging/cmd/datactl-smoke
+      - name: Which calls do the package scripts make to systemctl
+        env:
+          IMAGE: ${{ matrix.image }}
+          KIND: ${{ matrix.kind }}
+          V: ${{ inputs.version }}
+          PREV: ${{ inputs.previous_version }}
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/dist:/dist:ro" -v "$RUNNER_TEMP/dist-previous:/dist-previous:ro" -v "$PWD/packaging/tests:/tests:ro" \
+            -e KIND -e V -e PREV "$IMAGE" sh /tests/units-in-container.sh
+      - name: Install, upgrade, run the rehearsal, remove and purge in a clean container
+        env:
+          IMAGE: ${{ matrix.image }}
+          KIND: ${{ matrix.kind }}
+          V: ${{ inputs.version }}
+          PREV: ${{ inputs.previous_version }}
+        run: |
+          # The container shares the network of the runner so that the lab database is at 127.0.0.1.
+          docker run --rm --network host --name "datactl-rehearsal-$KIND" \
+            -v "$RUNNER_TEMP/dist:/dist:ro" -v "$RUNNER_TEMP/dist-previous:/dist-previous:ro" -v "$PWD/packaging/tests:/tests:ro" \
+            -v "$RUNNER_TEMP/smoke:/smoke:ro" -e KIND -e V -e PREV "$IMAGE" sh /tests/package-in-container.sh
+
+  compose:
+    name: Compose
+    needs: [resolve, build-compare, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Rebuild the release here and compare it with the two builds
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.resolve.outputs.epoch }}
+          HASHES: ${{ needs.build-compare.outputs.hashes }}
+        run: |
+          (cd web && npm ci && npm run build)
+          printf '%s\n' "$HASHES" > "$RUNNER_TEMP/hashes"
+          sh packaging/tests/rebuild-check.sh "$REHEARSAL_VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/hashes" "$REHEARSAL_PREVIOUS" "$RUNNER_TEMP/dist-previous"
+      - name: Start the lab database on the host network
+        run: |
+          docker run -d --name datactl-rehearsal-lab -e POSTGRES_PASSWORD=lab-postgres-password-only -p 127.0.0.1:5432:5432 "$(cat deploy/postgres.image)"
+          until docker exec datactl-rehearsal-lab pg_isready -q -h 127.0.0.1; do sleep 2; done
+          sleep 3
+          docker exec -i datactl-rehearsal-lab psql -U postgres -v ON_ERROR_STOP=1 -q < packaging/tests/lab.sql
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/smoke" ./packaging/cmd/datactl-smoke
+      - name: Load the image, up, claim, scan
+        run: |
+          V="$REHEARSAL_VERSION"
+          D="$RUNNER_TEMP/dist"
+          docker load -i "$D/datactl_${V}_image_linux_amd64.tar"
+          mkdir compose && tar -xzf "$D/datactl_${V}_compose.tar.gz" -C compose
+          cd "compose/datactl_${V}_compose"
+          export DATACTL_PORT=18470 DATACTL_GATEWAY_PORT=18480
+          docker compose -p datactl-rehearsal up -d --wait
+          docker compose -p datactl-rehearsal logs datactl | grep -A2 "Set up datactl"
+          docker compose -p datactl-rehearsal cp datactl:/config/tls/ca.pem "$RUNNER_TEMP/ca.pem"
+          docker compose -p datactl-rehearsal logs datactl | sed -n 's/.*Setup code: *//p' | tail -1 > "$RUNNER_TEMP/code"
+          # The lab database is on the host; the compose network reaches it through the gateway address.
+          GW=$(docker network inspect datactl-rehearsal_default --format '{{(index .IPAM.Config 0).Gateway}}')
+          docker exec datactl-rehearsal-lab sh -c "echo 'host all all all scram-sha-256' >> /var/lib/postgresql/data/pg_hba.conf"
+          "$RUNNER_TEMP/smoke" --url https://localhost:18470 --cacert "$RUNNER_TEMP/ca.pem" --code-file "$RUNNER_TEMP/code" --state "$RUNNER_TEMP/state.json" --lab-host "$GW:5432"
+      - name: Down and up keep the data, then remove
+        run: |
+          V="$REHEARSAL_VERSION"
+          cd "compose/datactl_${V}_compose"
+          export DATACTL_PORT=18470 DATACTL_GATEWAY_PORT=18480
+          docker compose -p datactl-rehearsal up -d --wait
+          curl -s --cacert "$RUNNER_TEMP/ca.pem" https://localhost:18470/api/v1/installation | grep '"claimed":true'
+          docker compose -p datactl-rehearsal down
+          docker compose -p datactl-rehearsal up -d --wait
+          curl -s --cacert "$RUNNER_TEMP/ca.pem" https://localhost:18470/api/v1/installation | grep '"claimed":true'
+          docker compose -p datactl-rehearsal down -v
+          docker rm -f datactl-rehearsal-lab

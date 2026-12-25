@@ -9,7 +9,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories help
+.PHONY: all build test race lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories dist dist-test dist-clean help
 
 all: build
 
@@ -74,5 +74,22 @@ console-e2e: ## Run the browser tests against the real binary (needs initdb on P
 
 secrets: ## Look for credentials in the history of this branch, as CI does
 	$(GO) run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner --log-opts=HEAD .
+
+# The release rehearsal. Everything is built locally and signed with a throwaway
+# key; nothing is published. SOURCE_DATE_EPOCH defaults to the commit time so that
+# a second build gives the same bytes. See docs/operators/install.md.
+DIST_VERSION ?= 0.0.0-rehearsal.$(shell git rev-parse --short=9 HEAD 2>/dev/null || echo local)
+DIST_OFFLINE_EXTRA ?=
+
+dist: ## Build archives, deb, rpm, images, chart, SBOM, signed manifest and offline bundle into dist/<version>
+	@test -f internal/webui/dist/index.html || $(MAKE) console
+	$(GO) run ./packaging/cmd/datactl-dist build --version '$(DIST_VERSION)' $(if $(DIST_OFFLINE_EXTRA),--offline-extra '$(DIST_OFFLINE_EXTRA)')
+
+dist-test: ## Test the packager and the installer script (fast; does not build the product)
+	$(GO) test -count=1 ./packaging/... ./cmd/datactl-verify-release
+	shellcheck -s sh packaging/files/install/install.sh packaging/files/scripts/deb/* packaging/files/scripts/rpm/* packaging/tests/*.sh
+
+dist-clean: ## Remove the release directory and the packager's scratch files
+	rm -rf dist build/work
 
 check: lint test ledgers secrets ## The pre-push gate

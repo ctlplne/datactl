@@ -1,0 +1,57 @@
+#!/bin/sh
+set -e
+case "$1" in
+remove)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+	fi
+	cat <<'EOF'
+datactl is removed. These stay, because they are yours:
+  /var/lib/datactl   data, keys and the private database
+  /var/lib/datactl-backup  backups written by datactl-backup.service (also kept by purge)
+  /etc/datactl       settings
+  the user and group "datactl"
+To delete them as well: apt purge datactl
+EOF
+	;;
+purge)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+	fi
+	echo "Purging datactl. Deleting:"
+	for dir in /var/lib/datactl /etc/datactl; do
+		if [ -L "$dir" ]; then
+			echo "  $dir is a symbolic link; left alone"
+		elif [ -d "$dir" ]; then
+			echo "  $dir (all files in it)"
+			rm -rf -- "$dir"
+		fi
+	done
+	if getent passwd datactl >/dev/null; then
+		echo "  the user datactl"
+		userdel datactl || true
+	fi
+	# Backups survive a purge: they are the way back. The directory goes to root, because
+	# its user is deleted, and nobody else can read it.
+	if [ -d /var/lib/datactl-backup ] && [ ! -L /var/lib/datactl-backup ]; then
+		chown -R root:root /var/lib/datactl-backup || true
+		chmod 0700 /var/lib/datactl-backup || true
+		echo "  /var/lib/datactl-backup is KEPT: $(du -sk /var/lib/datactl-backup | cut -f1) KiB, now owned by root with mode 0700 (your backups)"
+	fi
+	if getent passwd datactl-backup >/dev/null; then
+		echo "  the user datactl-backup"
+		userdel datactl-backup || true
+	fi
+	if getent group datactl >/dev/null; then
+		echo "  the group datactl"
+		groupdel datactl || true
+	fi
+	cat <<'EOF'
+The root key and the database are gone. Without the root key nobody can open stored credentials in a plain copy of the database.
+A backup (datactl backup create) holds its own copy of the root key: to bring everything back you need the recovery key and a backup file.
+Nothing was changed at the systems datactl was connected to. Accounts, roles and
+access keys that you created there for datactl are still there; remove them yourself.
+EOF
+	;;
+esac
+exit 0

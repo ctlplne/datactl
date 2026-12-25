@@ -247,8 +247,8 @@ func (c *Config) Logger() *slog.Logger {
 func RootKey(path string, create bool) (crypto.Key, bool, error) {
 	b, err := os.ReadFile(path)
 	if err == nil {
-		if st, serr := os.Stat(path); serr == nil && st.Mode().Perm()&0o077 != 0 {
-			return crypto.Key{}, false, fmt.Errorf("the root key file %s must be readable by its owner only", path)
+		if st, serr := os.Stat(path); serr == nil && !keyFileAllowed(st) {
+			return crypto.Key{}, false, fmt.Errorf("the root key file %s must be readable by its owner only, or be owned by root, belong to a group of this process, and have no bit for others and none for writing by the group", path)
 		}
 		k, err := crypto.ParseKey(string(b))
 		return k, false, err
