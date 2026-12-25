@@ -14,16 +14,16 @@ runs:
     date: "2026-12-25"
     source: "https://github.com/ctlplne/datactl/actions/runs/51808664727"
     suites: {chart: failure}
-  - id: trial-20261225T154739Z-walkthrough
+  - id: trial-20261225T173232Z-walkthrough
     kind: trial
-    commit: b0c7505c39ead9154ec3021a7622a9207bceebdb
+    commit: 5876197
     date: "2026-12-25"
     source: "datactl-lab trial run --scenario walkthrough --seed 1, run on a heavily loaded macOS arm64 machine with PostgreSQL 16.16 and MinIO. Model, tools and receivers are the lab's stand-ins."
     steps:
       walkthrough/estate: pass
       walkthrough/install: pass
       walkthrough/claim: pass
-      walkthrough/backup: fail
+      walkthrough/backup: pass
       walkthrough/people: pass
       walkthrough/source: pass
       walkthrough/scan-crash: pass
@@ -32,7 +32,7 @@ runs:
       walkthrough/policy: pass
       walkthrough/routes: pass
       walkthrough/gateway: pass
-      walkthrough/task: fail
+      walkthrough/task: pass
       walkthrough/task-stream: pass
       walkthrough/other-order: pass
       walkthrough/outside-model: pass
@@ -41,14 +41,14 @@ runs:
       walkthrough/leaking-model: pass
       walkthrough/offline: pass
       walkthrough/revoke: pass
-      walkthrough/evidence: fail
+      walkthrough/evidence: pass
       walkthrough/secret-word: pass
-      walkthrough/correction: fail
-      walkthrough/new-file: fail
-      walkthrough/observe: blocked
-      walkthrough/predict: blocked
-      walkthrough/steps: blocked
-      walkthrough/midway: blocked
+      walkthrough/correction: pass
+      walkthrough/new-file: pass
+      walkthrough/observe: pass
+      walkthrough/predict: pass
+      walkthrough/steps: pass
+      walkthrough/midway: pass
       walkthrough/readers: pass
       walkthrough/channels: pass
       walkthrough/owners: pass
@@ -60,7 +60,7 @@ runs:
       walkthrough/restore: pass
       walkthrough/final-repair: pass
       walkthrough/no-values: pass
-      walkthrough/other-host: blocked
-      walkthrough/proof: fail
-      walkthrough/leave: fail
+      walkthrough/other-host: pass
+      walkthrough/proof: pass
+      walkthrough/leave: pass
       walkthrough/stop: pass

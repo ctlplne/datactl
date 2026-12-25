@@ -6,7 +6,7 @@ Open work, in order. An item leaves this list only when its rows in [the capabil
 
 | Work | Needs |
 |---|---|
-| A lab walkthrough that passes: the backup key folder, the scan kind it asks for, the correction step, the first agent call, the revoked record | Reproduction on an idle machine |
+| The lab walkthrough as a CI job, so that every change passes it | A runner with PostgreSQL and MinIO |
 | The Helm gateway on kind | The chart workflow |
 | Operator pages that describe only what exists | Nothing |
 

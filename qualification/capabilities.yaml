@@ -40,7 +40,7 @@ capabilities:
       - trial: walkthrough/install
         asserts: "datactl starts from one program with a private database"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "No release exists, so no verified download. The release rehearsal workflow, which installs the archive on a clean runner, has no recorded run. No person has followed the page. The private PostgreSQL download path was not exercised."
   - id: install.packages.deb_rpm
     title: "Install as a Debian or RPM package with service units"
@@ -208,7 +208,7 @@ capabilities:
         asserts: "a restored installation refuses old tokens, holds jobs and gateway policy until an administrator releases it"
         kind: real
         run: ci-51813436319
-    unproven: "The console has no screen for backups or for releasing a restore, although two operator pages say so. The lab walkthrough fails at its backup step because the new-key command does not create its output folder. No restore on a second physical host, no point in time recovery, no recorded recovery time."
+    unproven: "The console has no screen for backups or for releasing a restore, although two operator pages say so. No restore on a second physical host, no point in time recovery, no recorded recovery time."
   - id: ops.exit
     title: "Export everything, see what datactl leaves behind at each system, and leave"
     section: "21"
@@ -282,7 +282,7 @@ capabilities:
       - trial: walkthrough/claim
         asserts: "the first administrator claims the installation with the setup code and a second factor"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "No person who did not build it has done this."
   - id: admin.mfa.totp
     title: "Enrol, use and recover a time-based one-time password"
@@ -500,7 +500,7 @@ capabilities:
       - trial: walkthrough/findings
         asserts: "19 expected findings found, none missed and none unexpected, on the lab database"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "Versions 13 to 15, 17 and 18 and compatible services (Aurora, YugabyteDB, Cockroach) were never run."
     support:
       group: "source"
@@ -528,7 +528,7 @@ capabilities:
       - trial: walkthrough/files
         asserts: "the object store is connected and copies, unreadable files and nested documents are found (the lab estate object store)"
         kind: stand_in
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "Only MinIO. Ceph, StorageGRID and other stores were never run. Object ACLs, IAM identity policies and KMS key policies are not read."
     support:
       group: "source"
@@ -1087,7 +1087,27 @@ capabilities:
     status: implemented
     evidence: stand_in
     counterpart: "connectors with their servers"
+    surfaces:
+      docs: [docs/architecture/overview.md]
     proof:
+      - test: internal/scan.TestAScanOfChangesTouchesOnlyWhatChanged
+        asserts: "a scan that goes by a feed of changes stores, reads and asks the permissions of what the feed named and of nothing else"
+        kind: stand_in
+      - test: internal/scan.TestWhatChangesDuringAListingIsReadAfterwards
+        asserts: "what changes while a complete listing runs is found by the next scan of changes"
+        kind: stand_in
+      - test: internal/scan.TestAnInterruptedScanOfChangesLosesAndRepeatsNothing
+        asserts: "the place in the feed moves only when the feed was read to its end; stopped three times, the result is the same"
+        kind: stand_in
+      - test: internal/scan.TestALostPlaceInTheFeedListsEverything
+        asserts: "when the provider forgot the place, the source is listed completely and a new place is taken"
+        kind: stand_in
+      - test: internal/scan.TestAFeedThatDeletesMostOfASourceIsNotBelieved
+        asserts: "a feed that deletes most of a source removes nothing; the source is asked itself, and a person decides"
+        kind: stand_in
+      - test: internal/sources.TestTheSchedulerGoesByTheFeedOfChanges
+        asserts: "scheduled scans go by the feed, list completely once a week and after an edit of the scope"
+        kind: stand_in
       - test: internal/scan.TestEveryObjectHasAnHonestState
         asserts: "a second scan of an unchanged store reads nothing again"
         kind: stand_in
@@ -1100,7 +1120,7 @@ capabilities:
         asserts: "a scan stopped at each step and finished by a new process gives the same result"
         kind: stand_in
         run: ci-51813436319
-    unproven: "No change feeds or events. Rereading of unchanged data was not measured at size."
+    unproven: "No registered source has a feed of changes yet, so scans of changes ran only against a test store. No events from providers. Rereading of unchanged data was not measured at size."
   - id: scan.cli.ondemand
     title: "Classify files from the command line without a deployment"
     section: "6"
@@ -1126,7 +1146,7 @@ capabilities:
       - trial: walkthrough/no-values
         asserts: "a dump of the product database, the API answers seen and the logs hold none of the customer, employee and payroll rows of the lab"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
       - test: internal/classify.TestReportsNeverContainValues
         asserts: "classification reports hold no matched values"
         kind: real
@@ -1313,7 +1333,7 @@ capabilities:
       - trial: walkthrough/intended
         asserts: "what the agent needs is approved by the owner and the rest stays a problem"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "No console screen."
   - id: access.point_in_time
     title: "Answer who could read data at a past moment and who did"
@@ -1353,7 +1373,7 @@ capabilities:
       - trial: walkthrough/owners
         asserts: "an owner and a deputy accept the database in person and data without an owner is listed"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "No console screen, so an owner can accept only with API calls."
   - id: ownership.orphans
     title: "List data without an accountable owner"
@@ -1421,7 +1441,7 @@ capabilities:
       - trial: walkthrough/repair
         asserts: "the agent loses payroll and nobody else does"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "Changes exist for PostgreSQL memberships and grants only."
   - id: change.rollback
     title: "Undo only what a change did and keep the edits of others"
@@ -1447,7 +1467,7 @@ capabilities:
       - trial: walkthrough/restore
         asserts: "the change is taken back exactly and the problem returns with it"
         kind: real
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "PostgreSQL only."
   - id: identity.machine
     title: "Discover service accounts, OAuth applications and agent identities with owners and use"
@@ -1543,11 +1563,11 @@ capabilities:
       - trial: walkthrough/leaking-model
         asserts: "a model that invents a card number cannot hand it to the agent"
         kind: stand_in
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
       - trial: walkthrough/offline
         asserts: "decisions continue while the control plane is down"
         kind: stand_in
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "No real model provider or local model server was ever called. Latency under load was not measured."
     support:
       group: "channel"
@@ -1606,7 +1626,7 @@ capabilities:
       - trial: walkthrough/upload
         asserts: "an unapproved upload receives nothing"
         kind: stand_in
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "Only test receivers. No partner transfer protocol."
     support:
       group: "channel"
@@ -1842,7 +1862,7 @@ capabilities:
       - trial: walkthrough/incident
         asserts: "the owner stays silent, datactl restarts, and the deputy is told on another channel"
         kind: stand_in
-        run: trial-20261225T154739Z-walkthrough
+        run: trial-20261225T173232Z-walkthrough
     unproven: "No real mail or paging provider. No human on call. No console screen."
   - id: notify.inbox
     title: "Deliver messages to an inbox of each person with read state"

@@ -72,8 +72,8 @@ Rows in total: 106.
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
 | high | 8 | 0 | 11 | 0 |
-| medium | 6 | 0 | 10 | 0 |
-| low | 4 | 4 | 2 | 0 |
+| medium | 1 | 5 | 10 | 0 |
+| low | 3 | 5 | 2 | 0 |
 
 ## Open findings
 
@@ -88,12 +88,6 @@ Rows in total: 106.
 | F-0043 | high | No human trial |
 | F-0044 | high | No independent security review |
 | F-0025 | medium | Operator pages describe console functions that do not exist |
-| F-0026 | medium | backup new-key fails when the output folder does not exist |
-| F-0027 | medium | Lab walkthrough asks for a scan kind that the API does not offer |
-| F-0028 | medium | Walkthrough: a person's correction step finds no phone number finding |
-| F-0029 | medium | Walkthrough: first agent call after setup was refused as a delegation mismatch |
-| F-0031 | medium | Walkthrough: no public key for evidence is listed when an auditor asks first |
-| F-0030 | low | Walkthrough: no decision record for a revoked grant at the evidence step |
 | F-0033 | low | Several roles that the documents name are one process |
 | F-0039 | low | The file format page speaks of text recognition that cannot be set up |
 | F-0045 | low | The scan command has no test |
@@ -104,4 +98,4 @@ Rows in total: 106.
 |---|---|---|
 | ci-51813436319 | ac65bd3 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success |
 | ci-51808664727 | b0c7505 | chart failure |
-| trial-20261225T154739Z-walkthrough | b0c7505 | 32 steps pass, 7 steps fail, 5 steps blocked |
+| trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

@@ -16,6 +16,7 @@ The [support matrix](docs/reference/support-matrix.md) lists each source and cha
 - Access explanation and reviewed permission changes for PostgreSQL, in the console.
 - Policy writing, simulation, approval and rollout in the console, and a gateway that enforces it, tested with test models and tools.
 - Sign-in with a second factor, separate roles, tenant separation in the database, an audit trail, encrypted backup and restore, and signed evidence with a separate verifier.
+- One lab walkthrough takes an installation from its first start to its removal: scan, classify, enforce, an incident that reaches the deputy, a reviewed repair, a restore on another host and an offline check of the evidence. All 44 steps passed on one machine with synthetic data (commit 5876197).
 
 ## What does not work yet
 
@@ -24,7 +25,6 @@ The [support matrix](docs/reference/support-matrix.md) lists each source and cha
 - No Microsoft 365, Google Workspace, Slack, Salesforce, warehouse, SQL Server or Oracle connector. No browser, endpoint or email controls. No single sign-on. No privacy workflows.
 - AWS, Azure, Google Cloud, mail, chat and paging providers were never used with a real account.
 - No seven-day run, no failover between hosts, no human trial, no independent security review.
-- The end-to-end lab walkthrough did not pass: 32 of 44 steps passed, 7 failed and 5 were not tried (commit b0c7505).
 
 Details are in [findings](qualification/findings.yaml) and the [roadmap](ROADMAP.md).
 

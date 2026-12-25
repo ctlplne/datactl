@@ -345,74 +345,84 @@ findings:
   - id: F-0026
     title: "backup new-key fails when the output folder does not exist"
     severity: medium
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl backup new-key --out keys, in a folder without keys/."
     expected: "The command creates the folder, or the pages say to create it"
     observed: "'open keys/recovery.key: no such file or directory'; docs/operators/backup.md shows the command without creating the folder"
     impact: "The first backup step of an operator fails"
-    remaining: "Create the folder in the command and add a test."
+    fix: "5831eff"
+    regression: [internal/cli.TestBackupsGoToABucketAndComeBack]
+    remaining: "The step passed in trial-20261225T173232Z-walkthrough. A recorded CI run with the regression test closes it."
     capabilities: [admin.backup.restore]
   - id: F-0027
     title: "Lab walkthrough asks for a scan kind that the API does not offer"
     severity: medium
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl-lab trial run --scenario walkthrough, step new-file."
     expected: "A file added after the first scan is found by an incremental scan"
     observed: "The step sends kind 'incremental'; the API accepts discovery, content, access and full, and answered 422"
     impact: "The end-to-end walkthrough cannot pass; no incremental scan kind is offered"
-    remaining: "Offer the kind or change the step."
+    fix: "79c7c9e"
+    regression: [internal/scan.TestAScanOfChangesTouchesOnlyWhatChanged]
+    remaining: "A scan of changes exists now, and the step asks for a complete one because folders have no feed. The step passed in trial-20261225T173232Z-walkthrough."
     capabilities: [sources.incremental]
   - id: F-0028
     title: "Walkthrough: a person's correction step finds no phone number finding"
     severity: medium
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl-lab trial run --scenario walkthrough, step correction."
     expected: "The step finds the phone numbers of the customers and corrects them"
     observed: "'no finding for the phone numbers of the customers'. Seen in one run on a heavily loaded machine; cause not examined"
     impact: "Either a detector regression or an outdated step"
-    remaining: "Reproduce and find the cause."
+    fix: "39c35b7"
+    remaining: "The step looked for a finding of one state in a list of all states and took the wrong one. It passed in trial-20261225T173232Z-walkthrough. No separate regression test: the step is the test."
     capabilities: [classify.correct, classify.accuracy]
   - id: F-0029
     title: "Walkthrough: first agent call after setup was refused as a delegation mismatch"
     severity: medium
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl-lab trial run --scenario walkthrough, step task."
     expected: "A new agent with its grant can work"
     observed: "The first call was refused with delegation_mismatch; the streamed call that followed passed. Seen in one run on a heavily loaded machine; cause not examined"
     impact: "Legitimate work refused shortly after a grant or agent is made"
-    remaining: "Reproduce and find the cause."
+    fix: "7adf972"
+    regression: [internal/gatewayctl.TestTheFirstGrantIsSignedWithAKeyThatGatewaysHave]
+    remaining: "The first grant was signed with a key that no gateway had yet. The step passed in trial-20261225T173232Z-walkthrough."
     capabilities: [identity.task_grant, ai.gateway.mcp]
   - id: F-0030
     title: "Walkthrough: no decision record for a revoked grant at the evidence step"
     severity: low
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl-lab trial run --scenario walkthrough, step evidence."
     expected: "The record with delegation_revoked is visible to the auditor"
     observed: "'no record says delegation_revoked' although the revocation had taken effect. Records arrive with a delay; cause not examined"
     impact: "An auditor may not see a refusal at once"
-    remaining: "Find out whether the record is late or lost."
+    fix: "6aa65f3"
+    remaining: "The step looked once, right after the refusal, and the gateway sends its records every two seconds. It waits for them now and measures how long it takes. No separate regression test: the step is the test."
     capabilities: [audit.log, identity.task_grant]
   - id: F-0031
     title: "Walkthrough: no public key for evidence is listed when an auditor asks first"
     severity: medium
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl-lab trial run --scenario walkthrough, steps proof and leave."
     expected: "The auditor gets the key that signs evidence before receiving a bundle"
     observed: "'no key for evidence is published' from GET /api/v1/audit/keys; both steps failed. Seen in one run; cause not examined"
     impact: "The documented offline check and the exit journey cannot be completed in that order"
-    remaining: "Find out when the key is created and publish it before the first export."
+    fix: "dd0ad86"
+    regression: [internal/api.TestAnAuditorGetsTheKeysBeforeTheFirstEvidence]
+    remaining: "The key was created with the first bundle. Both steps passed in trial-20261225T173232Z-walkthrough."
     capabilities: [evidence.bundle, ops.exit]
   - id: F-0032
     title: "Helm: turning on the gateway with TLS did not finish on kind"
