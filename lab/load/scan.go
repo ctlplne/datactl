@@ -174,9 +174,9 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 	}
 	s.res.check("objects.states", len(states) == 0, "objects in another state than the truth: %s", some(states))
 
-	found := map[string]map[string]bool{} // key to classes
-	rows, err := s.owner.Query(ctx, `SELECT o.path, f.class_id FROM datactl.findings f JOIN datactl.objects o ON o.id = f.object_id
-		WHERE f.source_id = `+uuid+` AND f.status IN ('open','confirmed')`, s.files)
+	found := map[string]map[string]bool{} // key to classes; true when the finding says that somebody is exposed
+	rows, err := s.owner.Query(ctx, `SELECT o.path, f.class_id, f.data_state <> ALL($2) FROM datactl.findings f JOIN datactl.objects o ON o.id = f.object_id
+		WHERE f.source_id = `+uuid+` AND f.status IN ('open','confirmed')`, s.files, harmless)
 	if err != nil {
 		return err
 	}
@@ -184,7 +184,8 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 	others := map[string]int{}
 	for rows.Next() {
 		var k, c string
-		if err := rows.Scan(&k, &c); err != nil {
+		var exposed bool
+		if err := rows.Scan(&k, &c, &exposed); err != nil {
 			return err
 		}
 		if !slices.Contains(judgedClasses, c) {
@@ -194,7 +195,7 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 		if found[k] == nil {
 			found[k] = map[string]bool{}
 		}
-		found[k][c] = true
+		found[k][c] = found[k][c] || exposed
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -203,7 +204,7 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 		var want, hit, extra int
 		var lost, invented []string
 		for _, o := range s.truth {
-			has := found[o.Key][class]
+			exposed, has := found[o.Key][class]
 			switch {
 			// Only what was read in full says something about the detectors.
 			case o.State == stateSampled:
@@ -214,7 +215,7 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 				} else {
 					lost = append(lost, o.Key)
 				}
-			case has:
+			case exposed:
 				extra++
 				invented = append(invented, o.Key)
 			}
@@ -235,20 +236,26 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 	return s.checkTables(ctx)
 }
 
+// harmless are the states in which a finding itself says that it exposes nobody,
+// such as an address of an example domain or the telephone number of a company.
+// Such a finding is no mistake where the truth names nothing.
+var harmless = []string{"test", "masked", "tokenized", "anonymized", "unattributed"}
+
 func (s *site) checkTables(ctx context.Context) error {
-	rows, err := s.owner.Query(ctx, `SELECT o.path, o.name, o.content_state, f.field, f.class_id FROM datactl.objects o
+	rows, err := s.owner.Query(ctx, `SELECT o.path, o.name, o.content_state, f.field, f.class_id, f.data_state <> ALL($2) FROM datactl.objects o
 		LEFT JOIN datactl.findings f ON f.object_id = o.id AND f.status IN ('open','confirmed')
-		WHERE o.source_id = `+uuid+` AND o.kind = 'table' AND o.removed_at IS NULL`, s.db)
+		WHERE o.source_id = `+uuid+` AND o.kind = 'table' AND o.removed_at IS NULL`, s.db, harmless)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	got := map[string]map[string][]string{} // table to column to judged classes
+	got := map[string]map[string]map[string]bool{} // table to column to judged classes; true when somebody is exposed
 	states := map[string]string{}
 	for rows.Next() {
 		var path, name, state string
 		var field, class *string
-		if err := rows.Scan(&path, &name, &state, &field, &class); err != nil {
+		var exposed *bool
+		if err := rows.Scan(&path, &name, &state, &field, &class, &exposed); err != nil {
 			return err
 		}
 		key := path
@@ -259,10 +266,13 @@ func (s *site) checkTables(ctx context.Context) error {
 		}
 		states[key] = state
 		if got[key] == nil {
-			got[key] = map[string][]string{}
+			got[key] = map[string]map[string]bool{}
 		}
 		if field != nil && slices.Contains(judgedClasses, *class) {
-			got[key][*field] = append(got[key][*field], *class)
+			if got[key][*field] == nil {
+				got[key][*field] = map[string]bool{}
+			}
+			got[key][*field][*class] = *exposed
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -281,7 +291,7 @@ func (s *site) checkTables(ctx context.Context) error {
 		for column, want := range t.Columns {
 			have := got[t.Name][column]
 			columns++
-			if !s.opt.MetadataOnly && !slices.Equal(have, want) && (len(have) > 0 || len(want) > 0) {
+			if !s.opt.MetadataOnly && !agrees(have, want) {
 				wrong = append(wrong, fmt.Sprintf("%s.%s has %v and should have %v", t.Name, column, have, want))
 			}
 		}
@@ -289,6 +299,22 @@ func (s *site) checkTables(ctx context.Context) error {
 	s.res.check("database.tables", len(absent) == 0 && len(unread) == 0 && len(states) == len(s.tables), "%d tables, %d listed; missing: %s; not read: %s", len(s.tables), len(states), some(absent), some(unread))
 	s.res.check("database.columns", len(wrong) == 0, "%d columns judged; wrong: %s", columns, some(wrong))
 	return nil
+}
+
+// agrees reports whether every class that a column holds was found, and nothing
+// else that would expose somebody.
+func agrees(have map[string]bool, want []string) bool {
+	for _, c := range want {
+		if _, ok := have[c]; !ok {
+			return false
+		}
+	}
+	for c, exposed := range have {
+		if exposed && !slices.Contains(want, c) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkReaders asks the API who can read a sample of 200 objects and tables.

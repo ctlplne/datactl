@@ -72,20 +72,20 @@ func TestTruthAgainstTheDetectors(t *testing.T) {
 		if string(res.Status) != o.State {
 			t.Errorf("%s is %s, the truth says %s", o.Key, res.Status, o.State)
 		}
-		var got []string
+		got := map[string]bool{} // true when the finding says that somebody is exposed
 		for _, f := range in.Report().Findings {
-			if slices.Contains(judgedClasses, f.Class) && !slices.Contains(got, f.Class) {
-				got = append(got, f.Class)
+			if slices.Contains(judgedClasses, f.Class) {
+				got[f.Class] = got[f.Class] || !slices.Contains(harmless, string(f.State))
 			}
 		}
 		for _, c := range o.Classes {
 			want++
-			if !slices.Contains(got, c) {
+			if _, ok := got[c]; !ok {
 				missed = append(missed, o.Key+" "+c)
 			}
 		}
-		for _, c := range got {
-			if !slices.Contains(o.Classes, c) {
+		for c, exposed := range got {
+			if exposed && !slices.Contains(o.Classes, c) {
 				invented = append(invented, o.Key+" "+c)
 			}
 		}
@@ -184,10 +184,13 @@ func TestColumnTruthAgainstTheDetectors(t *testing.T) {
 					in.Segment(parse.Segment{Kind: parse.KindCell, Field: names[i], Text: cellText(c.value(r, k+1)), Record: int64(k + 1)})
 				}
 			}
-			got := map[string][]string{}
+			got := map[string]map[string]bool{}
 			for _, f := range in.Report().Findings {
 				if slices.Contains(judgedClasses, f.Class) {
-					got[f.Field] = append(got[f.Field], f.Class)
+					if got[f.Field] == nil {
+						got[f.Field] = map[string]bool{}
+					}
+					got[f.Field][f.Class] = !slices.Contains(harmless, string(f.State))
 				}
 			}
 			for _, c := range table.cols {
@@ -195,7 +198,7 @@ func TestColumnTruthAgainstTheDetectors(t *testing.T) {
 				if c.class != "" {
 					want = []string{c.class}
 				}
-				if !slices.Equal(got[c.name], want) {
+				if !agrees(got[c.name], want) {
 					t.Errorf("%s.%s with %d rows: found %v, the truth says %v", table.name, c.name, rows, got[c.name], want)
 				}
 			}
