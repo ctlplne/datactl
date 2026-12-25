@@ -266,8 +266,9 @@ func (l *linter) checkRule(cr *crule, rs *ruleShape) {
 		}
 		return
 	}
-	// Allow on restricted data.
-	if r.Effect == EffectAllow && r.effectiveTier() != TierGuardrail && cr.mode != decision.ModeObserve && len(cr.obs) == 0 && !rs.excludesRestricted() {
+	// Allow on restricted data. What only comes in gives nothing away.
+	inbound := slices.Equal(rs.valuesOf("action"), []string{string(decision.ActionFileDownload)})
+	if r.Effect == EffectAllow && !inbound && r.effectiveTier() != TierGuardrail && cr.mode != decision.ModeObserve && len(cr.obs) == 0 && !rs.excludesRestricted() {
 		l.add(SeverityWarning, LintAllowRestricted, r, nil,
 			"Rule %s allows without obligations and nothing in it keeps restricted data out: no condition on the tier or classes limits it to less sensitive data. Add a limit or an obligation such as minimising or redacting.", name(r))
 	}

@@ -75,7 +75,8 @@ var changed = map[string][]string{
 	"api_tokens": {"revoked_at"}, "invites": {"expires_at"}, "task_grants": {"revoked_at", "revoke_reason"}, "changes": {"state", "closed_at", "outcome"},
 	"notify_deliveries": {"state", "expired_at", "next_attempt_at", "error_code", "error_text"}, "evidence_exports": {"state", "chunk_count"},
 	"jobs": {"state", "lease_owner", "lease_until", "run_at", "finished_at"}, "gateway_groups": {"sequence"},
-	"scim_credentials": {"revoked_at"}, "installation": {"held", "restored_at", "restored_from", "restore_detail", "released_at"},
+	"scim_credentials": {"revoked_at"}, "mail_holds": {"state", "decided_by", "decided_at", "note"},
+	"installation": {"held", "restored_at", "restored_from", "restore_detail", "released_at"},
 }
 
 // ended are tables whose rows a restore removes, because the backup cannot know whether they are still wanted.
@@ -204,6 +205,18 @@ func TestRestoreIsExact(t *testing.T) {
 // TestWhatARestoreEnds looks at everything that could act on old knowledge.
 func TestWhatARestoreEnds(t *testing.T) {
 	h := newHome(t, 25)
+	// A reviewer's decision about held mail that no gateway has carried out.
+	pre, err := pgx.Connect(context.Background(), h.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{"SET datactl.maintenance = 'on'", `INSERT INTO datactl.mail_holds (tenant_id, id, gateway_id, copy_id, route, message_id, sender, held_at, expires_at, state, decided_by, decided_at)
+		SELECT id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'out-mail', 'msg_x', 'nora@corp.example', now(), now() + interval '1 hour', 'released', gen_random_uuid(), now() FROM datactl.tenants LIMIT 1`} {
+		if _, err := pre.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = pre.Close(context.Background())
 	res, file := h.create(t)
 	target := testpg.NewDatabase(t)
 	known := map[string]int64{res.Manifest.Marks[0].Tenant: res.Manifest.Marks[0].Seq + 25}
@@ -240,6 +253,7 @@ func TestWhatARestoreEnds(t *testing.T) {
 		{"changes under way", "changes WHERE state = 'executing'", got.Ended.Paused},
 		{"messages", "notify_deliveries WHERE state = 'queued'", got.Ended.Deliveries},
 		{"evidence bundles", "evidence_exports WHERE state IN ('queued','building','ready')", got.Ended.Exports},
+		{"decisions about held mail", "mail_holds WHERE state IN ('released','refused') AND applied_at IS NULL", got.Ended.MailDecisions},
 	} {
 		if n := count(src, x.active); n == 0 || n != x.ended {
 			t.Errorf("%s: %d were active, %d ended", x.what, n, x.ended)

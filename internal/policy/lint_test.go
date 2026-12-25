@@ -112,6 +112,8 @@ rules:
   - {id: e, tier: exception, effect: allow, exception: {approval_ref: CHG-1, ends_at: "2027-01-01", overrides: [nope]}}
 `, "exception_unknown_target", nil, ""},
 		{"allow on restricted data without obligations", head + `rules: [{id: a, effect: allow, match: {fact: action, op: eq, value: file.upload}}]`, "allow_restricted_without_obligations", []string{"a"}, ""},
+		{"allow of downloads alone is fine", head + `rules: [{id: a, effect: allow, match: {fact: action, op: eq, value: file.download}}]`, "", nil, "allow_restricted_without_obligations"},
+		{"allow of downloads and uploads", head + `rules: [{id: a, effect: allow, match: {fact: action, op: in, value: [file.download, file.upload]}}]`, "allow_restricted_without_obligations", []string{"a"}, ""},
 		{"allow limited by tier is fine", head + `rules: [{id: a, effect: allow, match: {all: [{fact: action, op: eq, value: file.upload}, {fact: content.max_tier, op: lt, value: restricted}]}}]`, "", nil, "allow_restricted_without_obligations"},
 		{"allow limited by classes is fine", head + `rules: [{id: a, effect: allow, match: {fact: content.classes, op: subset_of, value: [personal.name, personal.email]}}]`, "", nil, "allow_restricted_without_obligations"},
 		{"allow with an obligation is fine", head + `rules: [{id: a, effect: allow, obligations: [{type: redact, classes: ["personal.*"]}], match: {fact: action, op: eq, value: file.upload}}]`, "", nil, "allow_restricted_without_obligations"},

@@ -206,7 +206,7 @@ var (
 	findingStatuses     = []string{"open", "fixed_unreplayed", "closed", "accepted_limitation"}
 	stages              = []string{"D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"}
 	evidenceKinds       = []string{"none", "stand_in", "emulator", "real"} // weakest first
-	suites              = []string{"go", "packaging", "connectors", "directories", "console", "lint", "supply_chain", "chart", "walkthrough"}
+	suites              = []string{"go", "packaging", "connectors", "directories", "console", "lint", "supply_chain", "chart", "walkthrough", "channels"}
 
 	outcomeID    = regexp.MustCompile(`^P(0[1-9]|10)(\.[A-Z0-9_]+)(\.[a-z0-9_]+){1,5}$`)
 	capabilityID = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,4}$`)

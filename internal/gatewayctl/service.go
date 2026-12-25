@@ -51,6 +51,9 @@ type Service struct {
 	Keys   *keys.Manager
 	Loader *classifiers.Loader
 	Bus    *Bus // wakes waiting gateways; optional
+	// MailRetention is how long the metadata of held mail stays after its
+	// decision; DefaultMailRetention when zero.
+	MailRetention time.Duration
 }
 
 // Destination is a registered place data may go.
@@ -186,8 +189,8 @@ type Route struct {
 // RouteInput creates or replaces a route.
 type RouteInput struct {
 	Name          string               `json:"name" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
-	Kind          string               `json:"kind" enum:"model,mcp,file"`
-	Protocol      string               `json:"protocol" enum:"openai,anthropic,ollama,mcp,http"`
+	Kind          string               `json:"kind" enum:"model,mcp,file,app,icap,mail"`
+	Protocol      string               `json:"protocol" enum:"openai,anthropic,ollama,mcp,http,decision,icap,smtp"`
 	Upstream      string               `json:"upstream" maxLength:"2000"`
 	DestinationID string               `json:"destination_id" maxLength:"40"`
 	Credential    string               `json:"credential" maxLength:"500" doc:"env:DATACTL_SECRET_NAME or file:/path on the gateway host; empty when the upstream needs none"`
@@ -196,7 +199,7 @@ type RouteInput struct {
 	Version       int                  `json:"version,omitempty"`
 }
 
-var protocols = map[string][]string{"model": {"openai", "anthropic", "ollama"}, "mcp": {"mcp"}, "file": {"http"}}
+var protocols = map[string][]string{"model": {"openai", "anthropic", "ollama"}, "mcp": {"mcp"}, "file": {"http"}, "app": {"decision"}, "icap": {"icap"}, "mail": {"smtp"}}
 
 // SaveRoute creates a route, or replaces it when id is set. The upstream host
 // must belong to the destination, so an address change is always a reviewed
@@ -206,8 +209,12 @@ func (s *Service) SaveRoute(ctx context.Context, p *authn.Principal, id ids.UUID
 		return nil, fmt.Errorf("%w: a %s route uses %s", ErrInvalid, in.Kind, strings.Join(protocols[in.Kind], ", "))
 	}
 	u, err := url.Parse(in.Upstream)
-	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("%w: the upstream must be an http or https address without credentials or query", ErrInvalid)
+	schemes := map[string][]string{"mail": {"smtp", "smtps"}, "icap": {"icap"}}[in.Kind]
+	if schemes == nil {
+		schemes = []string{"http", "https"}
+	}
+	if err != nil || u.Host == "" || !slices.Contains(schemes, u.Scheme) || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("%w: the upstream of a %s route must be a %s address without credentials or query", ErrInvalid, in.Kind, strings.Join(schemes, " or "))
 	}
 	if in.Credential != "" && !strings.HasPrefix(in.Credential, "env:"+secretref.EnvPrefix) && !strings.HasPrefix(in.Credential, "file:/") {
 		return nil, fmt.Errorf("%w: give the credential as env:%sNAME or file:/path; the gateway reads it on its own host, from the places set aside there", ErrInvalid, secretref.EnvPrefix)
@@ -218,7 +225,7 @@ func (s *Service) SaveRoute(ctx context.Context, p *authn.Principal, id ids.UUID
 	}
 	port := u.Port()
 	if port == "" {
-		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		port = map[string]string{"http": "80", "https": "443", "smtp": "25", "smtps": "465", "icap": "1344"}[u.Scheme]
 	}
 	settings, err := json.Marshal(in.Settings)
 	if err != nil {
@@ -233,7 +240,9 @@ func (s *Service) SaveRoute(ctx context.Context, p *authn.Principal, id ids.UUID
 		if len(ds) == 0 {
 			return fmt.Errorf("%w: the destination does not exist", ErrInvalid)
 		}
-		if !slices.ContainsFunc(ds[0].Hosts, func(h bundle.Host) bool {
+		// The upstream of an ICAP route is the address the proxy talks to, which
+		// is the gateway itself and no destination of data.
+		if in.Kind != "icap" && !slices.ContainsFunc(ds[0].Hosts, func(h bundle.Host) bool {
 			return strings.EqualFold(h.Host, u.Hostname()) && strconv.Itoa(h.Port) == port
 		}) {
 			return fmt.Errorf("%w: %s:%s is not a registered address of %s", ErrInvalid, u.Hostname(), port, ds[0].Name)

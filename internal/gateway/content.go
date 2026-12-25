@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -83,6 +84,10 @@ type attachment struct {
 	media string
 	data  []byte
 	err   string // why the bytes could not be read
+	// open, when set, reads a large attachment from disk instead of memory;
+	// size is then its length.
+	open func() (io.ReadCloser, error)
+	size int64
 }
 
 // inspection summarises content and remembers matches for transformation. The
@@ -167,13 +172,23 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 		in.parts = append(in.parts, ip)
 		switch {
 		case p.file != nil:
-			in.summary.Bytes += int64(len(p.file.data))
+			in.summary.Bytes += int64(len(p.file.data)) + p.file.size
 			if p.file.err != "" {
 				in.degrade("uninspectable", p.where+": "+p.file.err)
 				continue
 			}
 			insp := eng.Inspect(p.file.name, nil)
-			res, err := read(ctx, p.file.name, strings.NewReader(string(p.file.data)), limits, func(s parse.Segment) error { insp.Segment(s); return nil })
+			var src io.Reader = bytes.NewReader(p.file.data)
+			if p.file.open != nil {
+				rc, err := p.file.open()
+				if err != nil {
+					in.degrade("uninspectable", p.where+": the stored content could not be read")
+					continue
+				}
+				defer rc.Close()
+				src = rc
+			}
+			res, err := read(ctx, p.file.name, src, limits, func(s parse.Segment) error { insp.Segment(s); return nil })
 			for _, f := range insp.Report().Findings {
 				note(f.Class, f.Confidence, f.State)
 				bundle[f.Class] = max(bundle[f.Class], f.Confidence)
@@ -216,8 +231,10 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 	for _, f := range in.tainted {
 		in.summary.Labels = append(in.summary.Labels, "withheld:"+f)
 	}
+	// What was not finished in time was not inspected: it is never clean, and
+	// never only a part that could be taken for the whole.
 	if ctx.Err() != nil {
-		in.degrade("partial", "inspection ran out of time")
+		in.degrade("uninspectable", "inspection ran out of time")
 	}
 	return in
 }

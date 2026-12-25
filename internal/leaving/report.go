@@ -27,7 +27,7 @@ type Report struct {
 
 // Unfinished is one piece of work that is under way.
 type Unfinished struct {
-	Type  string     `json:"type" enum:"change,case,exception,scan,task"`
+	Type  string     `json:"type" enum:"change,case,exception,scan,task,mail"`
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
 	State string     `json:"state"`
@@ -120,6 +120,7 @@ func unfinished(ctx context.Context, tx db.Tx, r *Report) error {
 		UNION ALL SELECT 'exception', 'cas', id::text, 'C-' || number || ': ' || title, state, CASE WHEN isfinite(exception_until) THEN exception_until END FROM cases WHERE state = 'accepted'
 		UNION ALL SELECT 'scan', 'scn', c.id::text, s.name, c.status, NULL FROM scans c JOIN sources s ON s.id = c.source_id WHERE c.status IN ('queued','running')
 		UNION ALL SELECT 'task', 'gnt', g.id::text, a.name || ': ' || g.purpose, 'active', CASE WHEN isfinite(g.expires_at) THEN g.expires_at END FROM task_grants g JOIN service_identities a ON a.id = g.agent_id WHERE g.revoked_at IS NULL AND g.expires_at > now()
+		UNION ALL SELECT 'mail', 'mhd', m.id::text, 'Held mail on route ' || m.route, m.state, CASE WHEN isfinite(m.expires_at) THEN m.expires_at END FROM mail_holds m WHERE m.state = 'held' AND m.expires_at > now()
 		ORDER BY 1, 3 LIMIT $1`, maxItems)
 	if err != nil {
 		return err
@@ -228,6 +229,18 @@ func routes(ctx context.Context, tx db.Tx, r *Report) error {
 			continue
 		}
 		e.ID, e.Path, e.Enforced = public2("rte", id), "/"+e.Kind+"/"+e.Name, enforced
+		// The new channels are not paths below the gateway's address. What
+		// points at them lives in other systems, which nobody can clean up from
+		// here.
+		switch e.Kind {
+		case "app":
+			e.Path = "/v1/decisions on the gateway: applications call it through the SDK or directly; change them to send without asking"
+		case "icap":
+			e.Path = "ICAP service " + e.Name + " on the gateway: remove icap_service and adaptation_access from the proxy configuration (Squid) or the ICAP setting of the secure web gateway"
+			e.Upstream = ""
+		case "mail":
+			e.Path = "SMTP relay of the gateway: remove the content filter from Postfix, or the outbound connector or routing rule in Microsoft 365 or Google Workspace, so that mail goes to its next hop directly"
+		}
 		r.Routes = append(r.Routes, e)
 	}
 	return rows.Err()

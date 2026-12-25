@@ -1853,14 +1853,63 @@ capabilities:
     stage: D1
     roles: [ai_developer]
     status: implemented
-    evidence: stand_in
-    counterpart: "calling application"
+    evidence: none
+    counterpart: "an application that exports data to a partner"
+    surfaces:
+      docs: [docs/reference/decision-api.md, docs/operators/channels/applications.md]
     proof:
-      - test: internal/gateway.TestSmallDecisionContract
-        asserts: "decisions and receivers of the first contract"
+      - test: internal/gateway.TestVerdictIsBoundToEverything
+        asserts: "a verdict fails for other bytes, another destination, application, purpose or policy, and after it expired"
         kind: stand_in
-        run: ci-51813436319
-    unproven: "The decide endpoint of the gateway has no test of its own that this ledger could cite and no published client. It is not part of the control plane API description."
+      - test: internal/gateway.TestAsyncInspectionOfALargeFileInParts
+        asserts: "a large file is sent in parts, inspected and judged as a whole"
+        kind: stand_in
+      - test: internal/gateway.TestAsyncResumesAfterRestart
+        asserts: "an inspection that was cut off by a restart goes on and reports one result"
+        kind: stand_in
+      - test: internal/gateway.TestNoContentInRecordsOrErrors
+        asserts: "neither records nor errors repeat what was sent"
+        kind: stand_in
+    unproven: "Only applications written here called it. The client libraries are not published."
+    support:
+      group: "channel"
+      name: "Applications (decision API, Go and TypeScript clients)"
+      tried: "Partner exports written for the test"
+      works: "Decide on exact bytes, inspect large files in parts, verdicts bound to content, destination and policy, signed callbacks, receipts"
+      partial: "Client libraries for Go and TypeScript, unpublished"
+      missing: "Clients for other languages"
+  - id: dlp.web_proxy
+    title: "Judge uploads, forms, addresses and downloads that pass a web proxy"
+    section: "12"
+    stage: D4
+    roles: [platform_admin, security_analyst]
+    status: implemented
+    evidence: none
+    counterpart: "Squid"
+    surfaces:
+      cli: ["datactl gateway"]
+      docs: [docs/operators/channels/web-proxy.md]
+    proof:
+      - test: internal/gateway.TestTheFirstPolicyLeavesTheWebUsable
+        asserts: "with the first policy, browsing goes on, and card numbers, tokens and files for places that nobody approved are blocked"
+        kind: stand_in
+      - test: internal/gateway.TestICAPValuesSplitAcrossChunksPreviewsAndEncodings
+        asserts: "a value is found however the proxy cuts, compresses or previews the body"
+        kind: stand_in
+      - test: internal/gateway.TestICAPWhatCannotBeReadIsNotAllowedUnseen
+        asserts: "a body that cannot be read is judged as unreadable, never as clean"
+        kind: stand_in
+      - test: lab/channels.TestSquidSendsUploadsThroughTheGateway
+        asserts: "a real Squid sends uploads, addresses and downloads to the gateway and blocks what it refuses; the receiver gets nothing"
+        kind: real
+    unproven: "Not tried with a commercial secure web gateway. ICAP over TLS was not tried with Squid, whose Debian build crashes on it. HTTPS is visible only where the proxy decrypts it."
+    support:
+      group: "channel"
+      name: "Web proxies (ICAP)"
+      tried: "Squid 5.7"
+      works: "Uploads, forms, addresses and downloads, with a block page that names the reason"
+      partial: "HTTPS only where the proxy decrypts it; TLS to the gateway untested with Squid"
+      missing: "Rewriting of web content; holds with review"
   - id: dlp.browser
     title: "Govern uploads, paste, downloads and AI prompts in managed browsers"
     section: "12"
@@ -1893,16 +1942,38 @@ capabilities:
     title: "Apply policy to outgoing mail with hold, release and delivery evidence"
     section: "12"
     stage: D4
-    roles: [security_analyst]
-    status: planned
+    roles: [security_analyst, platform_admin]
+    status: implemented
     evidence: none
+    counterpart: "Postfix"
+    surfaces:
+      api: [list-mail-holds, get-mail-hold, release-mail-hold, refuse-mail-hold, gateway-mail-sync]
+      cli: ["datactl gateway"]
+      docs: [docs/operators/channels/mail.md]
+    proof:
+      - test: internal/gateway.TestTheFirstPolicyLeavesMailUsable
+        asserts: "with the first policy, a letter to a customer arrives, and card numbers, tokens and unreadable attachments are refused"
+        kind: stand_in
+      - test: internal/gateway.TestMailHoldReleaseRefuseExpire
+        asserts: "held mail is delivered only after a release, never after a refusal or the end of the time"
+        kind: stand_in
+      - test: internal/gateway.TestMailAcceptedMessageSurvivesAKillBeforeDelivery
+        asserts: "a message that was accepted is delivered after a crash, once"
+        kind: stand_in
+      - test: internal/gateway.TestMailLostAnswerIsNotSentAgainBlindly
+        asserts: "when the answer of the next hop is lost, a person decides instead of a second delivery"
+        kind: stand_in
+      - test: lab/channels.TestPostfixHandsMailToTheGateway
+        asserts: "a real Postfix hands mail over and gets it back; a held message is delivered once after its release"
+        kind: real
+    unproven: "Microsoft 365 and Google Workspace were not tried. The console has no page for held mail. TLS was tested against peers written here."
     support:
       group: "channel"
-      name: "Outgoing mail"
-      tried: "Nothing"
-      works: "Nothing"
-      partial: "Nothing"
-      missing: "Not built."
+      name: "Outgoing mail (SMTP relay)"
+      tried: "Postfix 3.7"
+      works: "Decisions for each recipient, refusal, hold and release, delivery after a crash without loss or duplicate"
+      partial: "Release through the API only"
+      missing: "Microsoft 365 and Google Workspace set up and tried"
   - id: dlp.integrations
     title: "Exchange incidents with existing DLP, gateway, mail and device controls"
     section: "12"

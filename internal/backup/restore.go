@@ -61,6 +61,9 @@ type Ended struct {
 	Exports     int64 `json:"evidence_bundles"`
 	Credentials int64 `json:"provisioning_credentials"`
 	Offers      int64 `json:"link_offers"`
+	// MailDecisions are releases and refusals of held mail that no gateway had
+	// confirmed: the mail is held again and needs a new decision.
+	MailDecisions int64 `json:"mail_decisions"`
 }
 
 // Restore reads a backup twice. The first pass checks all of it, so that
@@ -401,6 +404,9 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		count(&e.Credentials, "UPDATE datactl.scim_credentials SET revoked_at = $1 WHERE revoked_at IS NULL AND expires_at > $1", now),
 		count(&e.Offers, "DELETE FROM datactl.identity_link_offers"),
 		count(&e.Exports, "UPDATE datactl.evidence_exports SET state = 'expired', chunk_count = 0 WHERE state IN ('queued','building','ready')"),
+		// The message may have left, or the decision may have been made again
+		// since the backup: a gateway gets no old decision.
+		count(&e.MailDecisions, "UPDATE datactl.mail_holds SET state = 'held', decided_by = NULL, decided_at = NULL, note = '' WHERE state IN ('released','refused') AND applied_at IS NULL"),
 		count(nil, "UPDATE datactl.jobs SET state = 'queued', lease_owner = NULL, lease_until = NULL, run_at = $1 WHERE state = 'leased'", now),
 		count(nil, "UPDATE datactl.jobs SET state = 'cancelled', finished_at = $1 WHERE state = 'queued' AND kind IN ('notify.deliver','evidence.build','change.execute')", now),
 		count(nil, "UPDATE datactl.gateway_groups SET sequence = sequence + $1", sequenceJump),

@@ -41,7 +41,16 @@ type route struct {
 
 // compile prepares a verified bundle for use.
 func compile(b *bundle.Bundle, detectors []classify.Detector, bundleRule classify.BundleFunc) (*state, error) {
-	s := &state{b: b, routes: map[string]*route{}, agents: map[string]*bundle.Agent{}, dests: map[string]*bundle.Destination{}, names: map[string]names{}, revoked: map[string]bool{}}
+	eng, err := classifiers.BuildEngine(&b.Rules, detectors, bundleRule)
+	if err != nil {
+		return nil, fmt.Errorf("classification rules: %w", err)
+	}
+	return compileWith(b, eng)
+}
+
+// compileWith prepares a bundle around a classification engine that exists.
+func compileWith(b *bundle.Bundle, eng *classify.Engine) (*state, error) {
+	s := &state{eng: eng, b: b, routes: map[string]*route{}, agents: map[string]*bundle.Agent{}, dests: map[string]*bundle.Destination{}, names: map[string]names{}, revoked: map[string]bool{}}
 	if len(b.Policy) > 0 {
 		doc, err := policy.Parse(b.Policy)
 		if err != nil {
@@ -57,10 +66,6 @@ func compile(b *bundle.Bundle, detectors []classify.Detector, bundleRule classif
 		if s.pol, err = policy.Compile(doc, policy.CompileOptions{}); err != nil {
 			return nil, fmt.Errorf("policy: %w", err)
 		}
-	}
-	var err error
-	if s.eng, err = classifiers.BuildEngine(&b.Rules, detectors, bundleRule); err != nil {
-		return nil, fmt.Errorf("classification rules: %w", err)
 	}
 	for i := range b.Destinations {
 		s.dests[b.Destinations[i].ID] = &b.Destinations[i]
@@ -129,7 +134,7 @@ func (s *state) decide(req *decision.Request, confirmed time.Time) decision.Deci
 func hostPort(u *url.URL) (string, int) {
 	port, _ := strconv.Atoi(u.Port())
 	if port == 0 {
-		port = map[string]int{"http": 80, "https": 443}[strings.ToLower(u.Scheme)]
+		port = map[string]int{"http": 80, "https": 443, "smtp": 25, "smtps": 465, "icap": 1344}[strings.ToLower(u.Scheme)]
 	}
 	return u.Hostname(), port
 }
@@ -147,6 +152,9 @@ func (r *route) fields(tool string) names {
 
 // permitted reports whether the destination still lists the upstream host.
 func (r *route) permitted() bool {
+	if r.Kind == "icap" {
+		return true
+	}
 	host, port := hostPort(r.upstream)
 	for _, h := range r.dest.Hosts {
 		if strings.EqualFold(h.Host, host) && h.Port == port {
@@ -154,4 +162,35 @@ func (r *route) permitted() bool {
 		}
 	}
 	return false
+}
+
+// normalizeHost lower-cases a host, drops a port and a trailing dot.
+func normalizeHost(h string) string {
+	h = strings.TrimSpace(strings.ToLower(h))
+	if u, err := url.Parse("//" + h); err == nil && u.Hostname() != "" {
+		h = u.Hostname()
+	}
+	return strings.TrimSuffix(h, ".")
+}
+
+// matchHost finds the registered destination that lists a host. A host that
+// two destinations list matches none: the caller must name the destination.
+// With a port in the reference only that port matches.
+func (s *state) matchHost(ref string) (*bundle.Destination, bool) {
+	host, port := normalizeHost(ref), 0
+	if u, err := url.Parse("//" + strings.TrimSpace(ref)); err == nil {
+		port, _ = strconv.Atoi(u.Port())
+	}
+	var found *bundle.Destination
+	for _, d := range s.dests {
+		for _, h := range d.Hosts {
+			if strings.EqualFold(h.Host, host) && (port == 0 || port == h.Port) {
+				if found != nil && found != d {
+					return nil, true
+				}
+				found = d
+			}
+		}
+	}
+	return found, false
 }

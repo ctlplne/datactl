@@ -5,6 +5,7 @@ go 1.26.10
 toolchain go1.27.5
 
 require (
+	github.com/ctlplne/datactl/sdk/go v0.0.0
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.17
@@ -76,3 +77,5 @@ require (
 	go4.org v0.0.0-20260112195520-a5071408f32f // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/ctlplne/datactl/sdk/go => ./sdk/go

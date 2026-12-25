@@ -31,6 +31,7 @@ func (s *Service) Register(a *api.API) {
 	s.registerRegistry(a)
 	s.registerRollout(a)
 	s.registerGateway(a)
+	s.registerMail(a)
 }
 
 func (s *Service) read(ctx context.Context, p *authn.Principal, fn func(ctx context.Context, tx db.Tx) error) error {

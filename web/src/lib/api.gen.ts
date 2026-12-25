@@ -1052,6 +1052,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateway/mail-holds/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report held mail and receive reviewers' decisions */
+        post: operations["gateway-mail-sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gateway/records": {
         parameters: {
             query?: never;
@@ -1441,6 +1458,77 @@ export interface paths {
         get: operations["download-complete-export"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List mail that gateways hold
+         * @description Metadata only: sender, recipients, classes and reason. The message stays on the gateway.
+         */
+        get: operations["list-mail-holds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one held message's metadata */
+        get: operations["get-mail-hold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-holds/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuse held mail; the gateway does not deliver it and tells the sender */
+        post: operations["refuse-mail-hold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release held mail so that the gateway delivers it */
+        post: operations["release-mail-hold"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4039,6 +4127,32 @@ export interface components {
             enabled?: boolean;
             name?: string;
         };
+        ChannelSettings: {
+            address_header?: string;
+            client_names?: string[];
+            groups?: {
+                [key: string]: string[];
+            };
+            /** Format: int64 */
+            hold_hours?: number;
+            /** Format: int64 */
+            max_inline_bytes?: number;
+            /** Format: int64 */
+            max_message_bytes?: number;
+            /** Format: int64 */
+            max_recipients?: number;
+            networks?: string[];
+            /** @description Your own mail domains. Only senders in them get notices. */
+            own_domains?: string[];
+            /** Format: int64 */
+            rate_per_minute?: number;
+            recipients?: {
+                [key: string]: string;
+            };
+            /** @description Networks in CIDR form, or single addresses */
+            trusted_proxies?: string[];
+            user_header?: string;
+        };
         CheckPolicyRequest: {
             source: string;
         };
@@ -4587,6 +4701,8 @@ export interface components {
             invitations: number;
             /** Format: int64 */
             link_offers: number;
+            /** Format: int64 */
+            mail_decisions: number;
             /** Format: int64 */
             messages: number;
             /** Format: int64 */
@@ -5274,7 +5390,7 @@ export interface components {
             state: string;
             title: string;
             /** @enum {string} */
-            type: "change" | "case" | "exception" | "scan" | "task";
+            type: "change" | "case" | "exception" | "scan" | "task" | "mail";
             /** Format: date-time */
             until?: string;
         };
@@ -5290,6 +5406,102 @@ export interface components {
         };
         ListSsoOffersResponse: {
             providers: components["schemas"]["SsoOffer"][];
+        };
+        MailApplied: {
+            message_id: string;
+            /** @enum {string} */
+            outcome: "released" | "delivered" | "refused" | "expired" | "failed" | "unknown";
+            /** Format: int64 */
+            round: number;
+        };
+        MailCommand: {
+            /** @enum {string} */
+            action: "release" | "refuse";
+            /** Format: date-time */
+            at: string;
+            /** @description The reviewer, usr_… */
+            by: string;
+            message_id: string;
+            note?: string;
+            /** Format: int64 */
+            round: number;
+        };
+        MailCommands: {
+            commands: components["schemas"]["MailCommand"][];
+        };
+        MailDecision: {
+            /** @description Why; shown to other reviewers, never sent to the sender */
+            note: string;
+        };
+        MailHold: {
+            /** Format: int64 */
+            bytes: number;
+            classes: string[];
+            code: string;
+            /** @description The running copy of the gateway that has the message */
+            copy: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decided_by?: string;
+            decision_id: string;
+            /** Format: date-time */
+            expires_at: string;
+            gateway: string;
+            /** Format: date-time */
+            held_at: string;
+            id: string;
+            max_tier: string;
+            message_id: string;
+            needs_other: boolean;
+            note?: string;
+            /** @description What the gateway reported after it acted: released, delivered, refused, expired, failed or unknown */
+            outcome?: string;
+            recipients: components["schemas"]["MailRecipient"][];
+            /**
+             * Format: int64
+             * @description More than 1 when the reviewer is asked again
+             */
+            round: number;
+            route: string;
+            rule_id: string;
+            sender: string;
+            /** @enum {string} */
+            state: "held" | "released" | "refused" | "expired";
+        };
+        MailHoldReport: {
+            /** Format: int64 */
+            bytes: number;
+            classes: string[];
+            code: string;
+            decision_id: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            held_at: string;
+            max_tier: string;
+            message_id: string;
+            /** @description The policy asks for somebody other than the sender */
+            needs_other: boolean;
+            recipients: components["schemas"]["MailRecipient"][];
+            /**
+             * Format: int64
+             * @description Counts the holds of one message; a later round asks again
+             */
+            round: number;
+            route: string;
+            rule_id: string;
+            sender: string;
+        };
+        MailRecipient: {
+            address: string;
+            code: string;
+            state: string;
+        };
+        MailSync: {
+            applied: components["schemas"]["MailApplied"][];
+            /** @description The copy of the gateway that holds the mail */
+            copy: string;
+            holds: components["schemas"]["MailHoldReport"][];
         };
         MappingsBody: {
             mappings: components["schemas"]["RoleMapping"][];
@@ -5842,6 +6054,11 @@ export interface components {
             /** @description Pass as after to get the next page; absent on the last page */
             next?: string;
         };
+        PageMailHold: {
+            items: components["schemas"]["MailHold"][];
+            /** @description Pass as after to get the next page; absent on the last page */
+            next?: string;
+        };
         PageNotifyDelivery: {
             items: components["schemas"]["NotifyDelivery"][];
             /** @description Pass as after to get the next page; absent on the last page */
@@ -6309,10 +6526,10 @@ export interface components {
             destination_id: string;
             enabled: boolean;
             /** @enum {string} */
-            kind: "model" | "mcp" | "file";
+            kind: "model" | "mcp" | "file" | "app" | "icap" | "mail";
             name: string;
             /** @enum {string} */
-            protocol: "openai" | "anthropic" | "ollama" | "mcp" | "http";
+            protocol: "openai" | "anthropic" | "ollama" | "mcp" | "http" | "decision" | "icap" | "smtp";
             settings: components["schemas"]["RouteSettings"];
             upstream: string;
             /** Format: int64 */
@@ -6320,6 +6537,7 @@ export interface components {
         };
         RouteSettings: {
             bindings?: components["schemas"]["PolicyBinding"][];
+            channel?: components["schemas"]["ChannelSettings"];
             credential_header?: string;
             /** Format: int64 */
             max_request_bytes?: number;
@@ -11971,6 +12189,84 @@ export interface operations {
             };
         };
     };
+    "gateway-mail-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSync"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailCommands"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "gateway-records": {
         parameters: {
             query?: never;
@@ -13843,6 +14139,320 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-mail-holds": {
+        parameters: {
+            query?: {
+                /** @description Only holds in this state */
+                state?: "" | "held" | "released" | "refused" | "expired";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageMailHold"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-mail-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailHold"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "refuse-mail-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailHold"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "release-mail-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailHold"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

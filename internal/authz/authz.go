@@ -43,6 +43,8 @@ const (
 	PoliciesApprove Permission = "policies.approve"
 	PoliciesDeploy  Permission = "policies.deploy"
 	DecisionsRead   Permission = "decisions.read"
+	MailRead        Permission = "mail.read"    // metadata of mail that a gateway holds: sender, recipients, classes and reason, never content
+	MailRelease     Permission = "mail.release" // release or refuse held mail
 
 	AgentsRead   Permission = "agents.read"
 	AgentsManage Permission = "agents.manage"
@@ -95,11 +97,11 @@ var roles = []Role{
 	{ID: "tenant_admin", Name: "Tenant administrator", Privileged: true,
 		Description: "Manages people, roles, sources and services of one tenant. Cannot approve own changes or view content.",
 		Permissions: with(readBase, UsersRead, UsersManage, RolesManage, SettingsManage, ServicesRead, ServicesManage, SourcesManage, SourcesScan,
-			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport)},
+			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport, MailRead)},
 	{ID: "security_analyst", Name: "Security analyst", Privileged: true,
 		Description: "Investigates exposure, reviews findings, proposes changes and policies, works cases.",
 		Permissions: with(readBase, UsersRead, SourcesScan, FindingsReview, ClassifiersManage, OwnershipManage, PoliciesAuthor, DecisionsRead,
-			ChangesPropose, CasesWork, AssistantUse, AuditRead)},
+			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease)},
 	{ID: "responder", Name: "Incident responder", Privileged: true,
 		Description: "Works cases, contains exposure through reviewed changes and hands evidence to others.",
 		Permissions: with(readBase, CasesWork, ChangesPropose, ChangesExecute, DecisionsRead, AuditRead, EvidenceExport, AssistantUse)},
@@ -117,7 +119,7 @@ var roles = []Role{
 		Permissions: with(readBase, PoliciesAuthor, PoliciesDeploy, DecisionsRead, AssistantUse)},
 	{ID: "approver", Name: "Independent approver", Privileged: true,
 		Description: "Approves or refuses policies, exceptions and changes that someone else proposed.",
-		Permissions: with(readBase, PoliciesApprove, ChangesApprove, DecisionsRead, AuditRead)},
+		Permissions: with(readBase, PoliciesApprove, ChangesApprove, DecisionsRead, AuditRead, MailRead, MailRelease)},
 	{ID: "change_operator", Name: "Change operator", Privileged: true,
 		Description: "Executes approved provider changes and verifies their effect.",
 		Permissions: with(readBase, ChangesPropose, ChangesExecute, CasesWork)},

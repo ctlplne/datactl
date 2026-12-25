@@ -193,9 +193,11 @@ What datactl does with each data source and channel, and what that has been trie
 | Model requests through the gateway | implemented | stand-in | A model double written here |
 | MCP tools through the gateway | implemented | real counterpart | Official MCP Go SDK; test tool servers |
 | File upload through the gateway | implemented | stand-in | Test receivers |
+| Applications (decision API, Go and TypeScript clients) | implemented | none | Partner exports written for the test |
+| Web proxies (ICAP) | implemented | none | Squid 5.7 |
 | Managed browsers | planned | none | Nothing |
 | Endpoints | planned | none | Nothing |
-| Outgoing mail | planned | none | Nothing |
+| Outgoing mail (SMTP relay) | implemented | none | Postfix 3.7 |
 | Existing security controls | planned | none | Nothing |
 | Inbox | implemented | real counterpart | datactl with PostgreSQL 16 |
 | Email (SMTP) | implemented | stand-in | Stand-in receivers on the same machine |
@@ -231,6 +233,36 @@ What datactl does with each data source and channel, and what that has been trie
 | Partial | HTTP upload only. |
 | Missing or unproven | SFTP, shares and vendor file services. |
 | Ledger row | `ai.gateway.file` |
+
+### Applications (decision API, Go and TypeScript clients)
+
+| | |
+|---|---|
+| Works | Decide on exact bytes, inspect large files in parts, verdicts bound to content, destination and policy, signed callbacks, receipts |
+| Partial | Client libraries for Go and TypeScript, unpublished |
+| Missing or unproven | Clients for other languages |
+| Ledger row | `dlp.decision_api` |
+| Read | [decision-api.md](decision-api.md), [applications.md](../operators/channels/applications.md) |
+
+### Web proxies (ICAP)
+
+| | |
+|---|---|
+| Works | Uploads, forms, addresses and downloads, with a block page that names the reason |
+| Partial | HTTPS only where the proxy decrypts it; TLS to the gateway untested with Squid |
+| Missing or unproven | Rewriting of web content; holds with review |
+| Ledger row | `dlp.web_proxy` |
+| Read | [web-proxy.md](../operators/channels/web-proxy.md) |
+
+### Outgoing mail (SMTP relay)
+
+| | |
+|---|---|
+| Works | Decisions for each recipient, refusal, hold and release, delivery after a crash without loss or duplicate |
+| Partial | Release through the API only |
+| Missing or unproven | Microsoft 365 and Google Workspace set up and tried |
+| Ledger row | `dlp.email` |
+| Read | [mail.md](../operators/channels/mail.md) |
 
 ### Inbox
 

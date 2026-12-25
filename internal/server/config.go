@@ -77,6 +77,9 @@ type Config struct {
 	Evidence struct {
 		Retention time.Duration `yaml:"retention"` // how long a built evidence bundle is kept; 7 days when zero
 	} `yaml:"evidence"`
+	MailHolds struct {
+		Retention time.Duration `yaml:"retention"` // how long the metadata of held mail stays after its decision; 90 days when zero
+	} `yaml:"mail_holds"`
 }
 
 // Defaults returns a configuration for a single host.

@@ -66,8 +66,8 @@ type Host struct {
 type Route struct {
 	ID            string        `json:"id"`
 	Name          string        `json:"name"`
-	Kind          string        `json:"kind"`     // model, mcp or file
-	Protocol      string        `json:"protocol"` // openai, anthropic, ollama, mcp or http
+	Kind          string        `json:"kind"`     // model, mcp, file, app, icap or mail
+	Protocol      string        `json:"protocol"` // openai, anthropic, ollama, mcp, http, decision, icap or smtp
 	Upstream      string        `json:"upstream"`
 	DestinationID string        `json:"destination_id"`
 	Credential    string        `json:"credential,omitempty"`
@@ -91,6 +91,42 @@ type RouteSettings struct {
 	// Tools pins approved tool definitions by digest. A changed definition is
 	// held until someone reviews it.
 	Tools map[string]string `json:"tools,omitempty"`
+	// Channel tunes the routes of kind app, icap and mail.
+	Channel *ChannelSettings `json:"channel,omitempty"`
+}
+
+// ChannelSettings are the policy-relevant settings of the application, web
+// and mail routes. Where a gateway listens and which certificates it uses is
+// local configuration of the gateway, not part of the signed bundle.
+type ChannelSettings struct {
+	// MaxInlineBytes is the largest content that one synchronous decision takes
+	// inline; larger content goes through the asynchronous inspection.
+	MaxInlineBytes int64 `json:"max_inline_bytes,omitempty" minimum:"0" maximum:"16777216"`
+	// TrustedProxies are the networks (CIDR) from which the identity headers of
+	// an ICAP request are believed.
+	TrustedProxies []string `json:"trusted_proxies,omitempty" maxItems:"100" doc:"Networks in CIDR form, or single addresses"`
+	// UserHeader and AddressHeader name the ICAP headers that identify the
+	// person and the client; X-Authenticated-User and X-Client-IP when empty.
+	UserHeader    string `json:"user_header,omitempty" maxLength:"100"`
+	AddressHeader string `json:"address_header,omitempty" maxLength:"100"`
+	// Groups maps a user name, a mail address or "@domain" to groups that
+	// policies see as subject.groups.
+	Groups map[string][]string `json:"groups,omitempty" maxProperties:"5000"`
+	// Recipients maps a mail address or "@domain" to a registered destination
+	// ID for the recipients that the destinations' hosts do not name.
+	Recipients map[string]string `json:"recipients,omitempty" maxProperties:"5000"`
+	// Networks are the clients (CIDR) that may hand mail to a mail route.
+	Networks []string `json:"networks,omitempty" maxItems:"100"`
+	// ClientNames are subject names of client certificates that may hand mail over.
+	ClientNames []string `json:"client_names,omitempty" maxItems:"100"`
+	// OwnDomains are the organisation's own mail domains.
+	OwnDomains []string `json:"own_domains,omitempty" maxItems:"200" doc:"Your own mail domains. Only senders in them get notices."`
+	// MaxRecipients, MaxMessageBytes and RatePerMinute bound a mail route.
+	MaxRecipients   int   `json:"max_recipients,omitempty" minimum:"0" maximum:"1000"`
+	MaxMessageBytes int64 `json:"max_message_bytes,omitempty" minimum:"0" maximum:"268435456"`
+	RatePerMinute   int   `json:"rate_per_minute,omitempty" minimum:"0" maximum:"100000"`
+	// HoldHours is how long held mail waits for a person; 72 when empty.
+	HoldHours int `json:"hold_hours,omitempty" minimum:"0" maximum:"720"`
 }
 
 // Binding says which argument of a tool identifies the resource.

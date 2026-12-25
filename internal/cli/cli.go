@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -289,6 +290,16 @@ func runGateway(ctx context.Context, args []string) error {
 	var secrets many
 	fs.Var(&secrets, "secrets", "directory with credentials that routes may name as file:/…; repeat it for more (default "+secretref.SystemDir+" and secrets/ in the state directory)")
 	level := fs.String("log-level", "info", "debug, info, warn or error")
+	icap := fs.String("icap-listen", "", "address for ICAP (RFC 3507) from a web proxy such as Squid; empty turns it off")
+	icapCert := fs.String("icap-cert", "", "certificate file (PEM, below a --secrets directory) for ICAP over TLS; empty serves ICAP in the clear")
+	icapKey := fs.String("icap-key", "", "private key file for ICAP over TLS")
+	mailListen := fs.String("mail-listen", "", "address for the mail relay (SMTP); empty turns it off")
+	mailRoute := fs.String("mail-route", "", "name of the mail route that this listener serves; the only mail route when empty")
+	mailName := fs.String("mail-hostname", "", "name that the mail relay uses in its greeting")
+	mailCert := fs.String("mail-cert", "", "certificate file for STARTTLS of the mail relay (PEM, below a --secrets directory, with --mail-key)")
+	mailKey := fs.String("mail-key", "", "private key file for STARTTLS of the mail relay")
+	mailClientCA := fs.String("mail-client-ca", "", "CA file (PEM) that verifies client certificates of mail systems")
+	mailNextCA := fs.String("mail-next-hop-ca", "", "CA file (PEM) that verifies the next hop; the system roots when empty")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -354,6 +365,39 @@ func runGateway(ctx context.Context, args []string) error {
 		_ = h.Shutdown(c)
 	}()
 	log.Info("gateway listens", "address", *listen)
+	if *icap != "" {
+		ln, err := net.Listen("tcp", *icap)
+		if err != nil {
+			return err
+		}
+		var opt gateway.ICAPOptions
+		if opt.TLS, err = serverTLS(place, *icapCert, *icapKey); err != nil {
+			return err
+		}
+		log.Info("icap listens", "address", *icap, "tls", opt.TLS != nil)
+		go func() {
+			if err := g.ServeICAP(ctx, ln, opt); err != nil {
+				log.Error("icap stopped", "error", err)
+			}
+		}()
+	}
+	if *mailListen != "" {
+		opt := gateway.MailOptions{Route: *mailRoute, Hostname: *mailName}
+		var err error
+		if opt.ServerTLS, opt.ClientTLS, err = mailTLS(place, *mailCert, *mailKey, *mailClientCA, *mailNextCA); err != nil {
+			return err
+		}
+		ln, err := net.Listen("tcp", *mailListen)
+		if err != nil {
+			return err
+		}
+		log.Info("mail relay listens", "address", *mailListen, "starttls", opt.ServerTLS != nil)
+		go func() {
+			if err := g.ServeMail(ctx, ln, opt); err != nil {
+				log.Error("mail relay stopped", "error", err)
+			}
+		}()
+	}
 	if err := h.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

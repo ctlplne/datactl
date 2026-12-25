@@ -96,6 +96,9 @@ func (r *repository) scanTests() error {
 		dir := filepath.ToSlash(rel)
 		suite := "go"
 		for _, g := range f.Comments {
+			if g.Pos() < f.Package && strings.HasPrefix(g.List[0].Text, "//go:build channels") {
+				suite = "channels"
+			}
 			if g.Pos() < f.Package && strings.Contains(g.List[0].Text, "go:build") && strings.Contains(g.List[0].Text, "connectors") {
 				suite = "connectors"
 				if dir == "internal/connector/ldap" || dir == "internal/identity" {

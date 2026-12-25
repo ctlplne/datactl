@@ -79,7 +79,7 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | Reads | Model requests and answers, MCP calls and results, file uploads and decision requests from agents and applications. |
 | Works on it | In memory on the gateway host, with the signed policy bundle. It does not call the control plane to decide. |
 | Stores | In its state directory: the signed bundle and the decision records not yet confirmed (at most 256 MiB). A record holds facts and digests, not content. |
-| Sends | What the policy releases, to the registered destination of the route (model, MCP server or file receiver). To the control plane: record batches, a heartbeat every 15 seconds, and requests for bundles and trust keys (`internal/gateway/sync.go`). |
+| Sends | What the policy releases, to the registered destination of the route (model, MCP server or file receiver); released mail to the next hop of a mail route, notices about refused recipients to senders in your own domains, and signed callbacks of finished inspections to a registered destination. To a web proxy it only answers. To the control plane: record batches, a heartbeat every 15 seconds, and requests for bundles and trust keys (`internal/gateway/sync.go`). |
 | Retention | Records leave the spool when the server confirms them. |
 | Default | Refuses every request until a policy is deployed. |
 | Turn off | Stop the process. For the built-in gateway set `gateway.listen: ""`. |

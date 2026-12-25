@@ -723,11 +723,15 @@ func jointly(a, b *ruleShape) tri {
 }
 
 // channelsOf returns the channels the rule is provably confined to, or nil.
-func (rs *ruleShape) channelsOf() []string {
+func (rs *ruleShape) channelsOf() []string { return rs.valuesOf("channel") }
+
+// valuesOf returns the values that a fact can have when the rule applies, or
+// nil when the rule does not confine it.
+func (rs *ruleShape) valuesOf(fact string) []string {
 	if !rs.ok {
 		return nil
 	}
-	idx := factByName["channel"].index
+	idx := factByName[fact].index
 	var out []string
 	for _, c := range rs.cons {
 		s, ok := c.sc[idx]

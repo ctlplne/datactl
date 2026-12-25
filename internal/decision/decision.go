@@ -91,6 +91,7 @@ const (
 	ChannelGatewayModel Channel = "gateway.model"
 	ChannelGatewayMCP   Channel = "gateway.mcp"
 	ChannelGatewayFile  Channel = "gateway.file"
+	ChannelGatewayICAP  Channel = "gateway.icap" // web traffic handed over by a proxy through ICAP
 	ChannelAPI          Channel = "api"
 	ChannelSDK          Channel = "sdk"
 	ChannelBrowser      Channel = "browser"

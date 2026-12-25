@@ -16,7 +16,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | cases | 0 | 2 | 0 | 2 |
 | change | 0 | 0 | 2 | 2 |
 | classify | 1 | 1 | 5 | 7 |
-| dlp | 4 | 1 | 0 | 5 |
+| dlp | 3 | 3 | 0 | 6 |
 | evidence | 0 | 1 | 0 | 1 |
 | identity | 1 | 0 | 1 | 2 |
 | install | 0 | 6 | 0 | 6 |
@@ -32,7 +32,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 8 | 11 | 28 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 33 | 43 | 32 | 108 |
+| **all** | 32 | 45 | 32 | 109 |
 
 ## Rows by strongest evidence
 
@@ -46,7 +46,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | cases | 1 | 0 | 1 | 0 | 2 |
 | change | 2 | 0 | 0 | 0 | 2 |
 | classify | 5 | 0 | 1 | 1 | 7 |
-| dlp | 0 | 0 | 1 | 4 | 5 |
+| dlp | 0 | 0 | 0 | 6 | 6 |
 | evidence | 1 | 0 | 0 | 0 | 1 |
 | identity | 1 | 0 | 0 | 1 | 2 |
 | install | 2 | 0 | 4 | 0 | 6 |
@@ -62,9 +62,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 0 | 0 | 1 | 1 |
 | sources | 12 | 2 | 4 | 10 | 28 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 47 | 2 | 19 | 40 | 108 |
+| **all** | 47 | 2 | 18 | 42 | 109 |
 
-Rows in total: 108.
+Rows in total: 109.
 
 ## Findings by severity
 

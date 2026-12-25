@@ -1,0 +1,14 @@
+{
+  "name": "@datactl/client",
+  "version": "0.1.0",
+  "description": "Client of the datactl decision API, version 1. No runtime dependencies.",
+  "type": "module",
+  "main": "src/index.ts",
+  "private": true,
+  "license": "SEE LICENSE IN ../../docs/legal/licensing.md",
+  "scripts": {
+    "test": "node --test --experimental-strip-types test/client.test.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "engines": { "node": ">=22" }
+}

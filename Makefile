@@ -9,7 +9,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race trial lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories test-sign-on dist dist-test dist-clean help
+.PHONY: all build test race trial lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories test-sign-on test-channels test-sdk dist dist-test dist-clean help
 
 all: build
 
@@ -41,6 +41,13 @@ test-directories: ## Run the directory tests against real OpenLDAP and Samba con
 
 test-sign-on: ## Run the single sign-on tests against a real Keycloak container (Docker with the pinned image)
 	$(GO) test -tags connectors -count=1 -timeout 30m -run Keycloak ./internal/identity
+
+test-channels: ## Run the web proxy and mail tests against a real Squid and a real Postfix (Docker; builds one image from Debian packages)
+	$(GO) test -tags channels -count=1 -timeout 30m ./lab/channels
+
+test-sdk: ## Test the client libraries for Go and TypeScript (Node.js 22 or newer)
+	cd sdk/go && $(GO) vet ./... && $(GO) test -count=1 ./...
+	npm --prefix sdk/typescript test
 
 race: ## Run Go tests with the race detector; "make dist-test" covers the release builder, which compresses whole releases
 	$(GO) test -race -count=1 -timeout 20m $$($(GO) list ./... | grep -v '^github.com/ctlplne/datactl/packaging')

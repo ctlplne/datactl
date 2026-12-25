@@ -2,7 +2,9 @@
 #
 # Ordinary work with approved tools, models and destinations goes on. Four things
 # stop: secrets on their way out, restricted data on its way out, content that
-# nobody could look into, and anything for a place that nobody approved.
+# nobody could look into, and files, tool calls and prompts for a place that
+# nobody approved. Web pages and mail may go anywhere, because nobody can approve
+# every site and every customer beforehand; what they carry decides.
 #
 # A group of gateways follows one policy, so this one covers every kind of
 # route. Deploy it in observe mode first, look at what it would have stopped,
@@ -36,7 +38,7 @@ rules:
     alternative: Use an approved one, or ask an administrator to review it.
     match:
       all:
-        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer]}
         - {fact: destination.trust, op: not_in, value: [approved, approved_external]}
 
   - id: restricted-stays-inside
@@ -76,6 +78,21 @@ rules:
         - {fact: action, op: in, value: [tool.call, model.submit, file.upload, file.transfer, form.submit, mail.send]}
         - {fact: destination.trust, op: in, value: [approved, approved_external]}
         - {fact: content.max_tier, op: lte, value: confidential}
+
+  - id: web-and-mail
+    title: Web pages and mail may go anywhere, up to confidential data
+    effect: allow
+    owner: security
+    match:
+      all:
+        - {fact: action, op: in, value: [form.submit, mail.send]}
+        - {fact: content.max_tier, op: lte, value: confidential}
+
+  - id: downloads
+    title: What people fetch from the web comes in
+    effect: allow
+    owner: security
+    match: {fact: action, op: eq, value: file.download}
 
   - id: restricted-work-inside
     title: Restricted data may be used by approved tools and models inside the organisation

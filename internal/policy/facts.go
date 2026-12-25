@@ -170,7 +170,7 @@ type factCtx struct {
 }
 
 var channels = []string{
-	string(decision.ChannelGatewayModel), string(decision.ChannelGatewayMCP), string(decision.ChannelGatewayFile),
+	string(decision.ChannelGatewayModel), string(decision.ChannelGatewayMCP), string(decision.ChannelGatewayFile), string(decision.ChannelGatewayICAP),
 	string(decision.ChannelAPI), string(decision.ChannelSDK), string(decision.ChannelBrowser),
 	string(decision.ChannelEndpoint), string(decision.ChannelEmail), string(decision.ChannelSaaS), string(decision.ChannelMCPHost),
 }

@@ -124,6 +124,9 @@ var tables = []table{
 	{name: "gateway_copies", about: "A process that runs or ran as a gateway, and what it last reported", key: "gateway_id,id", ids: map[string]string{"id": "cpy"}},
 	{name: "decisions", about: "One decision of a gateway: who, what, where to, which rule, never content", key: "at,id", ids: map[string]string{"id": "dec", "destination_id": "", "on_behalf_of": ""}},
 
+	{name: "mail_holds", about: "Mail that a gateway held for a reviewer: sender, recipients, classes and reason, never the message", key: "id", ids: map[string]string{"id": "mhd", "gateway_id": "svc"}, needs: authz.MailRead,
+		without: map[string]string{"message_id": internal}},
+
 	// Changes at providers.
 	{name: "changes", about: "A reviewed change at a source: the plan, who proposed, approved and carried it out, and the result", key: "id", ids: map[string]string{"id": "chg"}},
 	{name: "change_items", about: "One step of a change, with the state before it and the statement that takes it back", key: "id", ids: map[string]string{"id": ""},

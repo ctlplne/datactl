@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -35,9 +36,14 @@ type Config struct {
 	PublicURL   string   // address that agents use, for the operator view
 	TrustedKeys []string // bundle keys installed out of band; empty pins the keys seen on first contact
 	SpoolBytes  int64
-	Detectors   []classify.Detector
-	BundleRule  classify.BundleFunc
-	Limits      parse.Limits
+	// InspectDiskBytes bounds the disk that asynchronous inspections use for
+	// uploaded parts (1 GiB when zero); InspectQueue bounds the inspections
+	// that may be open at once (32 when zero).
+	InspectDiskBytes int64
+	InspectQueue     int
+	Detectors        []classify.Detector
+	BundleRule       classify.BundleFunc
+	Limits           parse.Limits
 	// Parse reads attachments. Nil parses in this process; the product gives
 	// the sandboxed parser, because attachments are not trusted.
 	Parse   func(ctx context.Context, name string, r io.Reader, lim parse.Limits, sink parse.Sink) (parse.Result, error)
@@ -66,6 +72,15 @@ type Gateway struct {
 	beat      chan struct{}
 	mcp       *mcpServers
 	stats     stats
+	vkey      crypto.SigningKey // signs verdicts
+	store     *kv               // idempotent answers, issued decisions, receipts
+	flights   inflight
+	jobs      *jobs
+	mail      *mailRelay
+	icapUp    atomic.Bool
+	icapBytes atomic.Int64 // body bytes held for all ICAP connections
+	mailBytes atomic.Int64 // message bytes held for all mail connections
+	mailUp    atomic.Bool
 }
 
 type stats struct {
@@ -129,6 +144,15 @@ func New(cfg Config) (*Gateway, error) {
 		return nil, err
 	}
 	g.spool = sp
+	if g.vkey, err = g.verdictKey(); err != nil {
+		return nil, err
+	}
+	if g.store, err = openKV(filepath.Join(cfg.StateDir, "api"), g.sealKey().Derive("api-store"), maxIdemEntries+maxIssued, cfg.Now); err != nil {
+		return nil, err
+	}
+	if g.jobs, err = openJobs(g); err != nil {
+		return nil, err
+	}
 	g.mcp = newMCPServers(g)
 	return g, nil
 }
@@ -151,7 +175,7 @@ func (g *Gateway) controlRule() netx.Rule {
 // Run follows the control plane and uploads records until ctx ends.
 func (g *Gateway) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){g.follow, g.upload, g.heartbeat} {
+	for _, f := range []func(context.Context){g.follow, g.upload, g.heartbeat, g.jobs.run} {
 		wg.Add(1)
 		go func() { defer wg.Done(); f(ctx) }()
 	}
@@ -202,12 +226,17 @@ type Report struct {
 
 // RouteReport says what one route enforces and what it cannot see.
 type RouteReport struct {
-	Name     string   `json:"name"`
-	Kind     string   `json:"kind"`
-	Protocol string   `json:"protocol"`
-	Usable   bool     `json:"usable"`
-	Coverage []string `json:"coverage"`
-	Limits   []string `json:"limits"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Protocol string `json:"protocol"`
+	Usable   bool   `json:"usable"`
+	// Direction is the way the data travels through this route: outbound,
+	// inbound or both. Listening says whether the gateway has a listener that
+	// serves the route; a route without one enforces nothing.
+	Direction string   `json:"direction"`
+	Listening bool     `json:"listening"`
+	Coverage  []string `json:"coverage"`
+	Limits    []string `json:"limits"`
 }
 
 // Report builds the current report.
@@ -217,7 +246,7 @@ func (g *Gateway) Report() Report {
 		r.Sequence, r.Mode = s.b.Sequence, string(s.b.Mode)
 		for _, x := range s.b.Routes {
 			rt := s.routes[x.Name]
-			r.Routes = append(r.Routes, RouteReport{Name: x.Name, Kind: x.Kind, Protocol: x.Protocol, Usable: rt.permitted(), Coverage: coverage[x.Kind], Limits: limits[x.Kind]})
+			r.Routes = append(r.Routes, RouteReport{Name: x.Name, Kind: x.Kind, Protocol: x.Protocol, Usable: rt.permitted(), Direction: directions[x.Kind], Listening: g.listening(x.Kind), Coverage: coverage[x.Kind], Limits: limits[x.Kind]})
 		}
 	}
 	g.stats.mu.Lock()
@@ -243,16 +272,36 @@ func (g *Gateway) Report() Report {
 	return r
 }
 
+var directions = map[string]string{"model": "outbound and back", "mcp": "both", "file": "outbound", "app": "outbound", "icap": "outbound, and inbound when the proxy sends responses", "mail": "outbound"}
+
+// listening says whether the listener of a route kind runs. The other kinds
+// are served on the main address.
+func (g *Gateway) listening(kind string) bool {
+	switch kind {
+	case "icap":
+		return g.icapUp.Load()
+	case "mail":
+		return g.mailUp.Load()
+	}
+	return true
+}
+
 var coverage = map[string][]string{
 	"model": {"messages, system text and tool results sent to the model", "attachments in supported formats", "model answers, including streams", "tool calls proposed by the model"},
 	"mcp":   {"tool calls and arguments before they run", "tool results before release", "resources and prompts", "changed tool definitions"},
 	"file":  {"exact file bytes before upload", "destination and task"},
+	"app":   {"content that the application sends to the decision API: text, records and files, inline or streamed", "destination, purpose, task grant and person", "a verdict that binds the decision to the exact bytes"},
+	"icap":  {"request bodies of uploads and form posts that the proxy hands over (multipart, raw, JSON, compressed)", "response bodies when the proxy sends them for modification", "host, client address and authenticated user as the trusted proxy states them"},
+	"mail":  {"headers, body and every attachment of each message handed to the relay", "each recipient by address and domain", "the message exactly as it passes to the next hop"},
 }
 
 var limits = map[string][]string{
 	"model": {"calls that do not go through this gateway", "content a provider fetches from remote addresses (refused)", "model behaviour after release"},
 	"mcp":   {"tools that agents reach without this gateway", "what a tool does internally after an approved call"},
 	"file":  {"copies that the recipient makes"},
+	"app":   {"transfers that the application makes without asking", "whether the application sends the bytes it was told it may send (a receipt says what it did; the gateway cannot see it)", "content larger than the inspection limits"},
+	"icap":  {"HTTPS traffic that the proxy does not decrypt: the gateway sees no body, only what the proxy hands over", "traffic that does not pass the proxy", "protocols other than HTTP and uploads that the proxy does not send for modification"},
+	"mail":  {"mail that does not pass the relay, including mail sent from webmail through other paths", "messages encrypted end to end (S/MIME, PGP) and attachments that cannot be opened: these are held or refused as the policy says, never allowed unseen", "delivery after the next hop accepted the message"},
 }
 
 // caller is an authenticated agent with its task.
@@ -295,12 +344,18 @@ func (g *Gateway) identify(s *state, h http.Header) (*caller, bool) {
 	if !crypto.ValidToken("svc", token) {
 		return nil, false
 	}
-	a := s.agents[hexHash(token)]
+	return g.callerFor(s, hexHash(token), strings.TrimSpace(h.Get("Datactl-Grant")), h.Get("Datactl-Session"))
+}
+
+// callerFor builds the caller of an agent, given by the hash of its token and
+// the raw task grant it presented. Asynchronous work uses it again later, so
+// that a grant that was revoked in between counts as revoked.
+func (g *Gateway) callerFor(s *state, tokenHash, raw, session string) (*caller, bool) {
+	a := s.agents[tokenHash]
 	if a == nil {
 		return nil, false
 	}
-	c := &caller{agentID: a.ID, agentName: a.Name, kind: a.Kind, purpose: a.Purpose, owner: a.Owner, routes: a.Routes, session: h.Get("Datactl-Session")}
-	raw := strings.TrimSpace(h.Get("Datactl-Grant"))
+	c := &caller{agentID: a.ID, agentName: a.Name, kind: a.Kind, purpose: a.Purpose, owner: a.Owner, routes: a.Routes, session: session}
 	if raw == "" {
 		c.delegation = &decision.Delegation{Status: "missing"}
 		return c, true
@@ -440,6 +495,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if kind == "v1" {
+		g.serveV1(w, r, s)
+		return
+	}
 	if kind == "decide" {
 		g.serveDecide(w, r, s)
 		return
@@ -509,4 +568,11 @@ func explain(d *decision.Decision) (code, message string) {
 		return decision.CodeNoMatchingRule, "The policy does not allow this."
 	}
 	return d.Reasons[0].Code, d.Reasons[0].Message
+}
+
+// count adds one to a named outcome counter of the health report.
+func (g *Gateway) count(name string) {
+	g.stats.mu.Lock()
+	g.stats.outcomes[name]++
+	g.stats.mu.Unlock()
 }

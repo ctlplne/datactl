@@ -415,6 +415,16 @@ func (s *Service) Tidy(ctx context.Context, tenant ids.UUID) (int, error) {
 		// that has not connected yet.
 		_, err = tx.Exec(ctx, `DELETE FROM gateway_copies c WHERE (c.stopped_at < now() - interval '30 days' OR c.lost_at < now() - interval '90 days')
 			AND EXISTS (SELECT 1 FROM gateway_copies n WHERE n.gateway_id = c.gateway_id AND n.heartbeat_at > c.heartbeat_at)`)
+		if err != nil {
+			return err
+		}
+		// Held mail is kept with addresses of people, so not for ever: a while
+		// after it was decided, or ran out.
+		keep := s.MailRetention
+		if keep <= 0 {
+			keep = DefaultMailRetention
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM mail_holds WHERE COALESCE(decided_at, expires_at) < now() - make_interval(secs => $1)", keep.Seconds())
 		return err
 	})
 	return n, err

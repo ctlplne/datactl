@@ -1,0 +1,287 @@
+package gateway_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/api"
+	"github.com/ctlplne/datactl/internal/api/apitest"
+	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/gatewayctl"
+	"github.com/ctlplne/datactl/internal/ids"
+)
+
+// gatewayCall calls the control plane as the gateway does.
+func (w *world) gatewayCall(path string, in, out any) int {
+	w.t.Helper()
+	b, _ := json.Marshal(in)
+	req, _ := http.NewRequest(http.MethodPost, w.Server.URL+path, bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+w.cfg.Token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		_ = json.NewDecoder(resp.Body).Decode(out)
+	}
+	return resp.StatusCode
+}
+
+func TestControlPlaneKnowsTheNewChannels(t *testing.T) {
+	w := start(t)
+	// Route kinds for applications, web proxies and mail, each with the
+	// address form of its protocol.
+	var hop struct{ ID string }
+	w.admin.Must("POST", "/api/v1/destinations", map[string]any{"name": "mail system", "kind": "application", "trust": "approved", "locality": "local", "provider": "", "account": "", "account_type": "business", "region": "", "hosts": []any{map[string]any{"host": "mail.corp.example", "port": 25}}, "notes": ""}, &hop)
+	route := func(name, kind, protocol, upstream string, settings map[string]any) int {
+		status, _ := w.admin.Do(http.MethodPost, "/api/v1/gateway-routes", map[string]any{"name": name, "kind": kind, "protocol": protocol, "upstream": upstream, "destination_id": hop.ID, "credential": "", "settings": settings, "enabled": true}, nil)
+		return status
+	}
+	if s := route("out-mail", "mail", "smtp", "smtp://mail.corp.example:25", map[string]any{"channel": map[string]any{"networks": []string{"10.0.0.0/8"}, "hold_hours": 24, "max_recipients": 50}}); s != 201 {
+		t.Fatalf("mail route: %d", s)
+	}
+	if s := route("web", "icap", "icap", "icap://gateway.corp.example:1344", map[string]any{"channel": map[string]any{"trusted_proxies": []string{"10.1.1.1"}}}); s != 201 {
+		t.Fatalf("icap route: %d", s)
+	}
+	if s := route("partner-app", "app", "decision", "http://mail.corp.example:25", map[string]any{"channel": map[string]any{"max_inline_bytes": 2 << 20}}); s != 201 {
+		t.Fatalf("app route: %d", s)
+	}
+	if s := route("bad-mail", "mail", "smtp", "http://mail.corp.example:25", map[string]any{}); s == 201 {
+		t.Fatal("a mail route with an http address was accepted")
+	}
+	if s := route("bad-proto", "mail", "http", "smtp://mail.corp.example", map[string]any{}); s == 201 {
+		t.Fatal("a mail route with the wrong protocol was accepted")
+	}
+	// The gateway sees the new routes in its next bundle and says what they cover.
+	w.eventually("the gateway follows the new routes", func() bool {
+		n := 0
+		for _, r := range w.g.Report().Routes {
+			if r.Name == "out-mail" || r.Name == "web" || r.Name == "partner-app" {
+				n++
+			}
+		}
+		return n == 3
+	})
+	rep := map[string]gatewayRoute{}
+	for _, r := range w.g.Report().Routes {
+		rep[r.Name] = gatewayRoute{r.Kind, r.Direction, r.Listening, len(r.Coverage), len(r.Limits)}
+	}
+	for _, name := range []string{"out-mail", "web", "partner-app"} {
+		x := rep[name]
+		if x.direction == "" || x.coverage == 0 || x.limits == 0 {
+			t.Errorf("coverage of %s: %+v", name, x)
+		}
+	}
+	if rep["out-mail"].listening || rep["web"].listening {
+		t.Error("a route without a listener says that it is listening")
+	}
+}
+
+type gatewayRoute struct {
+	kind, direction  string
+	listening        bool
+	coverage, limits int
+}
+
+func TestHeldMailInTheControlPlane(t *testing.T) {
+	w := start(t)
+	hold := gatewayctl.MailHoldReport{Round: 1, MessageID: "msg_0123456789abcdef01234567", Route: "out-mail", Sender: "nora@corp.example", Classes: []string{"personal.address"}, MaxTier: "confidential",
+		Recipients: []gatewayctl.MailRecipient{{Address: "kim@partner.example", State: "held", Code: "approval_required"}}, Code: "approval_required", RuleID: "personal-address-needs-review", DecisionID: "dcn_x", Bytes: 1234,
+		NeedsOther: true, HeldAt: time.Now().UTC(), ExpiresAt: time.Now().Add(time.Hour).UTC()}
+	var cmds gatewayctl.MailCommands
+	if s := w.gatewayCall("/api/v1/gateway/mail-holds/sync", gatewayctl.MailSync{Copy: copyA, Holds: []gatewayctl.MailHoldReport{hold}, Applied: []gatewayctl.MailApplied{}}, &cmds); s != 200 || len(cmds.Commands) != 0 {
+		t.Fatalf("sync: %d %+v", s, cmds)
+	}
+	// Telling it again changes nothing.
+	w.gatewayCall("/api/v1/gateway/mail-holds/sync", gatewayctl.MailSync{Copy: copyA, Holds: []gatewayctl.MailHoldReport{hold}, Applied: []gatewayctl.MailApplied{}}, &cmds)
+
+	var list struct{ Items []gatewayctl.MailHold }
+	w.admin.Must("GET", "/api/v1/mail-holds", nil, &list)
+	if len(list.Items) != 1 {
+		t.Fatalf("the hold is listed %d times", len(list.Items))
+	}
+	h := list.Items[0]
+	if h.State != "held" || h.Sender != "nora@corp.example" || h.Code != "approval_required" || !h.NeedsOther || len(h.Recipients) != 1 {
+		t.Fatalf("hold: %+v", h)
+	}
+	// Metadata only: nothing in the answer can hold content.
+	raw, _ := json.Marshal(h)
+	for _, leak := range []string{"Lindenstrasse", "body", "subject"} {
+		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(leak)) {
+			t.Errorf("the hold shows %q", leak)
+		}
+	}
+	// Who may see and decide.
+	viewer := w.admin.Join("viewer@halden.example", apitest.Role("auditor"))
+	if s, _ := viewer.Do("GET", "/api/v1/mail-holds", nil, nil); s != http.StatusForbidden {
+		t.Errorf("an auditor read held mail: %d", s)
+	}
+	approver := w.admin.Join("approver2@halden.example", apitest.Role("approver"))
+	sender := w.admin.Join("nora@corp.example", apitest.Role("security_analyst"))
+	if s, _ := sender.Do(http.MethodPost, "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "my own mail"}, nil); s != http.StatusForbidden {
+		t.Errorf("the sender released their own mail: %d", s)
+	}
+	if s, _ := w.dev.Do(http.MethodPost, "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "x"}, nil); s != http.StatusForbidden {
+		t.Errorf("a developer released mail: %d", s)
+	}
+	var done gatewayctl.MailHold
+	approver.Must("POST", "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "reviewed"}, &done)
+	if done.State != "released" || done.DecidedBy == "" {
+		t.Fatalf("release: %+v", done)
+	}
+	if s, _ := approver.Do(http.MethodPost, "/api/v1/mail-holds/"+h.ID+"/refuse", map[string]any{"note": "again"}, nil); s != http.StatusConflict {
+		t.Errorf("a decided hold was decided again: %d", s)
+	}
+	// The gateway gets the decision until it says it carried it out.
+	w.gatewayCall("/api/v1/gateway/mail-holds/sync", gatewayctl.MailSync{Copy: copyA, Holds: []gatewayctl.MailHoldReport{}, Applied: []gatewayctl.MailApplied{}}, &cmds)
+	if len(cmds.Commands) != 1 || cmds.Commands[0].Action != "release" || cmds.Commands[0].MessageID != hold.MessageID || cmds.Commands[0].By != done.DecidedBy {
+		t.Fatalf("commands: %+v", cmds)
+	}
+	w.gatewayCall("/api/v1/gateway/mail-holds/sync", gatewayctl.MailSync{Copy: copyA, Holds: []gatewayctl.MailHoldReport{}, Applied: []gatewayctl.MailApplied{{Round: 1, MessageID: hold.MessageID, Outcome: "delivered"}}}, &cmds)
+	w.gatewayCall("/api/v1/gateway/mail-holds/sync", gatewayctl.MailSync{Copy: copyA, Holds: []gatewayctl.MailHoldReport{}, Applied: []gatewayctl.MailApplied{}}, &cmds)
+	if len(cmds.Commands) != 0 {
+		t.Fatalf("a carried-out decision was sent again: %+v", cmds)
+	}
+	w.admin.Must("GET", "/api/v1/mail-holds/"+h.ID, nil, &done)
+	if done.Outcome != "delivered" {
+		t.Fatalf("outcome: %+v", done)
+	}
+	// An agent token is not a gateway.
+	req, _ := http.NewRequest(http.MethodPost, w.Server.URL+"/api/v1/gateway/mail-holds/sync", strings.NewReader(`{"copy":"`+copyA+`","holds":[],"applied":[]}`))
+	req.Header.Set("Authorization", "Bearer "+w.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 400 {
+		t.Errorf("an agent token synced mail holds: %d", resp.StatusCode)
+	}
+}
+
+var (
+	copyA = ids.Format("cpy", ids.New())
+	copyB = ids.Format("cpy", ids.New())
+)
+
+func (w *world) mailSync(copyID string, holds []gatewayctl.MailHoldReport, applied []gatewayctl.MailApplied) gatewayctl.MailCommands {
+	w.t.Helper()
+	if holds == nil {
+		holds = []gatewayctl.MailHoldReport{}
+	}
+	if applied == nil {
+		applied = []gatewayctl.MailApplied{}
+	}
+	var out gatewayctl.MailCommands
+	if s := w.gatewayCall("/api/v1/gateway/mail-holds/sync", gatewayctl.MailSync{Copy: copyID, Holds: holds, Applied: applied}, &out); s != 200 {
+		w.t.Fatalf("sync: %d", s)
+	}
+	return out
+}
+
+func heldReport(id string, round int, code string) gatewayctl.MailHoldReport {
+	return gatewayctl.MailHoldReport{Round: round, MessageID: id, Route: "out-mail", Sender: "nora@corp.example", Code: code,
+		Recipients: []gatewayctl.MailRecipient{{Address: "kim@partner.example", State: "held", Code: code}}, Classes: []string{}, HeldAt: time.Now().UTC(), ExpiresAt: time.Now().Add(time.Hour).UTC()}
+}
+
+func (w *world) holds(state string) []gatewayctl.MailHold {
+	var list struct{ Items []gatewayctl.MailHold }
+	w.admin.Must("GET", "/api/v1/mail-holds?limit=500&state="+state, nil, &list)
+	return list.Items
+}
+
+// Item 21: a later round asks again, and a repeated report of an earlier one
+// does not.
+func TestAHoldIsAskedAgainWhenItsOutcomeIsUnknown(t *testing.T) {
+	w := start(t)
+	approver := w.admin.Join("approver3@halden.example", apitest.Role("approver"))
+	const id = "msg_aaaaaaaaaaaaaaaaaaaaaaaa"
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required")}, nil)
+	h := w.holds("held")[0]
+	approver.Must("POST", "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "ok"}, nil)
+	// The gateway repeats its report because the answer was lost: decided
+	// stays decided.
+	cmds := w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport(id, 1, "approval_required")}, nil)
+	if len(w.holds("held")) != 0 || len(cmds.Commands) != 1 || cmds.Commands[0].Round != 1 {
+		t.Fatalf("a repeated report reopened the hold: %+v", cmds)
+	}
+	// It released, lost the answer and asks again, in one exchange.
+	cmds = w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport(id, 2, "delivery_unknown")}, []gatewayctl.MailApplied{{Round: 1, MessageID: id, Outcome: "released"}})
+	held := w.holds("held")
+	if len(held) != 1 || held[0].Code != "delivery_unknown" || held[0].DecidedBy != "" || len(cmds.Commands) != 0 {
+		t.Fatalf("the reviewer is not asked again: %+v %+v", held, cmds)
+	}
+	approver.Must("POST", "/api/v1/mail-holds/"+held[0].ID+"/refuse", map[string]any{"note": "enough"}, nil)
+	cmds = w.mailSync(copyA, nil, nil)
+	if len(cmds.Commands) != 1 || cmds.Commands[0].Action != "refuse" || cmds.Commands[0].Round != 2 {
+		t.Fatalf("the second decision: %+v", cmds)
+	}
+}
+
+// Item 27: each copy has its own holds and its own decisions.
+func TestDecisionsGoToTheCopyThatHoldsTheMessage(t *testing.T) {
+	w := start(t)
+	approver := w.admin.Join("approver4@halden.example", apitest.Role("approver"))
+	const same = "msg_bbbbbbbbbbbbbbbbbbbbbbbb"
+	var old []gatewayctl.MailHoldReport
+	for i := range 205 {
+		old = append(old, heldReport(fmt.Sprintf("msg_%024d", i), 1, "approval_required"))
+	}
+	w.mailSync(copyA, append(old, heldReport(same, 1, "approval_required")), nil)
+	for _, h := range w.holds("held") {
+		approver.Must("POST", "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "ok"}, nil)
+	}
+	// Copy A is gone and never takes its decisions. Copy B holds a message
+	// with the same identity and another one.
+	w.mailSync(copyB, []gatewayctl.MailHoldReport{heldReport(same, 1, "approval_required")}, nil)
+	held := w.holds("held")
+	if len(held) != 1 {
+		t.Fatalf("the two copies' holds are one: %d", len(held))
+	}
+	approver.Must("POST", "/api/v1/mail-holds/"+held[0].ID+"/refuse", map[string]any{"note": "no"}, nil)
+	cmds := w.mailSync(copyB, nil, nil)
+	if len(cmds.Commands) != 1 || cmds.Commands[0].MessageID != same || cmds.Commands[0].Action != "refuse" {
+		t.Fatalf("copy B got %d commands: %+v", len(cmds.Commands), cmds.Commands)
+	}
+}
+
+// Item 29: addresses are not kept without an end.
+func TestMailHoldsAreForgottenAfterTheirRetention(t *testing.T) {
+	w := start(t)
+	approver := w.admin.Join("approver5@halden.example", apitest.Role("approver"))
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport("msg_cccccccccccccccccccccccc", 1, "approval_required"), heldReport("msg_dddddddddddddddddddddddd", 1, "approval_required")}, nil)
+	first := w.holds("held")[0]
+	approver.Must("POST", "/api/v1/mail-holds/"+first.ID+"/release", map[string]any{"note": "ok"}, nil)
+	var session api.SessionBody
+	w.admin.Must("GET", "/api/v1/session", nil, &session)
+	tenant, err := ids.Parse("ten", session.Tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ago := func(days int) {
+		if err := w.DB.InTenant(context.Background(), tenant, func(ctx context.Context, tx db.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE mail_holds SET decided_at = now() - make_interval(days => $1) WHERE state <> 'held'", days)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &gatewayctl.Service{DB: w.DB}
+	ago(89)
+	if _, err := svc.Tidy(context.Background(), tenant); err != nil || len(w.holds("")) != 2 {
+		t.Fatalf("forgotten too early: %v %d", err, len(w.holds("")))
+	}
+	ago(91)
+	if _, err := svc.Tidy(context.Background(), tenant); err != nil || len(w.holds("")) != 1 {
+		t.Fatalf("still kept after 90 days: %v %d", err, len(w.holds("")))
+	}
+}

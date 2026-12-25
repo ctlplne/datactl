@@ -113,7 +113,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.auth = authn.New(d, km, authn.DefaultConfig(), nil)
 	loader := &classifiers.Loader{DB: d, Keys: km, Detectors: detect.Builtin(), Bundle: detect.BundleEvidence}
 	a.bus = gatewayctl.NewBus()
-	a.gwctl = &gatewayctl.Service{DB: d, Keys: km, Loader: loader, Bus: a.bus}
+	a.gwctl = &gatewayctl.Service{DB: d, Keys: km, Loader: loader, Bus: a.bus, MailRetention: cfg.MailHolds.Retention}
 	a.auth.OnServiceChange(a.gwctl.ServiceChanged)
 	host, _ := os.Hostname()
 	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Worker: host, Secrets: cfg.Place(),
