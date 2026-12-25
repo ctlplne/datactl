@@ -31,6 +31,7 @@ type Filler struct {
 	t    *testing.T
 	conn *pgx.Conn
 	rng  *rand.Rand
+	used map[string]int // how many stored rows have a value: table, column and value
 }
 
 type column struct {
@@ -67,7 +68,7 @@ func All(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, seed
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	f := &Filler{t: t, conn: conn, rng: rand.New(rand.NewPCG(seed, 1))} //nolint:gosec // test data
+	f := &Filler{t: t, conn: conn, rng: rand.New(rand.NewPCG(seed, 1)), used: map[string]int{}} //nolint:gosec // test data
 	km, err := keys.New(root)
 	if err != nil {
 		t.Fatal(err)
@@ -204,9 +205,25 @@ func (f *Filler) columns(table string) []column {
 
 func pick[T any](f *Filler, from []T) T { return from[f.rng.IntN(len(from))] }
 
-func (f *Filler) value(c column) string {
+// state picks one of the values that a column allows. Every other time it is
+// the one that the table has least of, so that a test which looks at a state
+// finds rows in it, whatever the dice say.
+func (f *Filler) state(table string, c column) string {
+	best := pick(f, c.allowed)
+	if f.rng.IntN(2) == 0 {
+		return best
+	}
+	for _, v := range c.allowed {
+		if f.used[table+"."+c.name+"="+v] < f.used[table+"."+c.name+"="+best] {
+			best = v
+		}
+	}
+	return best
+}
+
+func (f *Filler) value(table string, c column) string {
 	if len(c.allowed) > 0 {
-		return pick(f, c.allowed)
+		return f.state(table, c)
 	}
 	switch c.typ {
 	case "text":
@@ -320,7 +337,7 @@ func (f *Filler) insert(table string, cols []column, refs []reference, try int) 
 	for _, c := range cols {
 		v, ok := fixed[c.name]
 		if !ok && (!c.null || f.rng.IntN(3) > 0) {
-			s := f.value(c)
+			s := f.value(table, c)
 			v = &s
 		}
 		if v == nil {
@@ -330,6 +347,13 @@ func (f *Filler) insert(table string, cols []column, refs []reference, try int) 
 		args = append(args, *v)
 		marks = append(marks, fmt.Sprintf("$%d::text::%s", len(args), c.typ))
 	}
-	_, err := f.conn.Exec(ctx, "INSERT INTO datactl."+table+" ("+strings.Join(names, ",")+") VALUES ("+strings.Join(marks, ",")+")", args...)
-	return err == nil
+	if _, err := f.conn.Exec(ctx, "INSERT INTO datactl."+table+" ("+strings.Join(names, ",")+") VALUES ("+strings.Join(marks, ",")+")", args...); err != nil {
+		return false
+	}
+	for i, n := range names {
+		if v := args[i].(string); len(v) < 64 { // the name of a state is short
+			f.used[table+"."+strings.Trim(n, `"`)+"="+v]++
+		}
+	}
+	return true
 }
