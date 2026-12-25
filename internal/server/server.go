@@ -27,6 +27,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/azureblob"
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
+	"github.com/ctlplne/datactl/internal/connector/googleworkspace"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
 	"github.com/ctlplne/datactl/internal/connector/microsoft365"
 	"github.com/ctlplne/datactl/internal/connector/mongodb"
@@ -71,6 +72,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	azureblob.Register()
 	gcs.Register()
 	microsoft365.Register()
+	googleworkspace.Register()
 })
 
 // App is the assembled product.

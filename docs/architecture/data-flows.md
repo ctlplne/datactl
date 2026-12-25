@@ -61,6 +61,7 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `azureblob` | The account's blob and dfs hosts, `login.microsoftonline.com` and `management.azure.com` for token credentials, 169.254.169.254 for managed identity. See [the source page](../operators/sources/azureblob.md) |
 | `microsoft365` | The hosts of the chosen cloud: `login.microsoftonline.com` and `graph.microsoft.com` for the public one, and for downloads the tenant's own `<name>.sharepoint.com` and `<name>-my.sharepoint.com`. See [the source page](../operators/sources/microsoft365.md) |
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
+| `googleworkspace` | `oauth2.googleapis.com`, `www.googleapis.com`, `admin.googleapis.com`, `gmail.googleapis.com` when mail is read, `drivelabels.googleapis.com` with labels, the STS and IAM Credentials hosts with federation. See [the source page](../operators/sources/googleworkspace.md) |
 
 ## Parser child
 
@@ -146,6 +147,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/cloudhttp` | HTTP client and token requests of the cloud connectors |
 | `internal/connector/files` | Holds the egress type; opens no connection |
 | `internal/connector/gcs` | Source reads and token requests |
+| `internal/connector/googleworkspace` | Source reads, token requests and reviewed permission changes |
 | `internal/connector/ldap` | Directory reads |
 | `internal/connector/microsoft365` | Source reads, downloads, token requests and reviewed changes |
 | `internal/connector/mongodb` | Source reads and DNS lookups |

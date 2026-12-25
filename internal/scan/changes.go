@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/ctlplne/datactl/internal/connector"
@@ -67,7 +68,7 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 	var batch []connector.Object
 	var changed []connector.Ref
 	within := map[string]string{} // object to the container that the feed names last
-	gone := map[string]bool{}
+	gone, unseen := map[string]bool{}, map[string]bool{}
 	flush := func() error {
 		if len(batch) == 0 {
 			return nil
@@ -85,11 +86,16 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 		return err
 	}
 	next, err := d.ReadDelta(ctx, r.src.Scope, from, func(c connector.Change) error {
-		if c.Kind == "delete" {
+		delete(gone, c.Object.Ref.ID) // the last word counts
+		delete(unseen, c.Object.Ref.ID)
+		switch c.Kind {
+		case "delete":
 			gone[c.Object.Ref.ID] = true
 			return nil
+		case "missing":
+			unseen[c.Object.Ref.ID] = true
+			return nil
 		}
-		delete(gone, c.Object.Ref.ID) // it came back
 		if c.Object.Parent != "" {
 			within[c.Object.Ref.ID] = c.Object.Parent
 		}
@@ -124,14 +130,9 @@ func (r *run) changes(ctx context.Context, s connector.Session) (bool, error) {
 	if err := r.changedAccess(ctx, s, changed); err != nil {
 		return false, err
 	}
-	ids := make([]string, 0, len(gone))
-	for id := range gone {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
 	held := false
 	err = r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
-		out, err := inventory.Deleted(ctx, tx, r.src.ID, ids, r.start)
+		out, err := inventory.Deleted(ctx, tx, r.src.ID, slices.Sorted(maps.Keys(gone)), slices.Sorted(maps.Keys(unseen)), r.start)
 		if err != nil {
 			return err
 		}

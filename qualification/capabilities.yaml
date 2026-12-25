@@ -947,6 +947,59 @@ capabilities:
       works: "Listing, bucket settings and ranged reads against the emulator."
       partial: "IAM, ACLs, soft delete, managed folders, workload identity: fakes only."
       missing: "A real Google account. Organisation and folder IAM, deny policies and group membership are not read."
+  - id: sources.googleworkspace
+    title: "Discover Google Workspace drives, mailboxes and who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Google Workspace tenant"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/googleworkspace.md]
+    proof:
+      - test: internal/connector/googleworkspace.TestNobodyOutsideTheScopeIsActedFor
+        asserts: "with domain-wide delegation, no token is requested for a person outside the configured scope"
+        kind: stand_in
+      - test: internal/connector/googleworkspace.TestDiscoverListsEachItemOnceWithStableIDs
+        asserts: "files, shortcuts and messages are listed once with stable identifiers; subjects and label names are not stored by default"
+        kind: stand_in
+      - test: internal/connector/googleworkspace.TestAccessAgreesWithAnIndependentEvaluator
+        asserts: "the product evaluator agrees with a second one on who can read each file"
+        kind: stand_in
+      - test: internal/connector/googleworkspace.TestAScanOfChangesEndsTheReaderThatAFileLost
+        asserts: "in the product, a scan of changes ends a removed public link and keeps inherited readers"
+        kind: stand_in
+      - test: internal/connector/googleworkspace.TestCheckNamesTheMissingScopeAndExcess
+        asserts: "the missing OAuth scope is named per operation and a delegated write scope is reported as excess"
+        kind: stand_in
+    unproven: "Never run against a Google Workspace tenant: the stand-in was written from the reference pages, and there is no emulator. Gmail delegation, target audience members and trust rules are not read."
+    support:
+      group: "source"
+      name: "Google Workspace"
+      tried: "A stand-in written here. Never a tenant."
+      works: "Shared drives, My Drive, Gmail, the directory, access facts and changes against the stand-in."
+      partial: "Sharing, groups, labels and change feeds follow the reference pages only."
+      missing: "A real tenant. Calendar, Chat, Sites and Vault are not read."
+  - id: sources.googleworkspace.changes
+    title: "Remove a Google Drive permission or public link after review, and put it back"
+    section: "12"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Google Workspace tenant"
+    surfaces:
+      docs: [docs/operators/sources/googleworkspace.md]
+    proof:
+      - test: internal/connector/googleworkspace.TestRemovingAPermissionAndStoppingLinkSharingAndPuttingThemBack
+        asserts: "one permission or link is removed with a second service account, observed and restored"
+        kind: stand_in
+      - test: internal/connector/googleworkspace.TestChangesRefuseWhatTheyShould
+        asserts: "a changed state, a lost answer, a person out of scope and the scanning account are refused"
+        kind: stand_in
+    unproven: "Never run against a Google Workspace tenant. The change contract has no item that sets an expiry, although the changer can."
   - id: sources.directory.openldap
     title: "Read identities and groups from OpenLDAP"
     section: "8"
@@ -1136,7 +1189,7 @@ capabilities:
       tried: "Nothing"
       works: "Nothing"
       partial: "Nothing"
-      missing: "No connector exists."
+      missing: "No connector for Slack, Box or Dropbox. Google Workspace has a row of its own, not run against a tenant."
   - id: sources.catalog.business_apps
     title: "Discover Salesforce, ServiceNow, Jira and Confluence records and permissions"
     section: "6"

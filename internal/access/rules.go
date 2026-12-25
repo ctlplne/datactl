@@ -65,6 +65,8 @@ func rulesFor(kind string) *rules {
 		return &azureRules
 	case "gcs":
 		return &gcsRules
+	case "googleworkspace":
+		return &googleWorkspaceRules
 	case "files":
 		return &filesRules
 	case "mysql", "mariadb":
@@ -413,6 +415,23 @@ var gcsRules = rules{
 	applies: s3Rules.applies,
 	denies:  true,
 	missing: "Project IAM is read only where the connector was given the permission. Organisation and folder IAM, deny policies, VPC Service Controls and the members of Google groups are not read, so further principals may have access, and a deny policy may stop some that are listed.",
+}
+
+// Google Workspace --------------------------------------------------------------
+
+// Google computes the permissions of each item, with what it inherits from
+// folders and shared drives, and the connector records them on the item. So a
+// grant applies to its own item and to nothing below it. A mailbox is the
+// exception: whoever owns it reaches the messages and labels in it.
+var googleWorkspaceRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["source"] != "mailbox_owner" {
+			return false, ""
+		}
+		return true, g.Condition
+	},
+	missing: "Gmail delegation, members of target audiences and of groups outside the customer, Cloud Identity policies and trust rules are not read, so further people may have access.",
 }
 
 // Files -----------------------------------------------------------------------

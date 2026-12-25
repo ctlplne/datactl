@@ -309,13 +309,14 @@ func Relink(ctx context.Context, tx db.Tx, source ids.UUID, children, parents []
 // Deleted records deletions that the provider reported in a change feed. What
 // was inside a deleted container is missing until a listing confirms it,
 // because a feed may name the container alone, and something may have been moved
-// out of it. When the feed takes away most of a source of some size, nothing
+// out of it. So is what the provider stopped showing without calling it
+// deleted. When the feed takes away most of a source of some size, nothing
 // changes and Held tells how much it was.
-func Deleted(ctx context.Context, tx db.Tx, source ids.UUID, providerIDs []string, at time.Time) (Disappeared, error) {
+func Deleted(ctx context.Context, tx db.Tx, source ids.UUID, deleted, unseen []string, at time.Time) (Disappeared, error) {
 	var d Disappeared
-	if len(providerIDs) > 0 {
+	if all := slices.Concat(deleted, unseen); len(all) > 0 {
 		var live, gone int64
-		if err := tx.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE provider_id = ANY($2)) FROM objects WHERE source_id = $1 AND removed_at IS NULL", source.String(), providerIDs).Scan(&live, &gone); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE provider_id = ANY($2)) FROM objects WHERE source_id = $1 AND removed_at IS NULL", source.String(), all).Scan(&live, &gone); err != nil {
 			return d, err
 		}
 		if gone >= massMinimum && gone*2 > live {
@@ -324,18 +325,18 @@ func Deleted(ctx context.Context, tx db.Tx, source ids.UUID, providerIDs []strin
 		}
 		tag, err := tx.Exec(ctx, `
 			WITH RECURSIVE down AS (
-				SELECT c.id FROM objects c JOIN objects p ON c.parent_id = p.id WHERE p.source_id = $1 AND p.provider_id = ANY($2)
+				SELECT id FROM objects WHERE source_id = $1 AND provider_id = ANY($2)
 				UNION
 				SELECT c.id FROM objects c JOIN down d ON c.parent_id = d.id
 			)
-			UPDATE objects o SET missing_since = $3 FROM down WHERE o.id = down.id AND o.removed_at IS NULL AND o.missing_since IS NULL AND o.last_seen_at < $3 AND NOT o.provider_id = ANY($2)`,
-			source.String(), providerIDs, at)
+			UPDATE objects o SET missing_since = $3 FROM down WHERE o.id = down.id AND o.removed_at IS NULL AND o.missing_since IS NULL AND o.last_seen_at < $3 AND NOT o.provider_id = ANY($4)`,
+			source.String(), all, at, orNone(deleted))
 		if err != nil {
 			return d, err
 		}
 		d.Missing = tag.RowsAffected()
 		if tag, err = tx.Exec(ctx, `UPDATE objects SET removed_at = $3, removed_reason = 'provider_deleted' WHERE source_id = $1 AND provider_id = ANY($2) AND removed_at IS NULL`,
-			source.String(), providerIDs, at); err != nil {
+			source.String(), orNone(deleted), at); err != nil {
 			return d, err
 		}
 		d.Removed = tag.RowsAffected()
@@ -344,6 +345,15 @@ func Deleted(ctx context.Context, tx db.Tx, source ids.UUID, providerIDs []strin
 		return d, err
 	}
 	return d, resolveRemoved(ctx, tx, source)
+}
+
+// orNone makes an empty list of a missing one: NULL matches nothing, not even
+// when it is negated.
+func orNone(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }
 
 // ConfirmRemoval applies a held mass disappearance after a person confirmed it.

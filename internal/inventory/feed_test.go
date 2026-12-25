@@ -69,7 +69,7 @@ func TestADeletedFolderTakesItsContentOutOfSight(t *testing.T) {
 	d.listed(5, map[string]string{"b3": "b"}) // reported by the same feed as the deletion
 	var out inventory.Disappeared
 	d.tx(func(ctx context.Context, tx db.Tx) (err error) {
-		out, err = inventory.Deleted(ctx, tx, d.source, []string{"b", "b2", "never-seen"}, d.at(5))
+		out, err = inventory.Deleted(ctx, tx, d.source, []string{"b", "b2", "never-seen"}, nil, d.at(5))
 		return err
 	})
 	if out.Removed != 2 || out.Missing != 2 || out.Held != 0 {
@@ -101,7 +101,7 @@ func TestAFeedCannotEmptyASource(t *testing.T) {
 	d.listed(0, all)
 	var out inventory.Disappeared
 	d.tx(func(ctx context.Context, tx db.Tx) (err error) {
-		out, err = inventory.Deleted(ctx, tx, d.source, most, d.at(5))
+		out, err = inventory.Deleted(ctx, tx, d.source, most[:12], most[12:], d.at(5))
 		return err
 	})
 	if out.Held != 24 || out.Removed != 0 {
@@ -114,7 +114,7 @@ func TestAFeedCannotEmptyASource(t *testing.T) {
 	}
 	// Fewer than half is what a clean-up looks like.
 	d.tx(func(ctx context.Context, tx db.Tx) (err error) {
-		out, err = inventory.Deleted(ctx, tx, d.source, most[:23], d.at(6))
+		out, err = inventory.Deleted(ctx, tx, d.source, most[:23], nil, d.at(6))
 		return err
 	})
 	if out.Held != 0 || out.Removed != 23 {
@@ -207,5 +207,34 @@ func TestTheOrderOfAFeedDoesNotMatter(t *testing.T) {
 	})
 	if got := parents(); got["b-file"] != "y-folder" || got["a-file"] != "y-folder" || got["y-folder"] != "" {
 		t.Errorf("after the feed: %v", got)
+	}
+}
+
+// TestWhatAFeedStopsShowingIsMissing: the provider does not say whether it was
+// deleted, so one complete listing has to miss it too.
+func TestWhatAFeedStopsShowingIsMissing(t *testing.T) {
+	d := newDesk(t)
+	all := map[string]string{"a": "", "a1": "a", "b": "", "b1": "b"}
+	d.listed(0, all)
+	d.tx(func(ctx context.Context, tx db.Tx) error {
+		out, err := inventory.Deleted(ctx, tx, d.source, nil, []string{"b", "a1"}, d.at(5))
+		if out.Missing != 3 || out.Removed != 0 {
+			t.Errorf("%+v", out)
+		}
+		return err
+	})
+	if got := d.states(); got["a"] != "there" || got["a1"] != "missing" || got["b"] != "missing" || got["b1"] != "missing" {
+		t.Fatalf("after the feed: %v", got)
+	}
+	d.listed(6, map[string]string{"a": "", "b": "", "b1": "b"}) // only a1 is really gone
+	d.tx(func(ctx context.Context, tx db.Tx) error {
+		out, err := inventory.FinishListing(ctx, tx, d.source, d.at(6))
+		if out.Removed != 1 || out.Missing != 0 {
+			t.Errorf("%+v", out)
+		}
+		return err
+	})
+	if got := d.states(); got["a1"] != "removed: missing_from_two_listings" || got["b"] != "there" || got["b1"] != "there" {
+		t.Errorf("after a listing: %v", got)
 	}
 }

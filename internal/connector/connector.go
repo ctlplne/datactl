@@ -420,9 +420,12 @@ type ObjectLabel struct {
 	Source   string `json:"source"`
 }
 
-// Change is one entry of a provider change feed.
+// Change is one entry of a provider change feed. Kind is upsert, delete, or
+// missing for an object that the provider does not show any more without saying
+// whether it was deleted. A delete or a missing needs only the object's ID, and
+// what is known about the object stays.
 type Change struct {
-	Kind   string // upsert or delete
+	Kind   string
 	Object Object
 }
 

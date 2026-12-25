@@ -24,6 +24,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Blob Storage | implemented | emulator | Azurite 3.35.0 (emulator) and fakes |
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
+| Google Workspace | implemented | none | A stand-in written here. Never a tenant. |
 | OpenLDAP | verified | real counterpart | OpenLDAP 2.4.57 |
 | Samba AD | verified | real counterpart | Samba domain controller (amd64, CI) |
 | Microsoft Active Directory | implemented | stand-in | A responder in the tests; Samba AD for the protocol |
@@ -156,6 +157,16 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real Google account. Organisation and folder IAM, deny policies and group membership are not read. |
 | Ledger row | `sources.gcs` |
 | Read | [gcs.md](../operators/sources/gcs.md) |
+
+### Google Workspace
+
+| | |
+|---|---|
+| Works | Shared drives, My Drive, Gmail, the directory, access facts and changes against the stand-in. |
+| Partial | Sharing, groups, labels and change feeds follow the reference pages only. |
+| Missing or unproven | A real tenant. Calendar, Chat, Sites and Vault are not read. |
+| Ledger row | `sources.googleworkspace` |
+| Read | [googleworkspace.md](../operators/sources/googleworkspace.md) |
 
 ### OpenLDAP
 
