@@ -251,6 +251,13 @@ func objectStore(t *testing.T, ctx context.Context, e *Estate, ep *Endpoints, ou
 	if got := status(user("svc-datactl-scanner"), boardKey); got != 200 {
 		t.Fatalf("scanner status %d", got)
 	}
+	// The scanner lists the whole bucket; an ordinary user only named prefixes.
+	if got := status(user("svc-datactl-scanner"), ""); got != 200 {
+		t.Fatalf("the scanner lists the bucket with status %d", got)
+	}
+	if got := status(intern, ""); got != http.StatusForbidden {
+		t.Fatalf("the intern lists the whole bucket with status %d", got)
+	}
 	if got := status(user("cfo@halden-outfitters.example"), boardKey); got != 200 {
 		t.Fatalf("cfo status %d", got)
 	}

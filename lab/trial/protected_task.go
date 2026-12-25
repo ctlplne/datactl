@@ -64,6 +64,7 @@ func protectedTask(ctx context.Context, t *Trial) {
 	t.step("source", "The customer database is connected read-only and explained", []string{"people"}, func() error { return k.connect(ctx, t) })
 	t.step("scan-crash", "A scan survives the server being killed in the middle", []string{"source"}, func() error { return k.scan(ctx, t) })
 	t.step("findings", "The findings match what the database holds", []string{"scan-crash"}, func() error { return k.findings(ctx, t) })
+	t.step("files", "The object store is connected, and copies, unreadable files and nested documents are found", []string{"people"}, func() error { return k.files(ctx, t) })
 	t.step("policy", "One person writes the policy, another approves it, and it is deployed", []string{"people"}, func() error { return k.deploy(ctx) })
 	t.step("routes", "The agent, its tool, its model and two outside destinations are registered", []string{"people"}, func() error { return k.routes(ctx, t) })
 	t.step("gateway", "A separate gateway enrols and receives the signed policy", []string{"policy", "routes"}, func() error { return k.startGateway(ctx, t) })
@@ -78,7 +79,7 @@ func protectedTask(ctx context.Context, t *Trial) {
 	t.step("offline", "Decisions continue while the control plane is down and their records arrive afterwards", need, func() error { return k.offline(ctx, t) })
 	t.step("revoke", "A revoked task stops", need, func() error { return k.revoke(ctx, t) })
 	t.step("evidence", "An auditor can see each decision and the audit chain is intact", need, func() error { return k.evidence(ctx, t) })
-	t.step("no-values", "No customer value is stored in the product database, its answers or its logs", []string{"findings"}, func() error { return k.noValues(ctx, t) })
+	t.step("no-values", "No customer value is stored in the product database, its answers or its logs", []string{"scan-crash"}, func() error { return k.noValues(ctx, t) })
 	t.step("stop", "Everything stops cleanly", []string{"install"}, func() error { return k.stop(t) })
 }
 
@@ -304,7 +305,12 @@ func (k *task) findings(ctx context.Context, t *Trial) error {
 					missed = append(missed, key+" "+x.Class)
 				}
 			}
-			for class := range byColumn[key] {
+			for class, f := range byColumn[key] {
+				// A masked or tokenised column may be reported, but only as what
+				// it is and never as live data.
+				if c.Treatment != "clear" && (f.DataState == "masked" || f.DataState == "tokenized") {
+					continue
+				}
 				if !expected[class] {
 					extra = append(extra, key+" "+class)
 				}
@@ -337,6 +343,159 @@ func ratio(a, b int) float64 {
 		return 0
 	}
 	return float64(a*1000/b) / 1000
+}
+
+type object struct {
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Inspection string `json:"inspection"`
+	Reason     string `json:"reason"`
+	Tier       string `json:"tier"`
+}
+
+// files scans the company's object store and compares every file with the
+// expected answers.
+func (k *task) files(ctx context.Context, t *Trial) error {
+	if t.ep.Minio == nil {
+		return errors.New("the estate has no object store; install minio and mc")
+	}
+	var key, secret string
+	for _, u := range t.ep.Minio.Users {
+		if u.Tenant == company && strings.Contains(u.Principal, "scanner") {
+			key, secret = u.AccessKey, u.SecretKey
+		}
+	}
+	if key == "" {
+		return errors.New("the object store has no scanner login")
+	}
+	in := map[string]any{"kind": "s3", "name": "Shared files", "description": "", "environment": "production",
+		"settings": map[string]string{"flavor": "minio", "endpoint": t.ep.Minio.Endpoint, "access_key_id": key, "buckets": t.ep.Tenants[company].Bucket, "owner_metadata_key": "owner"},
+		"secrets":  map[string]string{"secret_access_key": secret}, "scope": map[string]any{"include": []string{}, "exclude": []string{}}, "budget": map[string]any{}, "read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "site_id": "", "version": 0}
+	var src struct{ ID string }
+	if err := k.admin.call(ctx, "POST", "/api/v1/sources", in, &src); err != nil {
+		return err
+	}
+	var s scanState
+	if err := k.admin.call(ctx, "POST", "/api/v1/sources/"+src.ID+"/scans", map[string]any{"kind": "full"}, &s); err != nil {
+		return err
+	}
+	begin := time.Now()
+	if err := eventually(ctx, 5*time.Minute, "the file scan finishes", func() (bool, error) {
+		err := k.admin.call(ctx, "GET", "/api/v1/scans/"+s.ID, nil, &s)
+		return slices.Contains([]string{"succeeded", "partial", "failed", "cancelled"}, s.Status), err
+	}); err != nil {
+		return err
+	}
+	t.measure("scan_ms", time.Since(begin).Milliseconds())
+	t.measure("scan", s.Status)
+	objs, err := all[object](ctx, k.admin, "/api/v1/objects?source="+src.ID)
+	if err != nil {
+		return err
+	}
+	found, err := all[finding](ctx, k.admin, "/api/v1/findings?source="+src.ID)
+	if err != nil {
+		return err
+	}
+	// The companies use addresses and phone numbers that are reserved for
+	// fiction, and the product says so. That counts as found; as a false alarm
+	// it does not count, because it raises no level.
+	classes := map[string]map[string]bool{} // path to class to "is live"
+	for _, f := range found {
+		if f.Status == "dismissed" || f.Status == "resolved" {
+			continue
+		}
+		if classes[f.Path] == nil {
+			classes[f.Path] = map[string]bool{}
+		}
+		classes[f.Path][f.Class] = classes[f.Path][f.Class] || f.DataState != "test"
+	}
+	i := slices.IndexFunc(t.oracle.Tenants, func(x dataset.TenantOracle) bool { return x.ID == company })
+	facts := t.oracle.Tenants[i]
+	byKey := map[string]object{}
+	for _, o := range objs {
+		if o.Kind != "bucket" && o.Kind != "folder" {
+			byKey[strings.TrimPrefix(o.Path, t.ep.Tenants[company].Bucket+"/")] = o
+		}
+	}
+	var lost, state, missed, extra, forbidden, tiers []string
+	hits := 0
+	for _, o := range facts.Objects {
+		got, ok := byKey[o.Key]
+		if !ok {
+			lost = append(lost, o.Key)
+			continue
+		}
+		switch o.Coverage {
+		case "complete":
+			if got.Inspection != "complete" {
+				state = append(state, o.Key+": "+got.Inspection+" "+got.Reason)
+			}
+		case "encrypted":
+			if got.Inspection != "encrypted" {
+				state = append(state, o.Key+" should be encrypted, is "+got.Inspection)
+			}
+		default:
+			if got.Inspection == "complete" || got.Inspection == "sampled" || got.Inspection == "empty" {
+				state = append(state, o.Key+" should be unreadable, is "+got.Inspection)
+			}
+		}
+		if got.Tier != string(o.ExpectedTier) && o.Coverage == "complete" {
+			tiers = append(tiers, fmt.Sprintf("%s: %s, expected %s", o.Key, got.Tier, o.ExpectedTier))
+		}
+		have := classes[got.Path]
+		expected := map[string]bool{}
+		for _, x := range o.Expected {
+			expected[x.Class] = true
+			if _, ok := have[x.Class]; ok {
+				hits++
+			} else {
+				missed = append(missed, o.Key+" "+x.Class)
+			}
+		}
+		for class, live := range have {
+			if !live {
+				continue
+			}
+			if !expected[class] {
+				extra = append(extra, o.Key+" "+class)
+			}
+			if slices.Contains(o.MustNotReport, class) {
+				forbidden = append(forbidden, o.Key+" "+class)
+			}
+		}
+	}
+	var copies []string
+	for _, d := range facts.Duplicates {
+		first := byKey[d.Keys[0]]
+		var detail struct {
+			Copies []struct{ Path string } `json:"copies"`
+		}
+		if err := k.admin.call(ctx, "GET", "/api/v1/objects/"+first.ID, nil, &detail); err != nil {
+			return err
+		}
+		if len(detail.Copies) != len(d.Keys)-1 {
+			copies = append(copies, fmt.Sprintf("%v: %d copies known", d.Keys, len(detail.Copies)))
+		}
+	}
+	slices.Sort(missed)
+	slices.Sort(extra)
+	recall, precision := ratio(hits, hits+len(missed)), ratio(hits, hits+len(extra))
+	t.measure("objects", len(byKey))
+	t.measure("missed", missed)
+	t.measure("unexpected", extra)
+	t.measure("tiers_wrong", tiers)
+	t.measure("recall", recall)
+	t.measure("precision", precision)
+	return errors.Join(
+		want(len(lost) == 0, "files that were never listed: %v", lost),
+		want(len(state) == 0, "wrong reading state: %v", state),
+		want(len(copies) == 0, "copies not recognised: %v", copies),
+		want(len(forbidden) == 0, "reported what it must not: %v", forbidden),
+		want(recall >= 0.9, "recall over files is %.2f", recall),
+		want(precision >= 0.8, "precision over files is %.2f", precision),
+	)
 }
 
 func (k *task) deploy(ctx context.Context) error {

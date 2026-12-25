@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -111,13 +112,21 @@ func policyDoc(bucket string, prefixes []string) []byte {
 		objRes = append(objRes, "arn:aws:s3:::"+bucket+"/"+p+"*")
 		listPfx = append(listPfx, p+"*")
 	}
+	list := map[string]any{"Effect": "Allow", "Action": []string{"s3:ListBucket"}, "Resource": []string{"arn:aws:s3:::" + bucket},
+		"Condition": map[string]any{"StringLike": map[string]any{"s3:prefix": listPfx}}}
+	if slices.Contains(prefixes, "") {
+		// Whoever reads everything also lists the whole bucket and reads its
+		// settings. A condition on the prefix would refuse a request that names
+		// no prefix.
+		list = map[string]any{"Effect": "Allow", "Action": []string{"s3:ListBucket", "s3:ListBucketVersions", "s3:GetBucketVersioning", "s3:GetBucketPolicy", "s3:GetLifecycleConfiguration",
+			"s3:GetEncryptionConfiguration", "s3:GetBucketObjectLockConfiguration"}, "Resource": []string{"arn:aws:s3:::" + bucket}}
+	}
 	doc := map[string]any{
 		"Version": "2012-10-17",
 		"Statement": []any{
 			map[string]any{"Effect": "Allow", "Action": []string{"s3:GetObject", "s3:GetObjectVersion"}, "Resource": objRes},
 			map[string]any{"Effect": "Allow", "Action": []string{"s3:GetBucketLocation"}, "Resource": []string{"arn:aws:s3:::" + bucket}},
-			map[string]any{"Effect": "Allow", "Action": []string{"s3:ListBucket"}, "Resource": []string{"arn:aws:s3:::" + bucket},
-				"Condition": map[string]any{"StringLike": map[string]any{"s3:prefix": listPfx}}},
+			list,
 		},
 	}
 	b, _ := json.MarshalIndent(doc, "", "  ")
