@@ -3,6 +3,7 @@ package gatewayctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -307,6 +308,8 @@ func (s *Service) registerRollout(a *api.API) {
 
 // Heartbeat is a gateway's periodic report.
 type Heartbeat struct {
+	Copy       string          `json:"copy" maxLength:"40" doc:"The copy of the gateway that reports"`
+	Stopping   bool            `json:"stopping,omitempty" doc:"The copy ends in order after this report"`
 	Sequence   int64           `json:"sequence"`
 	Version    string          `json:"version" maxLength:"100"`
 	Address    string          `json:"address" maxLength:"300"`
@@ -387,6 +390,14 @@ func (s *Service) registerGateway(a *api.API) {
 	api.Register(a, api.Op{ID: "gateway-records", Method: http.MethodPost, Path: "/api/v1/gateway/records", Tag: tag, Services: services, WhileHeld: true, MaxBody: 32 << 20, Summary: "Upload decision records in order"},
 		func(ctx context.Context, p *authn.Principal, in *struct{ Body Batch }) (*body[Accepted], error) {
 			out, err := s.StoreRecords(ctx, p, in.Body)
+			if errors.Is(err, ErrOtherRecords) {
+				// It goes on under a new identity. Somebody should know that the
+				// directory of an enforcement point exists twice.
+				err = errors.Join(err, s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+					return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "gateway.state_copied", Outcome: audit.Failed,
+						Target: audit.Target{Type: "gateway", ID: ids.Format("svc", p.ID)}, Detail: map[string]any{"copy": in.Body.Copy}})
+				}))
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -395,21 +406,26 @@ func (s *Service) registerGateway(a *api.API) {
 	api.Register(a, api.Op{ID: "gateway-heartbeat", Method: http.MethodPost, Path: "/api/v1/gateway/heartbeat", Tag: tag, Services: services, WhileHeld: true, Status: http.StatusNoContent, Summary: "Report the applied bundle and health"},
 		func(ctx context.Context, p *authn.Principal, in *struct{ Body Heartbeat }) (*struct{}, error) {
 			h := in.Body
+			copyID, err := ids.Parse("cpy", h.Copy)
+			if err != nil {
+				return nil, err
+			}
 			report := h.Report
 			if len(report) == 0 || len(report) > 64<<10 {
 				report = json.RawMessage("{}")
 			}
 			return nil, s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
 				var prev int64
-				err := tx.QueryRow(ctx, "SELECT sequence FROM gateway_status WHERE gateway_id = $1 FOR UPDATE", p.ID.String()).Scan(&prev)
+				err := tx.QueryRow(ctx, "SELECT sequence FROM gateway_copies WHERE gateway_id = $1 AND id = $2 FOR UPDATE", p.ID.String(), copyID.String()).Scan(&prev)
 				if err != nil && !db.IsNoRows(err) {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO gateway_status (tenant_id, gateway_id, group_name, sequence, applied_at, version, address, report, heartbeat_at)
-					VALUES ($1,$2,$3,$4,now(),$5,$6,$7,now())
-					ON CONFLICT (tenant_id, gateway_id) DO UPDATE SET group_name = EXCLUDED.group_name, applied_at = CASE WHEN gateway_status.sequence <> EXCLUDED.sequence THEN now() ELSE gateway_status.applied_at END,
-						sequence = EXCLUDED.sequence, version = EXCLUDED.version, address = EXCLUDED.address, report = EXCLUDED.report, heartbeat_at = now()`,
-					p.Tenant.String(), p.ID.String(), groupOf(ctx, s, p), h.Sequence, h.Version, h.Address, report); err != nil {
+				// A copy that still holds records did not end in order, whatever it says.
+				if _, err := tx.Exec(ctx, `INSERT INTO gateway_copies AS c (tenant_id, gateway_id, id, group_name, sequence, applied_at, version, address, report, waiting, heartbeat_at, stopped_at)
+					VALUES ($1,$2,$3,$4,$5,now(),$6,$7,$8,$9::bigint,now(),CASE WHEN $10::boolean AND $9::bigint = 0 THEN now() END)
+					ON CONFLICT (tenant_id, gateway_id, id) DO UPDATE SET group_name = EXCLUDED.group_name, applied_at = CASE WHEN c.sequence <> EXCLUDED.sequence OR c.applied_at IS NULL THEN now() ELSE c.applied_at END,
+						sequence = EXCLUDED.sequence, version = EXCLUDED.version, address = EXCLUDED.address, report = EXCLUDED.report, waiting = EXCLUDED.waiting, heartbeat_at = now(), stopped_at = EXCLUDED.stopped_at, lost_at = NULL`,
+					p.Tenant.String(), p.ID.String(), copyID.String(), groupOf(ctx, s, p), h.Sequence, h.Version, h.Address, report, max(h.SpoolDepth, 0), h.Stopping); err != nil {
 					return err
 				}
 				if h.Sequence < prev {

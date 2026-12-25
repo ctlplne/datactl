@@ -147,6 +147,7 @@ type world struct {
 	grantID string
 	dir     string
 	cfg     gateway.Config
+	ctl     *gatewayctl.Service
 }
 
 func toolServer(touched *sync.Map) *sdk.Server {
@@ -192,6 +193,7 @@ func start(t *testing.T) *world {
 		ctl = &gatewayctl.Service{DB: e.DB, Keys: e.Keys, Loader: loader, Bus: bus}
 		cls := &classifiers.Service{DB: e.DB, Keys: e.Keys, Loader: loader, OnChange: ctl.RulesChanged}
 		e.Authn.OnServiceChange(ctl.ServiceChanged)
+		w.ctl = ctl
 		return []api.Extension{ctl, cls, &policies.Service{DB: e.DB}}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -735,13 +737,18 @@ func TestARouteUsesOnlySecretsSetAside(t *testing.T) {
 		t.Errorf("the model saw %q", last)
 	}
 	before := w.model.count()
-	for _, ref := range []string{"file:" + filepath.Join(dir, "gateway.token"), "env:HOME"} {
-		name(ref)
-		if a := w.post("/model/local-model/v1/chat/completions", chat("Status of HO-1001?"), "application/json"); a.status < 500 || strings.Contains(a.body, "token-of-the-gateway") {
-			t.Errorf("%s: %d %s", ref, a.status, a.body)
-		}
+	name("file:" + filepath.Join(dir, "gateway.token"))
+	if a := w.post("/model/local-model/v1/chat/completions", chat("Status of HO-1001?"), "application/json"); a.status < 500 || strings.Contains(a.body, "token-of-the-gateway") {
+		t.Errorf("a file that is not meant for it: %d %s", a.status, a.body)
 	}
 	if w.model.count() != before {
 		t.Error("the model received a request with a file of the host as its credential")
+	}
+	// The control plane cannot see the files of the gateway, but it knows how
+	// the names of variables begin.
+	r := routes.Items[i]
+	if status, code := w.admin.Do("PUT", "/api/v1/gateway-routes/"+r.ID, map[string]any{"version": r.Version + 1, "name": r.Name, "kind": r.Kind, "protocol": r.Protocol, "upstream": r.Upstream, "destination_id": r.DestinationID,
+		"credential": "env:HOME", "settings": map[string]any{}, "enabled": true}, nil); status != http.StatusBadRequest || code != "invalid_request" {
+		t.Errorf("env:HOME as a credential: %d %s", status, code)
 	}
 }

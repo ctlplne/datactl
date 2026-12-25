@@ -42,6 +42,7 @@ func init() {
 	api.MapError(ErrNotFound, http.StatusNotFound, "not_found")
 	api.MapError(ErrConflict, http.StatusConflict, "conflict")
 	api.MapError(ErrVersion, http.StatusConflict, "version_conflict")
+	api.MapError(ErrOtherRecords, http.StatusConflict, "other_records")
 }
 
 // Service implements the control plane side.

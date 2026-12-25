@@ -169,9 +169,19 @@ func TestAnExportHasEverythingOfOneOrganisationAndNothingElse(t *testing.T) {
 		rows += int(n)
 		// Every row is there under its public name.
 		if prefix := tables[i].ids["id"]; prefix != "" && d.Name != "tenants" {
+			exported := map[string]bool{}
+			for line := range bytes.Lines(files[d.Files[0]]) {
+				var row struct {
+					ID string `json:"id"`
+				}
+				if err := json.Unmarshal(line, &row); err != nil {
+					t.Fatalf("%s: %v", d.Name, err)
+				}
+				exported[row.ID] = true
+			}
 			for _, s := range p.texts("SELECT id::text FROM datactl."+d.Name+where, me.String()) {
 				u, _ := ids.ParseUUID(s)
-				if !bytes.Contains(files[d.Files[0]], []byte(`{"id":"`+ids.Format(prefix, u)+`"`)) {
+				if !exported[ids.Format(prefix, u)] {
 					t.Errorf("%s: a row is missing", d.Name)
 					break
 				}

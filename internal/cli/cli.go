@@ -294,6 +294,14 @@ func runGateway(ctx context.Context, args []string) error {
 	if err := place.Exposes(*tokenFile, filepath.Join(*dir, "bundle")); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(*dir, 0o700); err != nil {
+		return err
+	}
+	unlock, err := lock(filepath.Join(*dir, "lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cfg := server.Defaults()
 	cfg.Log.Level = *level
 	log := cfg.Logger()

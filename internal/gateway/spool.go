@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,15 +16,19 @@ import (
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/decision"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
+	"github.com/ctlplne/datactl/internal/ids"
 )
 
 // spool keeps decision records on local disk until the control plane confirms
-// them. Records form a hash chain per gateway, so a removed or changed record
-// is detectable. An intent is written before content leaves the gateway and
+// them. Records form a hash chain per copy of a gateway, so a removed or
+// changed record is detectable. A copy is a state directory: several processes
+// can run as one gateway, each with its own, and each numbers its records from
+// one. An intent is written before content leaves the gateway and
 // the record afterwards; an intent without a record after a crash becomes a
 // record with the release status "unknown".
 type spool struct {
 	mu      sync.Mutex
+	copy    string // cpy_…, made once for the directory
 	dir     string
 	max     int64
 	f       *os.File
@@ -73,6 +78,9 @@ func openSpool(dir string, limit int64) (*spool, error) {
 		return nil, err
 	}
 	s := &spool{dir: dir, max: limit, open: map[string]line{}, wake: make(chan struct{}, 1), prev: crypto.Digest(nil)}
+	if err := s.identify(); err != nil {
+		return nil, err
+	}
 	path := filepath.Join(dir, "records.jsonl")
 	if err := s.replay(path); err != nil {
 		return nil, err
@@ -93,6 +101,74 @@ func openSpool(dir string, limit int64) (*spool, error) {
 		}
 	}
 	return s, nil
+}
+
+// identify reads or makes the identity of this copy.
+func (s *spool) identify() error {
+	path := filepath.Join(s.dir, "copy-id")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		s.copy = ids.Format("cpy", ids.New())
+		return writeFile(path, []byte(s.copy+"\n"))
+	}
+	if err != nil {
+		return err
+	}
+	s.copy = strings.TrimSpace(string(b))
+	if _, err := ids.Parse("cpy", s.copy); err != nil {
+		return fmt.Errorf("gateway: %s does not hold the identity of a copy; keep the directory as evidence and start with a new one", path)
+	}
+	return nil
+}
+
+// writeFile replaces a small file in one step.
+func writeFile(path string, b []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(b)
+	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// renew gives this directory another identity, because a second process uses a
+// copy of it and has sent records under the same numbers. The records that
+// wait start a chain of their own.
+func (s *spool) renew() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fresh := ids.Format("cpy", ids.New())
+	s.seq, s.acked, s.prev = 0, 0, crypto.Digest(nil)
+	for i := range s.pending {
+		r := &s.pending[i]
+		r.Seq, r.Prev, r.Digest = s.seq+1, s.prev, ""
+		doc, err := canon.Marshal(*r)
+		if err != nil {
+			return err
+		}
+		r.Digest = crypto.Digest(doc)
+		s.seq, s.prev = r.Seq, r.Digest
+	}
+	// The records go first. If the process dies in between, the old identity
+	// has other records again and this runs once more.
+	if err := s.compact(); err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(s.dir, "copy-id"), []byte(fresh+"\n")); err != nil {
+		return err
+	}
+	s.copy = fresh
+	return nil
+}
+
+func (s *spool) identity() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.copy
 }
 
 // replay restores state from disk. A torn last line, which a crash can leave,

@@ -3,6 +3,7 @@ package gatewayctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -39,6 +40,7 @@ type Release struct {
 
 // Batch is an upload of records in order.
 type Batch struct {
+	Copy    string   `json:"copy" maxLength:"40" doc:"The copy of the gateway that numbered the records"`
 	Records []Record `json:"records" maxItems:"500"`
 }
 
@@ -47,39 +49,60 @@ type Accepted struct {
 	Through int64 `json:"through" doc:"The gateway may delete records up to this sequence"`
 }
 
+// ErrOtherRecords means that a copy of a gateway sent other records under
+// numbers that are taken: its state directory was copied, and two processes
+// count from the same place. The copy that hears this takes a new identity.
+var ErrOtherRecords = errors.New("gatewayctl: other records are stored under these numbers")
+
 // StoreRecords saves decision records once. A gap in the sequence is kept as a
 // visible fact; it is never filled silently.
 func (s *Service) StoreRecords(ctx context.Context, p *authn.Principal, b Batch) (*Accepted, error) {
+	copyID, err := ids.Parse("cpy", b.Copy)
+	if err != nil {
+		return nil, err
+	}
 	out := &Accepted{}
-	err := s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+	err = s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
 		var last int64
-		if _, err := tx.Exec(ctx, "INSERT INTO gateway_status (tenant_id, gateway_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", p.Tenant.String(), p.ID.String()); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO gateway_copies (tenant_id, gateway_id, id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", p.Tenant.String(), p.ID.String(), copyID.String()); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, "SELECT last_record FROM gateway_status WHERE gateway_id = $1 FOR UPDATE", p.ID.String()).Scan(&last); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT last_record FROM gateway_copies WHERE gateway_id = $1 AND id = $2 FOR UPDATE", p.ID.String(), copyID.String()).Scan(&last); err != nil {
 			return err
 		}
-		gap := false
+		gap, compared := false, false
 		for _, r := range b.Records {
 			if r.Seq <= last {
-				continue // already stored
+				// Sent before. One comparison is enough: the records are a chain.
+				if !compared {
+					compared = true
+					var known string
+					err := tx.QueryRow(ctx, "SELECT record->>'digest' FROM decisions WHERE gateway_id = $1 AND copy_id = $2 AND record_seq = $3", p.ID.String(), copyID.String(), r.Seq).Scan(&known)
+					if err != nil && !db.IsNoRows(err) {
+						return err
+					}
+					if err == nil && known != r.Digest {
+						return ErrOtherRecords
+					}
+				}
+				continue
 			}
-			if r.Seq != last+1 && last != 0 {
+			if r.Seq != last+1 {
 				gap = true
 			}
-			if err := storeRecord(ctx, tx, p.Tenant, &p.ID, r); err != nil {
+			if err := storeRecord(ctx, tx, p.Tenant, p.ID, copyID, r); err != nil {
 				return err
 			}
 			last = r.Seq
 		}
 		out.Through = last
-		_, err := tx.Exec(ctx, "UPDATE gateway_status SET last_record = $1, record_gap = record_gap OR $2 WHERE gateway_id = $3", last, gap, p.ID.String())
+		_, err := tx.Exec(ctx, "UPDATE gateway_copies SET last_record = $1, record_gap = record_gap OR $2 WHERE gateway_id = $3 AND id = $4", last, gap, p.ID.String(), copyID.String())
 		return err
 	})
 	return out, err
 }
 
-func storeRecord(ctx context.Context, tx db.Tx, tenant ids.UUID, gateway *ids.UUID, r Record) error {
+func storeRecord(ctx context.Context, tx db.Tx, tenant, gateway, copyID ids.UUID, r Record) error {
 	doc, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -108,15 +131,9 @@ func storeRecord(ctx context.Context, tx db.Tx, tenant ids.UUID, gateway *ids.UU
 	if req.Delegation != nil {
 		behalf, grant = req.Delegation.OnBehalfOf, req.Delegation.GrantID
 	}
-	var gw *string
-	var seq *int64
-	if gateway != nil {
-		t := gateway.String()
-		gw, seq = &t, &r.Seq
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO decisions (tenant_id, id, at, gateway_id, record_seq, channel, action, outcome, mode, subject_id, on_behalf_of, grant_id, purpose, destination_id, rule_id, code, classes, max_tier, policy_set, policy_revision, bundle_sequence, observed, record)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) ON CONFLICT DO NOTHING`,
-		tenant.String(), ids.New().String(), r.At.UTC(), gw, seq, string(req.Channel), string(req.Action), string(d.Outcome), string(d.Mode), req.Subject.ID, behalf, grant, req.Purpose, req.Destination.ID,
+	_, err = tx.Exec(ctx, `INSERT INTO decisions (tenant_id, id, at, gateway_id, copy_id, record_seq, channel, action, outcome, mode, subject_id, on_behalf_of, grant_id, purpose, destination_id, rule_id, code, classes, max_tier, policy_set, policy_revision, bundle_sequence, observed, record)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) ON CONFLICT DO NOTHING`,
+		tenant.String(), ids.New().String(), r.At.UTC(), gateway.String(), copyID.String(), r.Seq, string(req.Channel), string(req.Action), string(d.Outcome), string(d.Mode), req.Subject.ID, behalf, grant, req.Purpose, req.Destination.ID,
 		rule, code, classes, string(tier), d.Policy.Set, d.Policy.Revision, d.Policy.Sequence, observed, doc)
 	return err
 }

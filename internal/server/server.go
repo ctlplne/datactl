@@ -377,6 +377,11 @@ func (a *App) housekeeping(ctx context.Context) {
 			if _, err := a.notify.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("notifications could not be tidied", "error", err)
 			}
+			if n, err := a.gwctl.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("gateways could not be tidied", "error", err)
+			} else if n > 0 {
+				a.log.Warn("copies of a gateway fell silent without ending in order", "copies", n)
+			}
 			if _, err := a.evidence.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("evidence bundles could not be tidied", "error", err)
 			}

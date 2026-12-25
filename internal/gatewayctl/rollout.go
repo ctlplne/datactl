@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -45,6 +46,24 @@ type Gateway struct {
 	Address     string          `json:"address"`
 	Report      json.RawMessage `json:"report"`
 	RecordGap   bool            `json:"record_gap" doc:"Decision records are missing from this gateway"`
+	Copies      []Copy          `json:"copies" doc:"The processes that run as this gateway, for example the replicas in a cluster, and those that disappeared in the last day. The members above summarise them: the oldest bundle and the latest report"`
+}
+
+// Copy is one process of a gateway with a state directory of its own.
+type Copy struct {
+	ID          string     `json:"id"`
+	Sequence    int64      `json:"sequence"`
+	Current     bool       `json:"current"`
+	AppliedAt   *time.Time `json:"applied_at,omitempty"`
+	FirstSeenAt time.Time  `json:"first_seen_at"`
+	HeartbeatAt time.Time  `json:"heartbeat_at"`
+	Version     string     `json:"version"`
+	Address     string     `json:"address"`
+	RecordGap   bool       `json:"record_gap"`
+	Waiting     int64      `json:"waiting" doc:"Decision records that it had not sent yet at its last report"`
+	Gone        bool       `json:"gone,omitempty" doc:"It fell silent without ending in order"`
+
+	report json.RawMessage
 }
 
 // Rollout is one change of what a group enforces.
@@ -170,8 +189,12 @@ func listGroups(ctx context.Context, tx db.Tx, one string) ([]Group, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = tx.Query(ctx, `SELECT s.id::text, s.name, s.status, COALESCE(m.group_name, 'default'), COALESCE(t.sequence, 0), t.applied_at, t.heartbeat_at, COALESCE(t.version,''), COALESCE(t.address,''), COALESCE(t.report,'{}'), COALESCE(t.record_gap,false)
-		FROM service_identities s LEFT JOIN gateway_group_members m ON m.gateway_id = s.id LEFT JOIN gateway_status t ON t.gateway_id = s.id
+	copies, err := listCopies(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err = tx.Query(ctx, `SELECT s.id::text, s.name, s.status, COALESCE(m.group_name, 'default')
+		FROM service_identities s LEFT JOIN gateway_group_members m ON m.gateway_id = s.id
 		WHERE s.kind = 'gateway' AND s.status <> 'revoked' ORDER BY s.name LIMIT 10000`)
 	if err != nil {
 		return nil, err
@@ -181,7 +204,7 @@ func listGroups(ctx context.Context, tx db.Tx, one string) ([]Group, error) {
 	for rows.Next() {
 		var g Gateway
 		var id, status string
-		if err := rows.Scan(&id, &g.Name, &status, &g.Group, &g.Sequence, &g.AppliedAt, &g.HeartbeatAt, &g.Version, &g.Address, &g.Report, &g.RecordGap); err != nil {
+		if err := rows.Scan(&id, &g.Name, &status, &g.Group); err != nil {
 			return nil, err
 		}
 		u, err := ids.ParseUUID(id)
@@ -193,7 +216,7 @@ func listGroups(ctx context.Context, tx db.Tx, one string) ([]Group, error) {
 			if out[i].Name != g.Group {
 				continue
 			}
-			g.Current = g.Sequence == out[i].Sequence
+			g.summarise(copies[id], out[i], now)
 			g.Protection, g.Why = protection(g, out[i], status, now)
 			out[i].Gateways = append(out[i].Gateways, g)
 		}
@@ -201,7 +224,120 @@ func listGroups(ctx context.Context, tx db.Tx, one string) ([]Group, error) {
 	return out, rows.Err()
 }
 
+// goneFor is how long a copy that fell silent is shown.
+const goneFor = 24 * time.Hour
+
+// listCopies returns the copies of every gateway that run or disappeared. Those
+// that ended in order are of no interest, except the last one of a gateway that
+// is switched off.
+func listCopies(ctx context.Context, tx db.Tx) (map[string][]Copy, error) {
+	rows, err := tx.Query(ctx, `SELECT gateway_id::text, id::text, sequence, applied_at, first_seen_at, heartbeat_at, version, address, report, record_gap, waiting FROM gateway_copies c
+		WHERE stopped_at IS NULL OR NOT EXISTS (SELECT 1 FROM gateway_copies n WHERE n.gateway_id = c.gateway_id AND (n.stopped_at IS NULL OR n.heartbeat_at > c.heartbeat_at))
+		ORDER BY gateway_id, heartbeat_at DESC LIMIT 20000`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Copy{}
+	for rows.Next() {
+		var c Copy
+		var gateway, id string
+		if err := rows.Scan(&gateway, &id, &c.Sequence, &c.AppliedAt, &c.FirstSeenAt, &c.HeartbeatAt, &c.Version, &c.Address, &c.report, &c.RecordGap, &c.Waiting); err != nil {
+			return nil, err
+		}
+		u, err := ids.ParseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		c.ID = ids.Format("cpy", u)
+		out[gateway] = append(out[gateway], c)
+	}
+	return out, rows.Err()
+}
+
+// silentFor is how long a copy may be silent before that goes into the trail.
+const silentFor = time.Hour
+
+// Tidy records copies that disappeared without ending in order and forgets
+// copies that nobody needs to see any more. Their decisions stay.
+func (s *Service) Tidy(ctx context.Context, tenant ids.UUID) (int, error) {
+	n := 0
+	err := s.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
+		n = 0
+		rows, err := tx.Query(ctx, "UPDATE gateway_copies SET lost_at = now() WHERE stopped_at IS NULL AND lost_at IS NULL AND heartbeat_at < now() - make_interval(secs => $1) RETURNING gateway_id::text, id::text, heartbeat_at, waiting, last_record", silentFor.Seconds())
+		if err != nil {
+			return err
+		}
+		var lost []audit.Event
+		for rows.Next() {
+			var gateway, id string
+			var at time.Time
+			var waiting, last int64
+			if err := rows.Scan(&gateway, &id, &at, &waiting, &last); err != nil {
+				rows.Close()
+				return err
+			}
+			g, err1 := ids.ParseUUID(gateway)
+			c, err2 := ids.ParseUUID(id)
+			if err := errors.Join(err1, err2); err != nil {
+				rows.Close()
+				return err
+			}
+			lost = append(lost, audit.Event{Actor: audit.System, Action: "gateway.copy_silent", Outcome: audit.Failed, Target: audit.Target{Type: "gateway", ID: ids.Format("svc", g)},
+				Detail: map[string]any{"copy": ids.Format("cpy", c), "last_report": at.UTC().Format(time.RFC3339), "records_waiting": waiting, "last_record": last}})
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, e := range lost {
+			if err := audit.Append(ctx, tx, tenant, e); err != nil {
+				return err
+			}
+			n++
+		}
+		// The newest copy of a gateway stays, so that it is never shown as one
+		// that has not connected yet.
+		_, err = tx.Exec(ctx, `DELETE FROM gateway_copies c WHERE (c.stopped_at < now() - interval '30 days' OR c.lost_at < now() - interval '90 days')
+			AND EXISTS (SELECT 1 FROM gateway_copies n WHERE n.gateway_id = c.gateway_id AND n.heartbeat_at > c.heartbeat_at)`)
+		return err
+	})
+	return n, err
+}
+
+// summarise fills in what the copies of a gateway say together. The newest
+// report comes first in the list.
+func (g *Gateway) summarise(copies []Copy, gr Group, now time.Time) {
+	g.Copies, g.Report = []Copy{}, json.RawMessage("{}")
+	for i, c := range copies {
+		silent := now.Sub(c.HeartbeatAt)
+		c.Current, c.Gone = c.Sequence == gr.Sequence, silent > offlineAfter && i > 0
+		if i == 0 {
+			g.HeartbeatAt, g.AppliedAt, g.Version, g.Address, g.Report, g.Sequence, g.Current = &c.HeartbeatAt, c.AppliedAt, c.Version, c.Address, c.report, c.Sequence, c.Current
+		}
+		if i > 0 && silent > goneFor && c.Waiting == 0 {
+			continue
+		}
+		if !c.Gone {
+			g.Sequence, g.Current = min(g.Sequence, c.Sequence), g.Current && c.Current
+		}
+		g.RecordGap = g.RecordGap || c.RecordGap
+		g.Copies = append(g.Copies, c)
+	}
+}
+
 func protection(g Gateway, gr Group, status string, now time.Time) (string, string) {
+	behind, live, held := 0, 0, int64(0)
+	for _, c := range g.Copies {
+		if c.Gone {
+			held += c.Waiting
+			continue
+		}
+		live++
+		if !c.Current {
+			behind++
+		}
+	}
 	switch {
 	case g.HeartbeatAt == nil:
 		return "never_connected", "This gateway has not reported yet."
@@ -211,8 +347,12 @@ func protection(g Gateway, gr Group, status string, now time.Time) (string, stri
 		return "offline", "No report since " + g.HeartbeatAt.UTC().Format(time.RFC3339) + ". The gateway keeps its last bundle and applies its stale rule."
 	case gr.Revision == nil:
 		return "degraded", "No policy is deployed to this group, so the gateway refuses every request."
+	case behind > 0 && live > 1:
+		return "degraded", fmt.Sprintf("%d of %d copies of this gateway have not applied the newest bundle yet.", behind, live)
 	case !g.Current:
 		return "degraded", "The gateway has not applied the newest bundle yet."
+	case held > 0:
+		return "degraded", fmt.Sprintf("A copy of this gateway fell silent before it had sent %d decision records. They arrive when it starts again with the same state directory.", held)
 	case g.RecordGap:
 		return "degraded", "Some decision records of this gateway are missing."
 	case gr.Mode == "observe":

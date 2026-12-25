@@ -40,7 +40,7 @@ var usual = map[string]string{
 	"principal_id": "prn", "member_id": "prn", "identity_id": "idn", "owner_steward": "stw",
 	"scan_id": "scn", "last_scan_id": "scn", "case_id": "cas", "change_id": "chg", "reverses": "chg",
 	"service_id": "svc", "gateway_id": "svc", "agent_id": "svc", "destination_id": "dst", "destinations": "dst", "set_id": "pol",
-	"channel_id": "ntc", "contact_id": "nct",
+	"channel_id": "ntc", "contact_id": "nct", "copy_id": "cpy",
 	"user_id": "usr", "owner_user_id": "usr", "owner_id": "usr", "on_behalf_of": "usr", "recipient_id": "usr", "actor_id": "usr", "assignee": "usr", "exception_asked": "usr",
 	"created_by": "usr", "updated_by": "usr", "granted_by": "usr", "requested_by": "usr", "proposed_by": "usr", "decided_by": "usr", "executed_by": "usr", "closed_by": "usr",
 	"activated_by": "usr", "ended_by": "usr", "issued_by": "usr", "revoked_by": "usr", "started_by": "usr", "asked_by": "usr", "opened_by": "usr", "taken_by": "usr",
@@ -109,7 +109,7 @@ var tables = []table{
 	{name: "gateway_groups", about: "A group of gateways and what it enforces", key: "name"},
 	{name: "gateway_group_members", about: "A gateway in a group", key: "gateway_id"},
 	{name: "policy_rollouts", about: "A policy revision going out to a group of gateways", key: "id", ids: map[string]string{"id": "rol"}},
-	{name: "gateway_status", about: "What a gateway last reported", key: "gateway_id"},
+	{name: "gateway_copies", about: "A process that runs or ran as a gateway, and what it last reported", key: "gateway_id,id", ids: map[string]string{"id": "cpy"}},
 	{name: "decisions", about: "One decision of a gateway: who, what, where to, which rule, never content", key: "at,id", ids: map[string]string{"id": "dec", "destination_id": "", "on_behalf_of": ""}},
 
 	// Changes at providers.

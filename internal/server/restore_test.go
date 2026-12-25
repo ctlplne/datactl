@@ -20,6 +20,7 @@ import (
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/db/dbtest"
+	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/testpg"
 )
 
@@ -136,7 +137,7 @@ func TestARestoredInstallationWaits(t *testing.T) {
 	if status, code := gateway.Do("GET", "/api/v1/gateway/bundle?after=57", nil, nil); status != http.StatusServiceUnavailable || code != "held" {
 		t.Errorf("a gateway gets a policy from a held installation: %d %s", status, code)
 	}
-	gateway.Must("POST", "/api/v1/gateway/heartbeat", map[string]any{"sequence": 57, "version": "v1", "address": "http://127.0.0.1:1", "report": map[string]any{}, "spool_depth": 0}, nil)
+	gateway.Must("POST", "/api/v1/gateway/heartbeat", map[string]any{"copy": ids.Format("cpy", ids.New()), "sequence": 57, "version": "v1", "address": "http://127.0.0.1:1", "report": map[string]any{}, "spool_depth": 0}, nil)
 
 	conn, err := pgx.Connect(ctx, target)
 	if err != nil {

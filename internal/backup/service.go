@@ -280,7 +280,7 @@ func (s *Service) review(ctx context.Context) (*Review, error) {
 				return err
 			}
 			rows, err := tx.Query(ctx, `SELECT i.id::text, CASE WHEN g.heartbeat_at > $1 THEN g.heartbeat_at END, COALESCE(g.sequence, 0), COALESCE(x.sequence, $2) - $2
-				FROM service_identities i LEFT JOIN gateway_status g ON g.gateway_id = i.id LEFT JOIN gateway_group_members m ON m.gateway_id = i.id LEFT JOIN gateway_groups x ON x.name = COALESCE(m.group_name, 'default')
+				FROM service_identities i LEFT JOIN (SELECT gateway_id, max(heartbeat_at) AS heartbeat_at, max(sequence) AS sequence FROM gateway_copies GROUP BY 1) g ON g.gateway_id = i.id LEFT JOIN gateway_group_members m ON m.gateway_id = i.id LEFT JOIN gateway_groups x ON x.name = COALESCE(m.group_name, 'default')
 				WHERE i.kind = 'gateway' AND i.status = 'active' ORDER BY i.id`, st.At, sequenceJump)
 			if err != nil {
 				return err

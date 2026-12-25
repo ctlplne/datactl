@@ -145,14 +145,19 @@ func (g *Gateway) Run(ctx context.Context) {
 	}
 	wg.Wait()
 	g.mcp.close()
-	// Give the last records a chance to leave.
+	// Give the last records a chance to leave, and say goodbye. A copy that
+	// falls silent without it is shown as lost.
 	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if recs := g.spool.batch(500); len(recs) > 0 {
-		var ok gatewayctl.Accepted
-		if _, err := g.call(last, http.MethodPost, "/api/v1/gateway/records", gatewayctl.Batch{Records: recs}, &ok); err == nil {
-			_ = g.spool.ack(ok.Through)
+	for more := true; more && last.Err() == nil; {
+		var err error
+		if more, err = g.sendRecords(last, 500); err != nil {
+			g.log.Warn("decision records stay on disk until the next start", "records", g.spool.depth(), "error", err)
+			break
 		}
+	}
+	if err := g.report(last, true); err != nil {
+		g.log.Debug("the last report was not delivered", "error", err)
 	}
 	_ = g.spool.close()
 }

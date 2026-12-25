@@ -3518,6 +3518,28 @@ export interface components {
             weight: number;
             word: string;
         };
+        Copy: {
+            address: string;
+            /** Format: date-time */
+            applied_at?: string;
+            current: boolean;
+            /** Format: date-time */
+            first_seen_at: string;
+            /** @description It fell silent without ending in order */
+            gone?: boolean;
+            /** Format: date-time */
+            heartbeat_at: string;
+            id: string;
+            record_gap: boolean;
+            /** Format: int64 */
+            sequence: number;
+            version: string;
+            /**
+             * Format: int64
+             * @description Decision records that it had not sent yet at its last report
+             */
+            waiting: number;
+        };
         CoverageSummary: {
             /** Format: int64 */
             active_sources: number;
@@ -4037,6 +4059,8 @@ export interface components {
             address: string;
             /** Format: date-time */
             applied_at?: string;
+            /** @description The processes that run as this gateway, for example the replicas in a cluster, and those that disappeared in the last day. The members above summarise them: the oldest bundle and the latest report */
+            copies: components["schemas"]["Copy"][];
             /** @description The gateway runs the newest bundle of its group */
             current: boolean;
             group: string;
@@ -4080,11 +4104,15 @@ export interface components {
         };
         GatewayHeartbeat: {
             address: string;
+            /** @description The copy of the gateway that reports */
+            copy: string;
             report: unknown;
             /** Format: int64 */
             sequence: number;
             /** Format: int64 */
             spool_depth: number;
+            /** @description The copy ends in order after this report */
+            stopping?: boolean;
             version: string;
         };
         GatewayKeys: {
@@ -4104,6 +4132,8 @@ export interface components {
             seq: number;
         };
         GatewayRecordBatch: {
+            /** @description The copy of the gateway that numbered the records */
+            copy: string;
             records: components["schemas"]["GatewayRecord"][];
         };
         GatewayRecordsAccepted: {

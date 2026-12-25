@@ -128,6 +128,7 @@ func (g *Gateway) apply(s *bundle.Signed) error {
 	g.net.Set(append(st.egress(), g.controlRule()))
 	g.state.Store(st)
 	g.confirmed.Store(g.now().UnixNano())
+	g.Beat() // operators watch the adoption of a new bundle
 	g.log.Info("policy bundle applied", "sequence", st.b.Sequence, "group", st.b.Group, "mode", st.b.Mode, "policy", st.b.PolicySet, "revision", st.b.PolicyRevision)
 	return nil
 }
@@ -159,14 +160,46 @@ func (g *Gateway) call(ctx context.Context, method, path string, in, out any) (i
 		return resp.StatusCode, err
 	}
 	if resp.StatusCode >= 400 {
-		var p struct{ Code, Detail string }
-		_ = json.Unmarshal(raw, &p)
-		return resp.StatusCode, fmt.Errorf("control plane answered %d %s: %s", resp.StatusCode, p.Code, p.Detail)
+		no := &refusal{status: resp.StatusCode}
+		_ = json.Unmarshal(raw, no)
+		return resp.StatusCode, no
 	}
 	if out != nil && len(raw) > 0 {
 		return resp.StatusCode, json.Unmarshal(raw, out)
 	}
 	return resp.StatusCode, nil
+}
+
+// refusal is an answer of the control plane that is no success.
+type refusal struct {
+	status int
+	Code   string `json:"code"`
+	Detail string `json:"detail"`
+}
+
+func (r *refusal) Error() string {
+	return fmt.Sprintf("control plane answered %d %s: %s", r.status, r.Code, r.Detail)
+}
+
+// sendRecords uploads one batch of records and drops what the control plane has. It
+// reports whether more may follow at once.
+func (g *Gateway) sendRecords(ctx context.Context, n int) (more bool, err error) {
+	recs := g.spool.batch(n)
+	if len(recs) == 0 {
+		return false, nil
+	}
+	var ok gatewayctl.Accepted
+	_, err = g.call(ctx, http.MethodPost, "/api/v1/gateway/records", gatewayctl.Batch{Copy: g.spool.identity(), Records: recs}, &ok)
+	var no *refusal
+	if errors.As(err, &no) && no.Code == "other_records" {
+		g.log.Warn("another process uses a copy of this state directory; continuing under a new identity", "state", g.cfg.StateDir)
+		g.Beat()
+		return true, g.spool.renew()
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, g.spool.ack(ok.Through)
 }
 
 func (g *Gateway) refreshTrust(ctx context.Context) error {
@@ -255,25 +288,39 @@ func (g *Gateway) upload(ctx context.Context) {
 		case <-g.spool.wake:
 		case <-t.C:
 		}
-		for ctx.Err() == nil {
-			recs := g.spool.batch(200)
-			if len(recs) == 0 {
-				break
-			}
-			var ok gatewayctl.Accepted
-			if _, err := g.call(ctx, http.MethodPost, "/api/v1/gateway/records", gatewayctl.Batch{Records: recs}, &ok); err != nil {
-				g.log.Warn("decision records wait for the control plane", "records", len(recs), "error", err)
+		for more := true; more && ctx.Err() == nil; {
+			var err error
+			if more, err = g.sendRecords(ctx, 200); err != nil {
+				g.log.Warn("decision records wait for the control plane", "records", g.spool.depth(), "error", err)
 				select {
 				case <-ctx.Done():
 				case <-time.After(3 * time.Second):
 				}
-				break
-			}
-			if err := g.spool.ack(ok.Through); err != nil {
-				g.log.Error("record store", "error", err)
-				break
 			}
 		}
+	}
+}
+
+// report tells the control plane which bundle this copy enforces and how it is.
+func (g *Gateway) report(ctx context.Context, stopping bool) error {
+	seq := int64(0)
+	if s := g.state.Load(); s != nil {
+		seq = s.b.Sequence
+	}
+	doc, err := json.Marshal(g.Report())
+	if err != nil {
+		return err
+	}
+	_, err = g.call(ctx, http.MethodPost, "/api/v1/gateway/heartbeat", gatewayctl.Heartbeat{Copy: g.spool.identity(), Stopping: stopping, Sequence: seq, Version: version.Get().Version,
+		Address: g.cfg.PublicURL, Report: doc, SpoolDepth: g.spool.depth()}, nil)
+	return err
+}
+
+// Beat asks for a report now instead of at the next turn.
+func (g *Gateway) Beat() {
+	select {
+	case g.beat <- struct{}{}:
+	default:
 	}
 }
 
@@ -281,15 +328,7 @@ func (g *Gateway) heartbeat(ctx context.Context) {
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	for {
-		seq := int64(0)
-		if s := g.state.Load(); s != nil {
-			seq = s.b.Sequence
-		}
-		report, err := json.Marshal(g.Report())
-		if err == nil {
-			_, err = g.call(ctx, http.MethodPost, "/api/v1/gateway/heartbeat", gatewayctl.Heartbeat{Sequence: seq, Version: version.Get().Version, Address: g.cfg.PublicURL, Report: report, SpoolDepth: g.spool.depth()}, nil)
-		}
-		if err != nil && ctx.Err() == nil {
+		if err := g.report(ctx, false); err != nil && ctx.Err() == nil {
 			g.log.Debug("heartbeat not delivered", "error", err)
 		}
 		select {

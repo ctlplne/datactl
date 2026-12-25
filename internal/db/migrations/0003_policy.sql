@@ -178,9 +178,12 @@ CREATE TABLE datactl.gateway_bundles (
 );
 CALL datactl.protect('datactl.gateway_bundles', 'tenant_id', 'SELECT, INSERT, DELETE');
 
-CREATE TABLE datactl.gateway_status (
+-- One row per running copy of a gateway. Copies share an identity, a group and
+-- a policy. Each has a record store of its own and numbers its records itself.
+CREATE TABLE datactl.gateway_copies (
   tenant_id       uuid NOT NULL,
   gateway_id      uuid NOT NULL,
+  id              uuid NOT NULL,                 -- made once for every state directory
   group_name      text NOT NULL DEFAULT '',
   sequence        bigint NOT NULL DEFAULT 0,
   applied_at      timestamptz,
@@ -189,12 +192,15 @@ CREATE TABLE datactl.gateway_status (
   report          jsonb NOT NULL DEFAULT '{}',
   last_record     bigint NOT NULL DEFAULT 0,
   record_gap      boolean NOT NULL DEFAULT false,
+  waiting         bigint NOT NULL DEFAULT 0,     -- records that it still held at its last report
   first_seen_at   timestamptz NOT NULL DEFAULT now(),
   heartbeat_at    timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, gateway_id),
+  stopped_at      timestamptz,                   -- it ended in order and had sent everything
+  lost_at         timestamptz,                   -- it has been silent for so long that somebody was told
+  PRIMARY KEY (tenant_id, gateway_id, id),
   FOREIGN KEY (tenant_id, gateway_id) REFERENCES datactl.service_identities ON DELETE CASCADE
 );
-CALL datactl.protect('datactl.gateway_status');
+CALL datactl.protect('datactl.gateway_copies');
 
 -- Decision records are high volume. They are partitioned by time; a partition
 -- is created ahead of use by the maintenance job and dropped when retention ends.
@@ -203,6 +209,7 @@ CREATE TABLE datactl.decisions (
   id             uuid NOT NULL,
   at             timestamptz NOT NULL,
   gateway_id     uuid,
+  copy_id        uuid,           -- the copy of the gateway that numbered the record
   record_seq     bigint,
   channel        text NOT NULL,
   action         text NOT NULL,
@@ -229,6 +236,6 @@ CREATE TABLE datactl.decisions_default PARTITION OF datactl.decisions DEFAULT;
 CREATE INDEX decisions_recent ON datactl.decisions (tenant_id, at DESC, id DESC);
 CREATE INDEX decisions_outcome ON datactl.decisions (tenant_id, outcome, at DESC);
 CREATE INDEX decisions_subject ON datactl.decisions (tenant_id, subject_id, at DESC);
-CREATE UNIQUE INDEX decisions_once ON datactl.decisions_default (tenant_id, gateway_id, record_seq) WHERE gateway_id IS NOT NULL;
+CREATE UNIQUE INDEX decisions_once ON datactl.decisions_default (tenant_id, gateway_id, copy_id, record_seq) WHERE gateway_id IS NOT NULL;
 CALL datactl.protect('datactl.decisions', 'tenant_id', 'SELECT, INSERT, DELETE');
 CALL datactl.protect('datactl.decisions_default', 'tenant_id', 'SELECT, INSERT, DELETE');
