@@ -67,9 +67,12 @@ CREATE TABLE datactl.tenants (
   name        text NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
   status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','deleting')),
   settings    jsonb NOT NULL DEFAULT '{}',
+  is_platform boolean NOT NULL DEFAULT false,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
-CALL datactl.protect('datactl.tenants', 'id', 'SELECT, UPDATE');
+-- Exactly one tenant holds the platform administrators.
+CREATE UNIQUE INDEX tenants_platform ON datactl.tenants (is_platform) WHERE is_platform;
+CALL datactl.protect('datactl.tenants', 'id', 'SELECT, UPDATE (name, settings, status)');
 CREATE POLICY lookup_tenants ON datactl.tenants FOR ALL TO datactl_lookup USING (true) WITH CHECK (true);
 GRANT SELECT, INSERT ON datactl.tenants TO datactl_lookup;
 
@@ -110,6 +113,16 @@ CREATE TABLE datactl.user_totp (
   FOREIGN KEY (tenant_id, user_id) REFERENCES datactl.users ON DELETE CASCADE
 );
 CALL datactl.protect('datactl.user_totp');
+
+CREATE TABLE datactl.user_totp_pending (
+  tenant_id   uuid NOT NULL,
+  user_id     uuid NOT NULL,
+  secret      bytea NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, user_id),
+  FOREIGN KEY (tenant_id, user_id) REFERENCES datactl.users ON DELETE CASCADE
+);
+CALL datactl.protect('datactl.user_totp_pending');
 
 CREATE TABLE datactl.recovery_codes (
   tenant_id   uuid NOT NULL,
@@ -300,7 +313,6 @@ CREATE TABLE datactl.audit_events (
   at            timestamptz NOT NULL,
   actor_type    text NOT NULL,
   actor_id      text NOT NULL,
-  actor_label   text NOT NULL DEFAULT '',
   on_behalf_of  text NOT NULL DEFAULT '',
   action        text NOT NULL,
   target_type   text NOT NULL DEFAULT '',
@@ -436,7 +448,7 @@ BEGIN
   UPDATE datactl.installation SET claimed_at = now(), claim_hash = NULL, claim_until = NULL
     WHERE claimed_at IS NULL AND claim_hash = p_hash AND claim_until > now();
   IF NOT FOUND THEN RETURN false; END IF;
-  INSERT INTO datactl.tenants (id, slug, name) VALUES (p_tenant, p_slug, p_name);
+  INSERT INTO datactl.tenants (id, slug, name, is_platform) VALUES (p_tenant, p_slug, p_name, true);
   RETURN true;
 END $$;
 CALL datactl.lookup_function('datactl.installation_claim(bytea, uuid, text, text)');

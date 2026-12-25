@@ -25,6 +25,12 @@ func Digest(data []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// HashBytes returns the raw SHA-256 hash of data.
+func HashBytes(data []byte) []byte {
+	sum := sha256.Sum256(data)
+	return sum[:]
+}
+
 // NewDigest returns an incremental SHA-256 state for large content.
 func NewDigest() hash.Hash { return sha256.New() }
 
@@ -110,6 +116,17 @@ func newKey(raw []byte) Key {
 	sum := sha256.Sum256(append([]byte("datactl key id\x00"), raw...))
 	return Key{id: hex.EncodeToString(sum[:8]), raw: raw}
 }
+
+// KeyFromBytes restores a key that was wrapped by another key.
+func KeyFromBytes(raw []byte) (Key, error) {
+	if len(raw) != KeySize {
+		return Key{}, errors.New("crypto: a key must be 32 bytes")
+	}
+	return newKey(append([]byte(nil), raw...)), nil
+}
+
+// Bytes returns the raw key for wrapping. Never store or log it.
+func (k Key) Bytes() []byte { return append([]byte(nil), k.raw...) }
 
 // ID identifies the key without revealing it.
 func (k Key) ID() string { return k.id }

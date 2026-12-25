@@ -1,4 +1,6 @@
 GO ?= go
+# golangci-lint must not be older than the Go release it analyses with.
+LINT_TOOLCHAIN ?= go1.26.12
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
@@ -26,7 +28,7 @@ vet:
 	$(GO) vet ./...
 
 lint: fmt vet ## Run formatting, vet and golangci-lint
-	GOTOOLCHAIN=local golangci-lint run --allow-parallel-runners ./... # the linter may be built with an older Go than the pinned toolchain
+	GOTOOLCHAIN=$(LINT_TOOLCHAIN) golangci-lint run --allow-parallel-runners ./...
 
 ledgers: ## Validate the qualification ledgers
 	$(GO) run ./cmd/datactl-qual check

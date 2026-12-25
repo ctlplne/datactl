@@ -1,0 +1,345 @@
+-- Sources, scans, objects, findings, classifier rules, stewardship and the
+-- access graph. Every row keeps when it was first and last observed, so past
+-- states can be reconstructed.
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA datactl;
+
+CREATE TABLE datactl.sources (
+  tenant_id      uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  id             uuid NOT NULL,
+  kind           text NOT NULL,
+  name           text NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
+  description    text NOT NULL DEFAULT '',
+  site_id        uuid,
+  environment    text NOT NULL DEFAULT 'unknown' CHECK (environment IN ('production','test','development','unknown')),
+  status         text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','paused','retired')),
+  settings       jsonb NOT NULL DEFAULT '{}',
+  scope          jsonb NOT NULL DEFAULT '{}',
+  budget         jsonb NOT NULL DEFAULT '{}',
+  read_mode      text NOT NULL DEFAULT 'sample' CHECK (read_mode IN ('metadata','sample','full')),
+  schedule       text NOT NULL DEFAULT 'daily' CHECK (schedule IN ('manual','hourly','daily','weekly')),
+  quiet_hours    jsonb NOT NULL DEFAULT '[]',
+  check_report   jsonb,
+  check_ok       boolean,
+  checked_at     timestamptz,
+  discovered_at  timestamptz,   -- last complete listing
+  content_at     timestamptz,   -- last content scan
+  access_at      timestamptz,   -- last permission collection
+  activity_at    timestamptz,   -- activity known through this time
+  alert          text NOT NULL DEFAULT '',  -- for example 'access_lost' or 'mass_disappearance'
+  alert_detail   text NOT NULL DEFAULT '',
+  delta_cursor   text NOT NULL DEFAULT '',
+  version        integer NOT NULL DEFAULT 1,
+  created_by     uuid,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  retired_at     timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, name),
+  FOREIGN KEY (tenant_id, site_id) REFERENCES datactl.sites (tenant_id, id)
+);
+CALL datactl.protect('datactl.sources');
+
+CREATE TABLE datactl.source_secrets (
+  tenant_id   uuid NOT NULL,
+  source_id   uuid NOT NULL,
+  key         text NOT NULL,
+  sealed      bytea,           -- value sealed with the tenant key, or
+  reference   text,            -- env:NAME or file:/path resolved by the worker
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, source_id, key),
+  FOREIGN KEY (tenant_id, source_id) REFERENCES datactl.sources ON DELETE CASCADE,
+  CHECK ((sealed IS NULL) <> (reference IS NULL))
+);
+CALL datactl.protect('datactl.source_secrets');
+
+CREATE TABLE datactl.scans (
+  tenant_id        uuid NOT NULL,
+  id               uuid NOT NULL,
+  source_id        uuid NOT NULL,
+  kind             text NOT NULL CHECK (kind IN ('discovery','content','access','full')),
+  trigger          text NOT NULL CHECK (trigger IN ('manual','schedule','delta','cli')),
+  status           text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','succeeded','partial','failed','cancelled')),
+  scope            jsonb NOT NULL DEFAULT '{}',
+  plan             jsonb NOT NULL DEFAULT '{}',
+  requested_by     uuid,
+  worker           text NOT NULL DEFAULT '',
+  cursor           text NOT NULL DEFAULT '',
+  counts           jsonb NOT NULL DEFAULT '{}',
+  error_code       text NOT NULL DEFAULT '',
+  error_detail     text NOT NULL DEFAULT '',
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  started_at       timestamptz,
+  heartbeat_at     timestamptz,
+  finished_at      timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, source_id) REFERENCES datactl.sources ON DELETE CASCADE
+);
+CREATE INDEX scans_source ON datactl.scans (tenant_id, source_id, created_at DESC);
+CREATE UNIQUE INDEX scans_one_active ON datactl.scans (tenant_id, source_id) WHERE status IN ('queued','running');
+CALL datactl.protect('datactl.scans');
+
+CREATE TABLE datactl.objects (
+  tenant_id        uuid NOT NULL,
+  id               uuid NOT NULL,
+  source_id        uuid NOT NULL,
+  provider_id      text NOT NULL,
+  account          text NOT NULL DEFAULT '',
+  region           text NOT NULL DEFAULT '',
+  namespace        text NOT NULL DEFAULT '',
+  parent_id        uuid,
+  kind             text NOT NULL,
+  name             text NOT NULL,
+  path             text NOT NULL,
+  size_bytes       bigint NOT NULL DEFAULT 0,
+  row_estimate     bigint,
+  columns          jsonb,
+  revision         text NOT NULL DEFAULT '',
+  media_type       text NOT NULL DEFAULT '',
+  owner_ref        text NOT NULL DEFAULT '',
+  state            text NOT NULL DEFAULT 'present',
+  state_note       text NOT NULL DEFAULT '',
+  protection       jsonb NOT NULL DEFAULT '{}',
+  attributes       jsonb NOT NULL DEFAULT '{}',
+  source_created   timestamptz,
+  source_modified  timestamptz,
+  content_state    text NOT NULL DEFAULT 'not_inspected' CHECK (content_state IN
+    ('not_inspected','complete','sampled','partial','unsupported','encrypted','corrupt','denied','throttled','failed','empty','not_applicable')),
+  content_reason   text NOT NULL DEFAULT '',
+  content_detail   jsonb NOT NULL DEFAULT '{}',
+  content_at       timestamptz,
+  content_revision text NOT NULL DEFAULT '',
+  engine_version   text NOT NULL DEFAULT '',
+  max_tier         text NOT NULL DEFAULT '',
+  first_seen_at    timestamptz NOT NULL DEFAULT now(),
+  last_seen_at     timestamptz NOT NULL DEFAULT now(),
+  missing_since    timestamptz,
+  removed_at       timestamptz,
+  removed_reason   text NOT NULL DEFAULT '',
+  last_scan_id     uuid,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, source_id, provider_id),
+  FOREIGN KEY (tenant_id, source_id) REFERENCES datactl.sources ON DELETE CASCADE
+);
+CREATE INDEX objects_parent ON datactl.objects (tenant_id, parent_id);
+CREATE INDEX objects_listing ON datactl.objects (tenant_id, source_id, path) WHERE removed_at IS NULL;
+CREATE INDEX objects_tier ON datactl.objects (tenant_id, max_tier, id) WHERE removed_at IS NULL;
+CREATE INDEX objects_coverage ON datactl.objects (tenant_id, content_state) WHERE removed_at IS NULL;
+CREATE INDEX objects_search ON datactl.objects USING gin (lower(path) datactl.gin_trgm_ops);
+CALL datactl.protect('datactl.objects');
+
+CREATE TABLE datactl.object_fingerprints (
+  tenant_id  uuid NOT NULL,
+  object_id  uuid NOT NULL,
+  kind       text NOT NULL CHECK (kind IN ('exact','similar')),
+  value      bytea NOT NULL,   -- keyed hash of the content digest, or one similarity band
+  PRIMARY KEY (tenant_id, object_id, kind, value),
+  FOREIGN KEY (tenant_id, object_id) REFERENCES datactl.objects ON DELETE CASCADE
+);
+CREATE INDEX object_fingerprints_value ON datactl.object_fingerprints (tenant_id, kind, value);
+CALL datactl.protect('datactl.object_fingerprints');
+
+CREATE TABLE datactl.custom_classes (
+  tenant_id    uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  class_id     text NOT NULL CHECK (class_id LIKE 'custom.%'),
+  name         text NOT NULL,
+  tier         text NOT NULL CHECK (tier IN ('public','internal','confidential','restricted')),
+  description  text NOT NULL DEFAULT '',
+  created_by   uuid,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  retired_at   timestamptz,
+  PRIMARY KEY (tenant_id, class_id)
+);
+CALL datactl.protect('datactl.custom_classes');
+
+CREATE TABLE datactl.classifier_rules (
+  tenant_id     uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  id            uuid NOT NULL,
+  kind          text NOT NULL CHECK (kind IN ('term','exact','suppress','reclassify','tier')),
+  class_id      text NOT NULL,
+  name          text NOT NULL,
+  definition    jsonb NOT NULL,
+  sealed        bytea,          -- keyed hashes for exact-data rules
+  status        text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','retired')),
+  version       integer NOT NULL DEFAULT 1,
+  impact        jsonb,
+  created_by    uuid,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  activated_by  uuid,
+  activated_at  timestamptz,
+  retired_at    timestamptz,
+  PRIMARY KEY (tenant_id, id)
+);
+CALL datactl.protect('datactl.classifier_rules');
+
+CREATE TABLE datactl.findings (
+  tenant_id      uuid NOT NULL,
+  id             uuid NOT NULL,
+  source_id      uuid NOT NULL,
+  object_id      uuid NOT NULL,
+  field          text NOT NULL DEFAULT '',
+  class_id       text NOT NULL,
+  tier           text NOT NULL,
+  confidence     real NOT NULL,
+  occurrences    bigint NOT NULL,
+  distinct_count bigint,
+  distinct_exact boolean NOT NULL DEFAULT false,
+  examined       bigint NOT NULL DEFAULT 0,
+  data_state     text NOT NULL DEFAULT 'unknown',
+  signals        jsonb NOT NULL DEFAULT '[]',
+  contrary       jsonb NOT NULL DEFAULT '[]',
+  detectors      jsonb NOT NULL DEFAULT '[]',
+  locations      jsonb NOT NULL DEFAULT '[]',
+  status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open','confirmed','dismissed','corrected','resolved')),
+  status_reason  text NOT NULL DEFAULT '',
+  rule_id        uuid,
+  first_seen_at  timestamptz NOT NULL DEFAULT now(),
+  last_seen_at   timestamptz NOT NULL DEFAULT now(),
+  last_scan_id   uuid,
+  resolved_at    timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, object_id, field, class_id),
+  FOREIGN KEY (tenant_id, object_id) REFERENCES datactl.objects ON DELETE CASCADE
+);
+CREATE INDEX findings_source ON datactl.findings (tenant_id, source_id, class_id) WHERE status IN ('open','confirmed');
+CREATE INDEX findings_class ON datactl.findings (tenant_id, class_id, confidence DESC) WHERE status IN ('open','confirmed');
+CALL datactl.protect('datactl.findings');
+
+CREATE TABLE datactl.finding_reviews (
+  tenant_id   uuid NOT NULL,
+  id          uuid NOT NULL,
+  finding_id  uuid NOT NULL,
+  actor_id    uuid NOT NULL,
+  action      text NOT NULL CHECK (action IN ('confirm','dismiss','correct','appeal','reopen')),
+  to_class    text NOT NULL DEFAULT '',
+  apply_to    text NOT NULL DEFAULT 'finding' CHECK (apply_to IN ('finding','field_name','source_field')),
+  reason      text NOT NULL DEFAULT '',
+  rule_id     uuid,
+  at          timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, finding_id) REFERENCES datactl.findings ON DELETE CASCADE
+);
+CREATE INDEX finding_reviews_finding ON datactl.finding_reviews (tenant_id, finding_id, at);
+CALL datactl.protect('datactl.finding_reviews');
+
+CREATE TABLE datactl.stewardships (
+  tenant_id     uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  id            uuid NOT NULL,
+  target_type   text NOT NULL CHECK (target_type IN ('source','object','agent','destination')),
+  target_id     uuid NOT NULL,
+  role          text NOT NULL CHECK (role IN ('owner','deputy','custodian','responder')),
+  user_id       uuid NOT NULL,
+  status        text NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','accepted','declined','ended')),
+  evidence      text NOT NULL DEFAULT '',
+  proposed_by   uuid,
+  proposed_at   timestamptz NOT NULL DEFAULT now(),
+  respond_by    timestamptz,
+  responded_at  timestamptz,
+  attest_by     timestamptz,
+  attested_at   timestamptz,
+  ended_at      timestamptz,
+  note          text NOT NULL DEFAULT '',
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, user_id) REFERENCES datactl.users
+);
+CREATE UNIQUE INDEX stewardships_current ON datactl.stewardships (tenant_id, target_type, target_id, role) WHERE status IN ('proposed','accepted');
+CREATE INDEX stewardships_user ON datactl.stewardships (tenant_id, user_id) WHERE status IN ('proposed','accepted');
+CALL datactl.protect('datactl.stewardships');
+
+-- Access graph -----------------------------------------------------------------
+
+CREATE TABLE datactl.principals (
+  tenant_id      uuid NOT NULL,
+  id             uuid NOT NULL,
+  source_id      uuid NOT NULL,
+  provider_id    text NOT NULL,
+  kind           text NOT NULL,
+  name           text NOT NULL,
+  email          text NOT NULL DEFAULT '',
+  enabled        boolean,
+  attributes     jsonb NOT NULL DEFAULT '{}',
+  identity_id    uuid,
+  first_seen_at  timestamptz NOT NULL DEFAULT now(),
+  last_seen_at   timestamptz NOT NULL DEFAULT now(),
+  ended_at       timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, source_id, provider_id),
+  FOREIGN KEY (tenant_id, source_id) REFERENCES datactl.sources ON DELETE CASCADE
+);
+CREATE INDEX principals_name ON datactl.principals (tenant_id, lower(name));
+CREATE INDEX principals_identity ON datactl.principals (tenant_id, identity_id) WHERE identity_id IS NOT NULL;
+CALL datactl.protect('datactl.principals');
+
+CREATE TABLE datactl.memberships (
+  tenant_id      uuid NOT NULL,
+  id             uuid NOT NULL,
+  source_id      uuid NOT NULL,
+  member_id      uuid NOT NULL,
+  group_id       uuid NOT NULL,
+  inherits       boolean NOT NULL DEFAULT true,
+  condition      text NOT NULL DEFAULT '',
+  expires_at     timestamptz,
+  first_seen_at  timestamptz NOT NULL DEFAULT now(),
+  last_seen_at   timestamptz NOT NULL DEFAULT now(),
+  ended_at       timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, member_id) REFERENCES datactl.principals ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, group_id) REFERENCES datactl.principals ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX memberships_current ON datactl.memberships (tenant_id, source_id, member_id, group_id) WHERE ended_at IS NULL;
+CREATE INDEX memberships_group ON datactl.memberships (tenant_id, group_id);
+CREATE INDEX memberships_member ON datactl.memberships (tenant_id, member_id);
+CALL datactl.protect('datactl.memberships');
+
+CREATE TABLE datactl.grants (
+  tenant_id      uuid NOT NULL,
+  id             uuid NOT NULL,
+  source_id      uuid NOT NULL,
+  object_id      uuid NOT NULL,
+  principal_id   uuid NOT NULL,
+  actions        text[] NOT NULL,
+  native         text NOT NULL,
+  effect         text NOT NULL CHECK (effect IN ('allow','deny')),
+  columns        text[] NOT NULL DEFAULT '{}',
+  condition      text NOT NULL DEFAULT '',
+  inherited_from uuid,
+  granted_by     text NOT NULL DEFAULT '',
+  expires_at     timestamptz,
+  change_ref     text NOT NULL DEFAULT '',
+  attributes     jsonb NOT NULL DEFAULT '{}',
+  fingerprint    bytea NOT NULL,   -- identity of the grant for change detection
+  first_seen_at  timestamptz NOT NULL DEFAULT now(),
+  last_seen_at   timestamptz NOT NULL DEFAULT now(),
+  ended_at       timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, object_id) REFERENCES datactl.objects ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, principal_id) REFERENCES datactl.principals ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX grants_current ON datactl.grants (tenant_id, source_id, fingerprint) WHERE ended_at IS NULL;
+CREATE INDEX grants_object ON datactl.grants (tenant_id, object_id);
+CREATE INDEX grants_principal ON datactl.grants (tenant_id, principal_id);
+CALL datactl.protect('datactl.grants');
+
+CREATE TABLE datactl.activity (
+  tenant_id     uuid NOT NULL,
+  id            uuid NOT NULL,
+  source_id     uuid NOT NULL,
+  at            timestamptz NOT NULL,
+  received_at   timestamptz NOT NULL DEFAULT now(),
+  principal_id  uuid,
+  principal_ref text NOT NULL DEFAULT '',
+  object_id     uuid,
+  object_ref    text NOT NULL DEFAULT '',
+  action        text NOT NULL,
+  outcome       text NOT NULL,
+  native        text NOT NULL DEFAULT '',
+  client        text NOT NULL DEFAULT '',
+  volume        bigint,
+  attributes    jsonb NOT NULL DEFAULT '{}',
+  PRIMARY KEY (tenant_id, at, id)
+) PARTITION BY RANGE (at);
+CREATE TABLE datactl.activity_default PARTITION OF datactl.activity DEFAULT;
+CREATE INDEX activity_object ON datactl.activity (tenant_id, object_id, at DESC);
+CREATE INDEX activity_principal ON datactl.activity (tenant_id, principal_id, at DESC);
+CALL datactl.protect('datactl.activity', 'tenant_id', 'SELECT, INSERT, DELETE');
+CALL datactl.protect('datactl.activity_default', 'tenant_id', 'SELECT, INSERT, DELETE');

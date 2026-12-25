@@ -88,3 +88,27 @@ func hotp(key []byte, counter int64) string {
 	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
 	return fmt.Sprintf("%06d", v%1_000_000)
 }
+
+// recoveryAlphabet has no characters that are easy to confuse on paper.
+const recoveryAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+
+// RecoveryCode returns a random single-use code with about 59 bits of entropy,
+// grouped for reading aloud.
+func RecoveryCode() string {
+	out := make([]byte, 0, 14)
+	buf := make([]byte, 1)
+	for len(out) < 14 {
+		if len(out) == 4 || len(out) == 9 {
+			out = append(out, '-')
+			continue
+		}
+		if _, err := rand.Read(buf); err != nil {
+			panic("crypto: system random source failed: " + err.Error())
+		}
+		if int(buf[0]) >= 256-256%len(recoveryAlphabet) {
+			continue // keep every character equally likely
+		}
+		out = append(out, recoveryAlphabet[int(buf[0])%len(recoveryAlphabet)])
+	}
+	return string(out)
+}
