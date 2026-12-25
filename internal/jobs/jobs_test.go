@@ -186,7 +186,9 @@ func TestResumeTakesBackOnlyOwnWork(t *testing.T) {
 	gate := make(chan struct{})
 	var results sync.Map
 	node := func(id, process, queue string) (stop func()) {
-		r := jobs.NewRunner(e.DB, quiet(), jobs.Options{Owner: id + "/" + process, Queues: []string{queue}, Poll: 20 * time.Millisecond, Lease: 10 * time.Minute})
+		// One slot each: the first process hangs with its slot taken. With a free
+		// one it would still poll, and could take back the job that it lost.
+		r := jobs.NewRunner(e.DB, quiet(), jobs.Options{Owner: id + "/" + process, Queues: []string{queue}, Concurrency: 1, Poll: 20 * time.Millisecond, Lease: 10 * time.Minute})
 		r.Handle("slow", func(context.Context, *jobs.Job) (any, error) {
 			results.Store(process+" started", true)
 			if process != "second" {

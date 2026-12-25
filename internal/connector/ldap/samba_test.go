@@ -41,7 +41,9 @@ func startSamba(t testing.TB) *samba {
 	s := &samba{adminPW: "Pw-" + hex.EncodeToString(pw) + "-Zz9"}
 	s.container = startContainer(t, sambaImage, "2g", []int{389, 636}, map[string]string{
 		"DOMAIN": sambaRealm, "DOMAINPASS": s.adminPW, "NOCOMPLEXITY": "true", "INSECURELDAP": "true", "DOMAIN_DC": sambaBaseDN,
-	}, nil, "--hostname", "dc1", "--cap-add", "SYS_TIME") // the image's init.sh starts ntpd; no --privileged
+	}, nil, "--hostname", "dc1",
+		"--cap-add", "SYS_TIME", // the image's init.sh starts ntpd
+		"--cap-add", "SYS_ADMIN") // a new domain stores access lists in security.* file attributes
 	deadline := time.Now().Add(240 * time.Second)
 	for {
 		if !s.alive() {

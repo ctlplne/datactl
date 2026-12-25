@@ -237,23 +237,26 @@ func TestAKilledQueryAndAStatementTimeoutAreTyped(t *testing.T) {
 		s := e.open(u, pw, "databases", db)
 		o := mustGet(t, byPath(e.discover(s, connector.Scope{})), "view:"+db+"/slow")
 		// An administrator kills the statement.
-		var wg sync.WaitGroup
 		var err error
-		wg.Add(1)
+		done := make(chan struct{})
 		go func() {
-			defer wg.Done()
+			defer close(done)
 			_, _, err = readAll(t, s, o.Ref, connector.ReadPlan{Mode: "full"})
 		}()
-		deadline := time.Now().Add(20 * time.Second)
+		// Only the statement that reads the view names this column. Killing one
+		// of the short statements before it can come too late and do nothing.
 		killed := false
-		for time.Now().Before(deadline) && !killed {
-			for _, id := range e.ids("SELECT ID FROM information_schema.PROCESSLIST WHERE USER = ? AND INFO LIKE '%slow%' AND COMMAND = 'Query'", u) {
+		for reading := true; reading; {
+			for _, id := range e.ids("SELECT ID FROM information_schema.PROCESSLIST WHERE USER = ? AND INFO LIKE '%slept%' AND COMMAND = 'Query'", u) {
 				e.exec(fmt.Sprintf("KILL QUERY %d", id))
 				killed = true
 			}
-			time.Sleep(50 * time.Millisecond)
+			select {
+			case <-done:
+				reading = false
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
-		wg.Wait()
 		if !killed || KindOf(err) != ErrQueryKilled {
 			t.Errorf("a killed statement: killed=%v err=%v", killed, err)
 		}

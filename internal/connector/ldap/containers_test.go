@@ -66,15 +66,16 @@ func docker(t testing.TB, stdin string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// startContainer runs image with a unique name, random loopback ports, a
-// memory limit and --rm, and stops exactly that container when the test ends.
+// startContainer runs image with a unique name, random loopback ports and a
+// memory limit, and removes exactly that container when the test ends. It does
+// not use --rm, which would delete the log of a container that stops early.
 func startContainer(t testing.TB, image string, memory string, ports []int, env map[string]string, files map[string][]byte, extra ...string) *container {
 	t.Helper()
 	if out, err := docker(t, "", "image", "inspect", image, "--format", "{{.Os}}/{{.Architecture}}"); err != nil {
 		t.Fatalf("the image %s is not available on this machine, so the real-server tests cannot run: %s", image, strings.TrimSpace(out))
 	}
 	c := &container{t: t, name: randomName(t), port: map[int]int{}}
-	args := []string{"create", "--rm", "--name", c.name, "--memory", memory}
+	args := []string{"create", "--name", c.name, "--memory", memory}
 	for _, p := range ports {
 		args = append(args, "-p", "127.0.0.1::"+strconv.Itoa(p))
 	}
@@ -86,7 +87,10 @@ func startContainer(t testing.TB, image string, memory string, ports []int, env 
 	if out, err := docker(t, "", args...); err != nil {
 		t.Fatalf("docker could not create a container from %s: %s", image, strings.TrimSpace(out))
 	}
-	t.Cleanup(func() { _, _ = docker(t, "", "stop", "-t", "2", c.name); _, _ = docker(t, "", "rm", "-f", c.name) })
+	t.Cleanup(func() {
+		_, _ = docker(t, "", "stop", "-t", "2", c.name)
+		_, _ = docker(t, "", "rm", "-f", "-v", c.name)
+	})
 	dir := t.TempDir()
 	for dest, data := range files {
 		src := filepath.Join(dir, filepath.Base(dest))
