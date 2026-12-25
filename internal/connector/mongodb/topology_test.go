@@ -418,7 +418,9 @@ func startReplicaSet(t testing.TB) replicaSet {
 	}
 	for {
 		out, _ := exec.Command("docker", "exec", rs.names[0], "mongosh", "--quiet", "--port", strconv.Itoa(ps[0]), "--eval", `JSON.stringify(rs.status().members.map(m => m.stateStr))`).CombinedOutput() //nolint:gosec // test helper
-		if strings.Contains(string(out), "PRIMARY") && strings.Count(string(out), "SECONDARY") == 2 {
+		// The first member has the highest priority. Another one may be elected
+		// before it, and hands over a little later.
+		if strings.Contains(string(out), `["PRIMARY","SECONDARY","SECONDARY"]`) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -528,9 +530,12 @@ func TestAReplicaSetIsReadFromSecondariesSurvivesAStepDownAndKeepsToItsAllowList
 		if _, st, err := tryRead(s, o, connector.ReadPlan{Mode: "sample", MaxRows: 100}); err != nil || st.Rows != 100 {
 			t.Fatal(err, st)
 		}
-		time.Sleep(3 * time.Second) // the monitor of the announced third member runs on its own
-		refused := log.refused()
 		third := fmt.Sprintf("127.0.0.1:%d", rs.ports[2])
+		// The monitor of the announced third member runs on its own.
+		refused := log.refused()
+		for end := time.Now().Add(30 * time.Second); !containsString(refused, third) && time.Now().Before(end); refused = log.refused() {
+			time.Sleep(50 * time.Millisecond)
+		}
 		if !containsString(refused, third) {
 			t.Errorf("the member %s was announced by the set and must have been refused; refused = %v", third, refused)
 		}

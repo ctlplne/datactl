@@ -321,31 +321,38 @@ func TestARestartOfTheServerInTheMiddleOfAReadDoesNotLoseOrRepeatADocument(t *te
 	}
 	e := &env{t: t, srv: srv, root: root, prefix: "restart"}
 	user, pw := e.scanUser("app")
-	maxAttempts, selectionTimeout = 12, 3*time.Second
+	// A container takes a while to start again, and the read looks for its
+	// server three times before it gives up with a resume token.
+	maxAttempts, selectionTimeout = 12, 30*time.Second
 	s := open(t, e.settings(user, "databases", "app"), pw)
 	o := mustFind(t, discoverAll(t, s, connector.Scope{}), "app/c")
 	var retried []string
-	retryObserver = func(n int, err error) { retried = append(retried, fmt.Sprintf("%d:%s", n, KindOf(err))) }
+	var back sync.Once
+	restarted := make(chan error, 1)
+	// The server comes back only after the read has met its absence. A fast
+	// machine would otherwise restart it while the driver still looks for it.
+	retryObserver = func(n int, err error) {
+		retried = append(retried, fmt.Sprintf("%d:%s", n, KindOf(err)))
+		back.Do(func() { go func() { restarted <- srv.Resume() }() })
+	}
 	t.Cleanup(func() { retryObserver = nil })
 	s2 := open(t, e.settings(user, "databases", "app"), pw)
-	restarted := make(chan error, 1)
 	seen, st, err := readWithEvents(t, s2, o, connector.ReadPlan{Mode: "full"}, map[int]func(){1100: func() {
 		// The read waits until the server is gone, so the next batch is asked for from nothing.
 		if err := srv.Stop(); err != nil {
 			t.Errorf("stop: %v", err)
 		}
-		go func() { restarted <- srv.Resume() }()
 	}})
+	if len(retried) == 0 {
+		t.Fatalf("the stop did not interrupt a batch, so nothing was proven: stats %+v err %v", st, err)
+	}
 	if rerr := <-restarted; rerr != nil {
 		t.Fatalf("restart: %v", rerr)
 	}
 	if err != nil || !st.Complete {
-		t.Fatalf("stats %+v err %v", st, err)
+		t.Fatalf("stats %+v err %v retries %v", st, err, retried)
 	}
 	exactlyOnce(t, seen, 3000)
-	if len(retried) == 0 {
-		t.Error("the restart did not interrupt a batch, so nothing was proven")
-	}
 	t.Logf("retries while the server restarted: %v", retried)
 }
 
