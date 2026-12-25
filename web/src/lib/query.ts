@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, type Page, type Query } from "./api";
 
 /** A GET that returns one object. */
@@ -35,4 +35,9 @@ export function useWrite<In, Out>(fn: (input: In) => Promise<Out>, invalidate: (
       onDone?.(out, input);
     },
   });
+}
+
+/** Refreshes every list and detail whose path starts with the prefix, for example the queue of unowned data after a request. */
+export function invalidatePrefix(qc: QueryClient, prefix: string): Promise<void> {
+  return qc.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith(prefix) });
 }

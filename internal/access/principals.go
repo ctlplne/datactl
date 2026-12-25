@@ -12,6 +12,7 @@ import (
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/authz"
+	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/inventory"
@@ -32,10 +33,12 @@ type PrincipalDetail struct {
 	PrincipalSummary
 	Attributes map[string]string `json:"attributes"`
 	Basis      string            `json:"identity_basis,omitempty" doc:"Why the account is linked to its identity: email, login or confirmed by a person"`
-	MemberOf   []StepInfo        `json:"member_of"`
-	Members    []StepInfo        `json:"members"`
-	MoreGroups int               `json:"more_groups,omitempty"`
-	MoreMember int               `json:"more_members,omitempty"`
+	// The list of members below hides the word of the same name in the account itself, so it is said again here.
+	MembersUnknown bool       `json:"members_unknown,omitempty" doc:"A group or role whose members datactl cannot see: an empty list of members does not mean that it has none"`
+	MemberOf       []StepInfo `json:"member_of"`
+	Members        []StepInfo `json:"members"`
+	MoreGroups     int        `json:"more_groups,omitempty"`
+	MoreMember     int        `json:"more_members,omitempty"`
 	// Set for a group whose members could not be read again.
 	MembersUnconfirmedSince *time.Time `json:"members_unconfirmed_since,omitempty" doc:"The members could not be read since this time; those listed are the ones last known"`
 }
@@ -48,14 +51,19 @@ type PrincipalFilter struct {
 	Limit                   int
 }
 
-const principalQuery = `SELECT p.id::text, p.name, p.kind, p.email, p.enabled, COALESCE(p.identity_id::text,''), COALESCE(i.name,''), p.source_id::text, s.name, p.first_seen_at, p.ended_at
+const principalQuery = `SELECT p.id::text, p.name, p.kind, p.email, p.enabled, COALESCE(p.identity_id::text,''), COALESCE(i.name,''), p.source_id::text, s.name, p.first_seen_at, p.ended_at,
+	p.kind IN ('group','role') AND COALESCE(p.attributes->>'members','') = 'unknown', COALESCE(p.attributes->>'outside','') = 'true'
 	FROM principals p JOIN sources s ON s.id = p.source_id LEFT JOIN identities i ON i.id = p.identity_id`
 
 func scanPrincipal(row interface{ Scan(...any) error }) (PrincipalSummary, error) {
 	var x PrincipalSummary
 	var id, identity, source string
-	if err := row.Scan(&id, &x.Name, &x.Kind, &x.Email, &x.Enabled, &identity, &x.IdentityName, &source, &x.SourceName, &x.FirstSeen, &x.EndedAt); err != nil {
+	var unknown bool
+	if err := row.Scan(&id, &x.Name, &x.Kind, &x.Email, &x.Enabled, &identity, &x.IdentityName, &source, &x.SourceName, &x.FirstSeen, &x.EndedAt, &unknown, &x.Outside); err != nil {
 		return x, err
+	}
+	if unknown {
+		x.Members = connector.MembersUnknown
 	}
 	var err error
 	if x.ID, err = format("prn", id); err != nil {
@@ -159,6 +167,7 @@ func (s *Service) Principal(ctx context.Context, p *authn.Principal, id ids.UUID
 			return list, 0
 		}
 		out.MemberOf, out.MoreGroups = steps(g.up[id])
+		out.MembersUnknown = out.PrincipalBrief.Members != ""
 		out.Members, out.MoreMember = steps(g.down[id])
 		if since, ok := g.UnreadSince(id); ok {
 			out.MembersUnconfirmedSince = &since

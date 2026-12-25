@@ -1,12 +1,21 @@
 import { Plus, Trash2 } from "lucide-react";
 import { Time } from "@/components/data";
 import { Button, Field, Input, RadioOption, Select, Textarea } from "@/components/ui";
+import { useSession } from "@/auth/session";
 import { t } from "@/i18n";
 import type { Schemas } from "@/lib/api";
 import type { Draft, DraftProblems, SecretMode } from "./draft";
 import { GrantList } from "./shared";
 
 type Set = (fn: (d: Draft) => Draft) => void;
+
+/** A setting that names something on the server, or signs in as the server, says so and who may choose it. */
+export function hostHint(s: Schemas["ConnectorSetting"], value: string, help: string | undefined): string | undefined {
+  const notes = [help];
+  if (s.host) notes.push(t(`host.names.${s.host === "credential" || s.host === "folders" ? s.host : "file"}`));
+  if (s.host_options?.includes(value)) notes.push(t("host.identity"));
+  return notes.filter(Boolean).join(" ") || undefined;
+}
 const req = (p?: string, field?: string) => (p === "required" ? t("wizard.required", { field: field ?? "" }) : p === "reference" ? t("wizard.secret.refHint") : p === "zone" ? t("wizard.load.zoneInvalid") : undefined);
 
 function validZone(z: string): boolean {
@@ -41,13 +50,13 @@ export function ConnectionSection({
   const renderSetting = (s: Schemas["ConnectorSetting"]) => {
     const err = req(problems[`setting:${s.key}`], s.title);
     return (
-      <Field key={s.key} label={s.title} hint={s.help ?? (s.example ? `e.g. ${s.example}` : undefined)} error={err} optional={!s.required}>
+      <Field key={s.key} label={s.title} hint={hostHint(s, draft.settings[s.key] ?? "", s.help ?? (s.example ? `e.g. ${s.example}` : undefined))} error={err} optional={!s.required}>
         {(p) =>
           s.options?.length ? (
             <Select {...p} value={draft.settings[s.key] ?? ""} onChange={(e) => set((d) => ({ ...d, settings: { ...d.settings, [s.key]: e.target.value } }))}>
               {s.options.map((o) => (
                 <option key={o} value={o}>
-                  {o}
+                  {s.host_options?.includes(o) ? t("host.option", { option: o }) : o}
                 </option>
               ))}
             </Select>
@@ -59,6 +68,7 @@ export function ConnectionSection({
     );
 
   };
+  const { can } = useSession();
   const renderSecret = (s: Schemas["ConnectorSetting"]) => {
     const sd = draft.secrets[s.key] ?? { mode: "value" as SecretMode, value: "" };
     const stored = secretStates?.find((x) => x.key === s.key);
@@ -72,7 +82,7 @@ export function ConnectionSection({
           </p>
         ) : null}
         <div className="flex flex-wrap gap-x-5 gap-y-1.5" role="radiogroup" aria-label={t("wizard.secret.how", { title: s.title })}>
-          {(stored ? (["keep", "value", "ref", "remove"] as const) : (["value", "ref"] as const)).map((m) => (
+          {(stored ? (["keep", "value", "ref", "remove"] as const) : (["value", "ref"] as const)).filter((m) => m !== "ref" || can("settings.manage") || sd.mode === "ref").map((m) => (
             <RadioOption
               key={m}
               className="border-0 p-0 has-[:checked]:bg-transparent"
@@ -83,6 +93,10 @@ export function ConnectionSection({
             />
           ))}
         </div>
+        {sd.mode === "keep" && problems[`secret:${s.key}`] === "binds" ? <p role="alert" className="text-data font-medium text-destructive">{t("wizard.secret.binds", { title: s.title.toLowerCase() })}</p> : null}
+        {!can("settings.manage") ? <p className="text-caption text-muted-foreground">{t("wizard.secret.refNeeds")}</p> : (
+          <p className="text-caption text-muted-foreground">{t("wizard.secret.refAllowed")}</p>
+        )}
         {sd.mode === "value" || sd.mode === "ref" ? (
           <Field label={sd.mode === "ref" ? t("wizard.secret.ref") : s.title} hint={sd.mode === "ref" ? t("wizard.secret.refHint") : t("wizard.secret.valueHint")} error={req(problems[`secret:${s.key}`], s.title)}>
             {(p) => (

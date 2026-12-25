@@ -30,10 +30,11 @@ type SessionBody struct {
 
 // MeUser is the caller.
 type MeUser struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	TimeZone string `json:"time_zone"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Email     string     `json:"email"`
+	TimeZone  string     `json:"time_zone"`
+	AwayUntil *time.Time `json:"away_until,omitempty" doc:"Until when deputies answer for the person; absent when not away"`
 }
 
 // MeTenant is the tenant of the session.
@@ -46,7 +47,7 @@ type MeTenant struct {
 
 func (a *API) sessionBody(p *authn.Principal) SessionBody {
 	b := SessionBody{
-		User:   MeUser{ID: ids.Format("usr", p.ID), Name: p.Name, Email: p.Email, TimeZone: p.TimeZone},
+		User:   MeUser{ID: ids.Format("usr", p.ID), Name: p.Name, Email: p.Email, TimeZone: p.TimeZone, AwayUntil: p.AwayUntil},
 		Tenant: MeTenant{ID: ids.Format("ten", p.Tenant), Slug: p.TenantSlug, Name: p.TenantName, Platform: p.PlatformTenant},
 		Roles:  p.Access.Roles(), SecondFactor: p.MFAState(), StepUpFresh: a.deps.Authn.Fresh(p), CSRF: p.CSRF,
 	}

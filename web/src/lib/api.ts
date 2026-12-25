@@ -4,6 +4,7 @@
 // confirmed their second factor or signed in again, so that a form is never lost.
 import type { components } from "./api.gen";
 import { arrayKeys } from "./arrays.gen";
+import { markHeld } from "./held";
 
 export type Schemas = components["schemas"];
 
@@ -53,6 +54,9 @@ export interface Hooks {
 }
 
 const hooks: Hooks = {};
+/** Asks the person for their authenticator before a sensitive action that the client cannot repeat by itself, such as a download. */
+export const askStepUp = (): Promise<void> => (hooks.stepUp ? hooks.stepUp() : Promise.resolve());
+
 export function setApiHooks(h: Hooks): void {
   Object.assign(hooks, h);
 }
@@ -185,6 +189,7 @@ export async function request<T>(method: string, path: string, opt: RequestOptio
     }
     if (!err) throw new ApiError(res.status, {});
     const isAuth = authPaths.includes(path) && method !== "DELETE";
+    if (err.code === "held") markHeld();
     if (opt.recover === false) throw err;
     if (err.code === "step_up_required" && !stepped && hooks.stepUp) {
       stepped = true;

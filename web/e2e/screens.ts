@@ -71,6 +71,42 @@ export async function resolveScreens(admin: Page, analyst: Page): Promise<Screen
   s.push({ name: "principals", path: "/principals", who: "analyst", ready: /Linked to/ }, { name: "principal-identities", path: "/principals/identities", who: "analyst", ready: /Accounts/ }, { name: "changes", path: "/changes?state=all", who: "analyst", ready: /State/ });
   if (change) s.push({ name: "change", path: `/changes/${change.id}`, who: "analyst", ready: /The plan/ });
   if (decision) s.push({ name: "decision", path: `/gateway/decisions/${decision.id}`, who: "analyst", ready: /How it was decided/ });
+  // Cases, owners, notifications, approvals and evidence, with the data that specs 11 to 14 created.
+  const kase = (await api(analyst, "GET", "/api/v1/cases?limit=1")).json.items[0];
+  const channels = (await api(admin, "GET", "/api/v1/notify/channels")).json as unknown as { id: string }[];
+  const bundle = (await api(analyst, "GET", "/api/v1/evidence/exports?limit=1")).json.items[0];
+  s.push(
+    { name: "cases", path: "/cases", who: "analyst", ready: /Waiting for me/ },
+    { name: "cases-all", path: "/cases?state=any", who: "analyst", ready: /Past the deadline/ },
+    { name: "case-settings-plans", path: "/cases/settings", who: "admin", ready: /One plan for each severity/ },
+    { name: "case-settings-rules", path: "/cases/settings/rules", who: "admin", ready: /Switching a rule off/ },
+    { name: "case-settings-rooms", path: "/cases/settings/rooms", who: "admin", ready: /A paging service sees the incident/ },
+    { name: "ownership", path: "/ownership", who: "analyst", ready: /What you answer for/ },
+    { name: "ownership-others", path: "/ownership/others", who: "analyst", ready: /Requests that wait for an answer|Nothing waits for others/ },
+    { name: "ownership-unowned", path: "/ownership/unowned", who: "analyst", ready: /Sources with sensitive data that nobody has accepted/ },
+    { name: "inbox", path: "/inbox", who: "analyst", ready: /Reading is personal/ },
+    { name: "settings-notifications", path: "/settings/notifications", who: "admin", ready: /What needs attention/ },
+    { name: "account-contacts", path: "/account/contacts", who: "admin", ready: /Addresses where datactl can reach you/ },
+    { name: "approvals", path: "/approvals", who: "analyst", ready: /Approved accesses/ },
+  );
+  if (kase) s.push({ name: "case", path: `/cases/${kase.id}`, who: "analyst", ready: /What datactl saw at the last look/ });
+  if (channels[0]) s.push({ name: "notification-channel", path: `/settings/notifications/${channels[0].id}`, who: "admin", ready: /What was sent through it/ });
+  if (bundle) {
+    s.push(
+      { name: "evidence", path: "/evidence", who: "analyst", ready: /Ask for a bundle/ },
+      { name: "evidence-bundle", path: `/evidence/${bundle.id}`, who: "analyst", ready: /What is inside/ },
+      { name: "evidence-keys", path: "/evidence/keys", who: "analyst", ready: /Keep every key/ },
+      { name: "evidence-check", path: "/evidence/check", who: "analyst", ready: /What the verdicts mean/ },
+    );
+  }
+  // Only an administrator of the platform can see the backups.
+  if ((await api(admin, "GET", "/api/v1/backups")).status === 200) {
+    s.push({ name: "settings-backups", path: "/settings/backups", who: "admin", ready: /How to make, check and rehearse backups/ });
+  }
+  if ((await api(admin, "GET", "/api/v1/installation/restore")).status === 200) {
+    s.push({ name: "settings-restore", path: "/settings/restore", who: "admin", ready: /This installation is not held|Held since/ });
+  }
+  s.push({ name: "settings-keys", path: "/settings/keys", who: "admin", ready: /read the fingerprint of each key/ }, { name: "settings-leave", path: "/settings/leave", who: "admin", ready: /datactl never runs these statements/ });
   void readState;
   return s;
 }

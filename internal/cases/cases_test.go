@@ -847,6 +847,30 @@ func TestPlansGiveNoticeBeforeTheyGetTighter(t *testing.T) {
 	}
 }
 
+// TestCasesAreFoundByWhatTheyAreLinkedTo is what a change page needs to show its cases: a filter on the link, and
+// nothing else matches.
+func TestCasesAreFoundByWhatTheyAreLinkedTo(t *testing.T) {
+	w := newWorld(t, company...)
+	w.agent("agent")
+	c := w.find("exposure")
+	if !strings.HasPrefix(c.Facts.Principal, "prn_") {
+		t.Errorf("a case that a rule opened does not name the account: %q", c.Facts.Principal)
+	}
+	change := ids.Format("chg", ids.New())
+	other := ids.Format("chg", ids.New())
+	w.admin.Must("POST", "/api/v1/cases/"+c.ID+"/links", map[string]any{"type": "change", "ref": change, "note": "repairs it"}, nil)
+
+	var page api.Page[cases.Case]
+	w.admin.Must("GET", "/api/v1/cases?link="+change, nil, &page)
+	if len(page.Items) != 1 || page.Items[0].ID != c.ID {
+		t.Errorf("the case linked to %s was not the only answer: %+v", change, page.Items)
+	}
+	w.admin.Must("GET", "/api/v1/cases?link="+other, nil, &page)
+	if len(page.Items) != 0 {
+		t.Errorf("a change that nothing is linked to listed %d cases", len(page.Items))
+	}
+}
+
 // TestSomebodyOutsideIsACaseOfItsOwn: a role of a partner has a permission of
 // its own on the payroll. Another partner has none that matters and reads it
 // only while everybody can.
@@ -891,5 +915,16 @@ func TestSomebodyOutsideIsACaseOfItsOwn(t *testing.T) {
 	estate.Edit("no reports@partner on payroll.csv")
 	if got := named(look(), "exposure.outside"); len(got) != 0 {
 		t.Errorf("after the permission ended, while everybody can still read it: %+v", got)
+	}
+	// The account page must not show a role that nobody can look into as one without members.
+	var list api.Page[access.PrincipalSummary]
+	w.admin.Must("GET", "/api/v1/principals?q=reports", nil, &list)
+	if len(list.Items) != 1 || list.Items[0].Members != "unknown" || !list.Items[0].Outside {
+		t.Fatalf("the partner in the list of accounts: %+v", list.Items)
+	}
+	var detail access.PrincipalDetail
+	w.admin.Must("GET", "/api/v1/principals/"+list.Items[0].ID, nil, &detail)
+	if !detail.MembersUnknown {
+		t.Errorf("the account page does not say that the members are unknown: %+v", detail)
 	}
 }

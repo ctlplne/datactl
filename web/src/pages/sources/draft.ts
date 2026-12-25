@@ -26,6 +26,8 @@ export interface Draft {
   quiet: QuietDraft[];
   budget: { max_concurrency: string; requests_per_second: string; bytes_per_second: string; statement_timeout_ms: string };
   version: number;
+  /** The settings as they were stored, to tell when an address that a credential belongs to has changed. */
+  stored?: Record<string, string>;
 }
 
 export function emptyDraft(d?: Schemas["Descriptor"]): Draft {
@@ -65,6 +67,7 @@ export function fromSource(s: Schemas["Source"], d?: Schemas["Descriptor"]): Dra
     environment: s.environment,
     site_id: s.site_id ?? "",
     settings: { ...base.settings, ...s.settings },
+    stored: { ...base.settings, ...s.settings },
     secrets,
     include: (s.scope.include ?? []).join("\n"),
     exclude: (s.scope.exclude ?? []).join("\n"),
@@ -116,6 +119,15 @@ export function toInput(d: Draft): Schemas["SourceInput"] {
   };
 }
 
+/**
+ * A stored credential belongs to the place it was given for. When a setting that binds it changes, the server asks for
+ * the credential again (`credential_required`); the form says so before saving.
+ */
+export function bindingChanged(d: Draft, desc: Schemas["Descriptor"] | undefined): boolean {
+  if (!d.stored) return false;
+  return (desc?.settings ?? []).some((s) => s.binds && (d.settings[s.key] ?? "") !== (d.stored?.[s.key] ?? ""));
+}
+
 export interface DraftProblems {
   [field: string]: string;
 }
@@ -131,6 +143,11 @@ export function validateDraft(d: Draft, desc: Schemas["Descriptor"] | undefined,
       const ok = sd?.mode === "keep" || (sd && sd.value.trim() !== "") || (!s.required);
       if (s.required && !ok && !(editing && sd?.mode === "keep")) connect[`secret:${s.key}`] = "required";
     } else if (s.required && !s.default && !(d.settings[s.key] ?? "").trim()) connect[`setting:${s.key}`] = "required";
+  }
+  if (editing && bindingChanged(d, desc)) {
+    for (const s of desc?.settings ?? []) {
+      if (s.secret && d.secrets[s.key]?.mode === "keep") connect[`secret:${s.key}`] = "binds";
+    }
   }
   for (const [k, v] of Object.entries(d.secrets)) {
     if (v.mode === "ref" && v.value.trim() && !/^(env:|file:)/.test(v.value.trim())) connect[`secret:${k}`] = "reference";

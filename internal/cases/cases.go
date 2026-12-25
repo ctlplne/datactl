@@ -125,6 +125,7 @@ type Facts struct {
 	AtLeast    bool      `json:"at_least,omitempty" doc:"Not everything could be counted; the numbers are a lower bound"`
 	Examples   []Example `json:"examples,omitempty"`
 	Alert      *Alert    `json:"alert,omitempty" doc:"The numbers behind the latest detection of activity"`
+	Principal  string    `json:"principal_id,omitempty" doc:"The account that a rule found, so that a person can open the explanation of its access"`
 }
 
 // Example is one thing a rule found.

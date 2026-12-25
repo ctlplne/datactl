@@ -168,6 +168,7 @@ type Filter struct {
 	Mine     bool
 	Overdue  bool
 	Nobody   bool
+	Link     string // an identifier that a case is linked to or whose goal it is, such as chg_… or obj_…
 	After    ids.UUID
 	Limit    int
 }
@@ -179,8 +180,10 @@ func (s *Service) List(ctx context.Context, p *authn.Principal, f Filter) ([]Cas
 	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT "+caseColumns+" FROM cases c WHERE "+visible+` AND ($5 = '' OR c.state = $5 OR $5 = 'unfinished' AND c.closed_at IS NULL) AND ($6 = '' OR c.kind = $6) AND ($7 = '' OR c.severity = $7)
 			AND ($8::uuid IS NULL OR c.source_id = $8) AND (NOT $9 OR c.closed_at IS NULL AND c.assignee = $1) AND (NOT $10 OR c.closed_at IS NULL AND c.state <> 'accepted' AND c.fix_by < $11) AND (NOT $12 OR c.closed_at IS NULL AND c.assignee IS NULL)
-			AND ($13::uuid IS NULL OR c.id < $13) ORDER BY c.id DESC LIMIT $14`,
-			p.ID.String(), all, sources, sites, f.State, f.Kind, f.Severity, text(f.Source), f.Mine, f.Overdue, s.now(), f.Nobody, text(f.After), f.Limit)
+			AND ($13::uuid IS NULL OR c.id < $13)
+			AND ($15 = '' OR EXISTS (SELECT 1 FROM case_links l WHERE l.case_id = c.id AND l.ref = $15) OR c.goal->>'object_id' = $15)
+			ORDER BY c.id DESC LIMIT $14`,
+			p.ID.String(), all, sources, sites, f.State, f.Kind, f.Severity, text(f.Source), f.Mine, f.Overdue, s.now(), f.Nobody, text(f.After), f.Limit, f.Link)
 		if err != nil {
 			return err
 		}
@@ -357,11 +360,12 @@ func (s *Service) Register(a *api.API) {
 		Mine     bool   `query:"mine" doc:"Only cases that wait for you"`
 		Overdue  bool   `query:"overdue"`
 		Nobody   bool   `query:"nobody" doc:"Only cases for which nobody could be asked"`
+		Link     string `query:"link" maxLength:"60" doc:"Only cases that are linked to this identifier, for example a change, or whose goal is this object"`
 	}
 	// People without any role still see the cases they were asked about.
 	api.Register(a, api.Op{ID: "list-cases", Method: http.MethodGet, Path: "/api/v1/cases", Tag: tag, SignedIn: true, Summary: "List cases", Description: "Within the caller's scope, and always those the caller was asked about."},
 		func(ctx context.Context, p *authn.Principal, in *listIn) (*body[api.Page[Case]], error) {
-			f := Filter{State: in.State, Kind: in.Kind, Severity: in.Severity, Mine: in.Mine, Overdue: in.Overdue, Nobody: in.Nobody, Limit: in.Limit.Limit + 1}
+			f := Filter{State: in.State, Kind: in.Kind, Severity: in.Severity, Mine: in.Mine, Overdue: in.Overdue, Nobody: in.Nobody, Link: in.Link, Limit: in.Limit.Limit + 1}
 			var err error
 			if in.Source != "" {
 				if f.Source, err = ids.Parse("src", in.Source); err != nil {

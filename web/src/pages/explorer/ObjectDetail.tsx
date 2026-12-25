@@ -1,6 +1,8 @@
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSession } from "@/auth/session";
 import { ObjectAccess } from "@/pages/access/ObjectAccess";
+import { CasesAbout } from "@/pages/cases/CasesAbout";
+import { ResponsiblePeople } from "@/pages/owners/ResponsiblePeople";
 import { DataTable, DefinitionList, StatusBadge, TierBadge, Time, labelFor, type Column } from "@/components/data";
 import { Banner, ErrorState, PageSkeleton } from "@/components/feedback";
 import { PageHeader } from "@/components/page";
@@ -86,6 +88,8 @@ export function ObjectDetail() {
           />
         </CardBody>
       </Card>
+      <ResponsiblePeople type="object" id={o.id} name={o.path} />
+      <CasesAbout refId={o.id} kind="object" />
       <Card>
         <CardHeader title={t("object.classes")} />
         <CardBody>

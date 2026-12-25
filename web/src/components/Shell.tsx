@@ -1,12 +1,14 @@
 
-import { Boxes, GitPullRequest, Home, KeyRound, Lock, LogOut, Menu, Network, ScrollText, Search, ShieldCheck, Tags, Users, X, UserRound } from "lucide-react";
+import { Boxes, ClipboardList, FileCheck2, GitPullRequest, Home, KeyRound, Lock, LogOut, Menu, Network, ScrollText, Search, Settings, ShieldCheck, Tags, UserCheck, Users, X, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "@/auth/session";
 import { api } from "@/lib/api";
 import { t } from "@/i18n";
+import { InboxBell } from "./InboxBell";
 import { Wordmark } from "./Brand";
+import { HeldBanner } from "./Held";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Banner } from "./feedback";
 import { ThemeToggle } from "./ThemeToggle";
@@ -26,12 +28,16 @@ export const navItems: NavItem[] = [
   { to: "/explore", label: t("nav.explore"), icon: Search, needs: ["inventory.read"] },
   { to: "/sources", label: t("nav.sources"), icon: Boxes, needs: ["sources.read"] },
   { to: "/principals", label: t("nav.access"), icon: KeyRound, needs: ["access.read"] },
+  { to: "/cases", label: t("nav.cases"), icon: ClipboardList, needs: [] },
+  { to: "/ownership", label: t("nav.ownership"), icon: UserCheck, needs: [] },
   { to: "/changes", label: t("nav.changes"), icon: GitPullRequest, needs: ["changes.read"] },
   { to: "/policies", label: t("nav.policies"), icon: ShieldCheck, needs: ["policies.read"] },
   { to: "/gateway", label: t("nav.gateway"), icon: Network, needs: ["policies.read", "agents.read", "decisions.read"] },
   { to: "/classification", label: t("nav.classification"), icon: Tags, needs: ["inventory.read"] },
   { to: "/people", label: t("nav.people"), icon: Users, needs: ["users.read", "services.read"] },
   { to: "/audit", label: t("nav.audit"), icon: ScrollText, needs: ["audit.read"] },
+  { to: "/evidence", label: t("nav.evidence"), icon: FileCheck2, needs: ["evidence.export"] },
+  { to: "/settings", label: t("nav.settings"), icon: Settings, needs: ["settings.manage", "platform.health", "platform.settings", "audit.read", "tenant.export"] },
 ];
 
 export function allowed(item: NavItem, can: (p: string) => boolean): boolean {
@@ -47,6 +53,19 @@ function OpenCount() {
     <span className="rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">
       {q.data?.next ? "99+" : n}
       <span className="sr-only"> {t("nav.changesOpen", { n: q.data?.next ? "99+" : n })}</span>
+    </span>
+  );
+}
+
+/** How many cases wait for this person: the ones where they are the one who is expected to act. */
+function CasesWaiting() {
+  const q = useQuery({ queryKey: ["cases-waiting"], queryFn: () => api.get<{ items: unknown[]; next?: string }>("/api/v1/cases", { mine: true, state: "unfinished", limit: 100 }), refetchInterval: 30_000, staleTime: 10_000 });
+  const n = q.data?.items.length ?? 0;
+  if (!n) return null;
+  return (
+    <span className="rounded-full bg-primary px-1.5 text-caption font-semibold text-primary-foreground">
+      {q.data?.next ? "99+" : n}
+      <span className="sr-only"> {t("nav.casesWaiting", { n: q.data?.next ? "99+" : n })}</span>
     </span>
   );
 }
@@ -74,6 +93,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
             <i.icon className="size-[18px] shrink-0" aria-hidden />
             <span className="flex-1">{i.label}</span>
             {i.to === "/changes" && ok ? <OpenCount /> : null}
+            {i.to === "/cases" ? <CasesWaiting /> : null}
             {!ok ? (
               <>
                 <Lock className="size-3.5" aria-hidden />
@@ -111,6 +131,7 @@ function AccountMenu() {
     { to: "/account", label: t("account.menu.profile") },
     { to: "/account/password", label: t("account.menu.password") },
     { to: "/account/factor", label: t("account.menu.factor") },
+    { to: "/account/contacts", label: t("ct.title") },
     { to: "/account/sessions", label: t("account.menu.sessions") },
     { to: "/account/tokens", label: t("account.menu.tokens") },
     { to: "/account/appearance", label: t("account.menu.appearance") },
@@ -119,7 +140,7 @@ function AccountMenu() {
     <div ref={ref} className="relative">
       <Button variant="ghost" aria-haspopup="true" aria-expanded={open} aria-controls="account-menu" onClick={() => setOpen(!open)}>
         <UserRound className="size-4" aria-hidden />
-        <span className="max-w-32 truncate">{session?.user.name}</span>
+        <span className="sr-only sm:not-sr-only sm:max-w-32 sm:truncate">{session?.user.name}</span>
       </Button>
       {open ? (
         <div id="account-menu" role="group" aria-label={t("account.menu")} className="absolute right-0 z-30 mt-1 w-64 rounded-panel border border-border bg-card p-1.5 shadow-lg">
@@ -190,6 +211,7 @@ export function Shell(): ReactNode {
             </Link>
           </div>
           <div className="ml-auto flex items-center gap-1">
+            <InboxBell />
             <ThemeToggle />
             <AccountMenu />
           </div>
@@ -209,6 +231,7 @@ export function Shell(): ReactNode {
           </div>
         ) : null}
         <main id="main" className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+          <HeldBanner />
           {!online ? (
             <div className="mb-4">
               <Banner tone="caution">{t("state.offline")}</Banner>

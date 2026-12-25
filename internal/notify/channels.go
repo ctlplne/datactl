@@ -821,6 +821,13 @@ func (s *Service) noteSuccess(ctx context.Context, tx db.Tx, channel ids.UUID) e
 	return err
 }
 
+// noteRefused records that a message reached nobody because every recipient was refused. It is not the server's fault, so
+// it does not count towards "failing", but the channel shows it as degraded with the reason until a message gets through.
+func (s *Service) noteRefused(ctx context.Context, tx db.Tx, channel ids.UUID, code, text string) error {
+	_, err := tx.Exec(ctx, `UPDATE notify_channels SET last_failure_at = $2, last_error_code = $3, last_error = $4 WHERE id = $1`, channel.String(), s.now(), code, clip(text, 300))
+	return err
+}
+
 func (s *Service) noteFailure(ctx context.Context, tx db.Tx, channel ids.UUID, code, text string) error {
 	_, err := tx.Exec(ctx, `UPDATE notify_channels SET consecutive_failures = consecutive_failures + 1, last_failure_at = $2, last_error_code = $3, last_error = $4 WHERE id = $1`,
 		channel.String(), s.now(), code, text)

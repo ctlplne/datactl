@@ -325,6 +325,23 @@ func TestNothingIsForgotten(t *testing.T) {
 	if got := reason(); got != "owned" {
 		t.Errorf("after accepting: %s", got)
 	}
+	// The person can read back their own away date; it is gone once they say they are back.
+	var me struct {
+		User struct {
+			AwayUntil *time.Time `json:"away_until"`
+		} `json:"user"`
+	}
+	dana.Must("PUT", "/api/v1/me/away", map[string]any{"until": time.Now().Add(90 * 24 * time.Hour)}, nil)
+	dana.Must("GET", "/api/v1/session", nil, &me)
+	if me.User.AwayUntil == nil {
+		t.Error("the session does not say until when the person is away")
+	}
+	dana.Must("PUT", "/api/v1/me/away", map[string]any{"until": nil}, nil)
+	me.User.AwayUntil = nil
+	dana.Must("GET", "/api/v1/session", nil, &me)
+	if me.User.AwayUntil != nil {
+		t.Errorf("back again, but the session says %v", me.User.AwayUntil)
+	}
 	until := w.now.Add(48 * time.Hour)
 	dana.Must("PUT", "/api/v1/me/away", map[string]any{"until": until}, nil)
 	if got := w.route("source", src); got.Owner == nil || got.Owner.AwayUntil == nil {

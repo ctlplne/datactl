@@ -5,7 +5,6 @@ import { DataTable, Time, type Column } from "@/components/data";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { Banner, EmptyState, InlineError } from "@/components/feedback";
 import { OneTimeSecret } from "@/components/OneTimeSecret";
-import { PageHeader } from "@/components/page";
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, request, type Page } from "@/lib/api";
 import { useGet, useWrite } from "@/lib/query";
@@ -119,7 +118,7 @@ export function SignInSettings() {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <PageHeader title={t("sso.title")} intro={t("sso.intro")} />
+      <p className="max-w-3xl text-body text-muted-foreground">{t("sso.intro")}</p>
       {test ? <TestPanel id={test} /> : null}
       <Card>
         <CardHeader title={t("sso.providers")} actions={<Button variant="primary" onClick={() => setAdding(true)}>{t("sso.add")}</Button>} />

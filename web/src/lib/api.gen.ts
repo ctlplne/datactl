@@ -4781,6 +4781,8 @@ export interface components {
             identities?: number;
             /** Format: int64 */
             objects?: number;
+            /** @description The account that a rule found, so that a person can open the explanation of its access */
+            principal_id?: string;
             /** Format: int64 */
             restricted?: number;
         };
@@ -4848,10 +4850,15 @@ export interface components {
             closes: string;
             enabled: boolean;
             id: string;
-            /** @description Chosen by the rule, or fixed by you */
-            severity: string;
+            /**
+             * @description The usual severity, or the one you fixed
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium" | "low";
             /** @description Somebody has set the severity */
             severity_fixed: boolean;
+            /** @description When the rule chooses another severity than the usual one. Empty when you fixed it */
+            severity_note?: string;
             title: string;
             /** @description When it opens a case */
             what: string;
@@ -6663,6 +6670,11 @@ export interface components {
             slug: string;
         };
         MeUser: {
+            /**
+             * Format: date-time
+             * @description Until when deputies answer for the person; absent when not away
+             */
+            away_until?: string;
             email: string;
             id: string;
             name: string;
@@ -7533,6 +7545,8 @@ export interface components {
              * @description The members could not be read since this time; those listed are the ones last known
              */
             members_unconfirmed_since?: string;
+            /** @description A group or role whose members datactl cannot see: an empty list of members does not mean that it has none */
+            members_unknown?: boolean;
             /** Format: int64 */
             more_groups?: number;
             /** Format: int64 */
@@ -12242,6 +12256,8 @@ export interface operations {
                 overdue?: boolean;
                 /** @description Only cases for which nobody could be asked */
                 nobody?: boolean;
+                /** @description Only cases that are linked to this identifier, for example a change, or whose goal is this object */
+                link?: string;
             };
             header?: never;
             path?: never;

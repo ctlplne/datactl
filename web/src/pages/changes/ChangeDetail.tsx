@@ -1,3 +1,4 @@
+import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -12,6 +13,7 @@ import { ApiError, api, type Schemas } from "@/lib/api";
 import { relative } from "@/lib/format";
 import { useGet } from "@/lib/query";
 import { t, type MessageKey } from "@/i18n";
+import { CasesAbout } from "@/pages/cases/CasesAbout";
 import { ChangeState } from "./Changes";
 
 type Change = Schemas["Change"];
@@ -117,14 +119,14 @@ export function ChangeDetail() {
             <div>
               <h3 className="mb-1 text-data font-semibold">{t("chg.plan.loses")}</h3>
               {plan.impact?.losses.length ? (
-                <ul className="list-disc pl-5 text-data">{plan.impact.losses.map((l, i) => <li key={i}>{t("chg.plan.loss", { who: l.principal.name, path: l.path, before: l.before, after: l.after })}</li>)}</ul>
+                <ul className="list-disc pl-5 text-data">{plan.impact.losses.map((l, i) => <li key={i}>{t("chg.plan.loss", { who: l.principal.name, path: l.path, before: l.before, after: l.after })} <PrincipalMarks p={l.principal} /></li>)}</ul>
               ) : <p className="text-data text-muted-foreground">{t("chg.plan.losesNone")}</p>}
               {plan.impact && !plan.impact.complete ? <p className="text-data text-caution">{t("chg.plan.losesIncomplete")}</p> : null}
             </div>
             <div>
               <h3 className="mb-1 text-data font-semibold">{t("chg.plan.keeps")}</h3>
               {plan.keeps.length ? (
-                <ul className="list-disc pl-5 text-data">{plan.keeps.map((k, i) => <li key={i}>{t("chg.plan.keep", { who: k.principal.name, state: k.state, path: k.path })}</li>)}</ul>
+                <ul className="list-disc pl-5 text-data">{plan.keeps.map((k, i) => <li key={i}>{t("chg.plan.keep", { who: k.principal.name, state: k.state, path: k.path })} <PrincipalMarks p={k.principal} /></li>)}</ul>
               ) : <p className="text-data text-muted-foreground">{t("chg.plan.keepsNone")}</p>}
             </div>
           </CardBody>
@@ -168,6 +170,8 @@ export function ChangeDetail() {
           ) : <p className="text-data text-muted-foreground">{t("chg.observed.none")}</p>}
         </CardBody>
       </Card>
+
+      <CasesAbout refId={c.id} kind="change" />
 
       <Card>
         <CardHeader title={t("chg.history")} />

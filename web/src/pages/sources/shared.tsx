@@ -111,6 +111,7 @@ export function CheckPanel({ result, checkedAt }: { result?: Schemas["CheckResul
       <Banner tone={result.ok ? "good" : "caution"} title={result.ok ? t("check.ok") : result.limited ? t("check.limited") : t("check.notOk")}>
         {result.limited && !result.ok ? <p>{t("check.limitedBody")}</p> : null}
         {result.error ? <p>{result.error.detail || result.error.code}</p> : null}
+        {result.error?.code === "host_refused" ? <p>{t("host.refused")}</p> : null}
         {checkedAt ? <p className="text-data text-muted-foreground">{t("check.when", { when: new Date(checkedAt).toLocaleString() })}</p> : null}
       </Banner>
       {r ? (

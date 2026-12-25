@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { account } from "./en/account";
 import { audit } from "./en/audit";
 import { access } from "./en/access";
+import { cases } from "./en/cases";
+import { owners } from "./en/owners";
+import { notify } from "./en/notify";
+import { evidence } from "./en/evidence";
+import { backup } from "./en/backup";
+import { leaving } from "./en/leaving";
 import { auth } from "./en/auth";
 import { classification } from "./en/classification";
 import { common, durations } from "./en/common";
@@ -14,7 +20,7 @@ import { sources } from "./en/sources";
 import { sso } from "./en/sso";
 import { en, t, tn } from "./index";
 
-const parts = { common, durations, auth, home, sources, explorer, policies, gateway, classification, people, account, audit, access, sso };
+const parts = { common, durations, auth, home, sources, explorer, policies, gateway, classification, people, account, audit, access, sso, cases, owners, notify, evidence, backup, leaving };
 
 describe("message catalogue", () => {
   it("has no key defined in two files, so that one screen cannot change another's words", () => {

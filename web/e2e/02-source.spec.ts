@@ -78,7 +78,7 @@ test.describe.serial("connect a source and see the first findings", () => {
 
   test("settings can be changed, and a change made by someone else is not lost", async ({ browser }) => {
     const url = page.url();
-    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("main").getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.getByText("Changing the address or account")).toBeVisible();
     // The stored password stays unless the person replaces it.
     await expect(page.getByRole("radio", { name: "Keep the stored value" })).toBeChecked();

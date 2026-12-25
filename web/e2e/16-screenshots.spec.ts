@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { BrowserContext, Page } from "@playwright/test";
 import { expect, setTheme, signedInContext, test } from "./helpers";
 import { resolveScreens } from "./screens";
@@ -7,16 +8,21 @@ import { resolveScreens } from "./screens";
 // Every screen with real data at three widths in both themes. The pictures are for people to look at, in web/.artifacts.
 const out = path.resolve(import.meta.dirname, "../.artifacts");
 const sizes = [
-  { w: 390, h: 844 },
+  { w: 375, h: 812 },
   { w: 768, h: 1024 },
   { w: 1440, h: 900 },
 ];
 
-test("screenshots of every screen at 390, 768 and 1440 pixels in light and dark", async ({ browser }) => {
-  test.setTimeout(1_200_000);
-  mkdirSync(out, { recursive: true });
-  const overflow: string[] = [];
-  const csp: string[] = [];
+// Taking and keeping the pictures costs minutes; ask for them with E2E_SCREENSHOTS=1. One test per width, so that a slow
+// machine loses one width to its time limit and not all of them, and each says what it found.
+test.skip(!process.env.E2E_SCREENSHOTS, "screenshots are taken only when E2E_SCREENSHOTS is set");
+for (const size of sizes) {
+  test(`screenshots of every screen at ${size.w} pixels in light and dark`, async ({ browser }) => {
+    test.setTimeout(1_800_000);
+    mkdirSync(out, { recursive: true });
+    const overflow: string[] = [];
+    const csp: string[] = [];
+    const axe: string[] = [];
   let screens = [] as Awaited<ReturnType<typeof resolveScreens>>;
   {
     const a = await signedInContext(browser, "admin");
@@ -29,7 +35,6 @@ test("screenshots of every screen at 390, 768 and 1440 pixels in light and dark"
     await a.close();
     await s.close();
   }
-  for (const size of sizes) {
     const ctxs: Record<string, BrowserContext> = {};
     const pages: Record<string, Page> = {};
     for (const who of ["admin", "analyst", "viewer"]) {
@@ -49,11 +54,17 @@ test("screenshots of every screen at 390, 768 and 1440 pixels in light and dark"
         await page.waitForTimeout(300);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         if (over > 1) overflow.push(`${sc.name} at ${size.w} (${theme}) is ${over}px wider than the screen`);
+        // The accessibility spec scans at 1440 pixels; the narrow layouts differ, so they are scanned here.
+        if (size.w < 1440) {
+          const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+          for (const v of result.violations) axe.push(`${sc.name} at ${size.w} (${theme}): ${v.id} ${v.help}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
+        }
         await page.screenshot({ path: path.join(out, `${sc.name}-${size.w}-${theme}.png`), fullPage: true });
       }
     }
     for (const c of Object.values(ctxs)) await c.close();
-  }
-  expect(csp, "the content security policy blocked something").toEqual([]);
-  expect(overflow).toEqual([]);
-});
+    expect.soft(csp, "the content security policy blocked something").toEqual([]);
+    expect.soft(overflow).toEqual([]);
+    expect(axe).toEqual([]);
+  });
+}

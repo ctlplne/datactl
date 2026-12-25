@@ -275,6 +275,12 @@ func TestMailPermanentAndTemporaryAnswersPerRecipient(t *testing.T) {
 	if d := w.delivery(id2); d.State != notify.Failed || d.ErrorCode != "smtp_recipient_refused" || d.Attempts != 1 {
 		t.Fatalf("%+v", d)
 	}
+	// Nobody got it: the channel does not look healthy, and says why, but it is not counted as failing.
+	var after struct{ Channels []notify.ChannelHealth }
+	w.admin.Must("GET", "/api/v1/notify/overview", nil, &after)
+	if h := after.Channels[0]; h.Status != "degraded" || !strings.Contains(h.LastError, "refused every recipient") {
+		t.Fatalf("a channel whose recipients were all refused looked like %+v", h)
+	}
 	// Only temporary answers are retried, then bounded.
 	s.mu.Lock()
 	s.rcptCode = map[string]int{"ok@halden.example": 451, "gone@halden.example": 450, "later@halden.example": 452}

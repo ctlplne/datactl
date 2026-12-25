@@ -1,3 +1,4 @@
+import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
@@ -9,6 +10,7 @@ import { PageHeader } from "@/components/page";
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Select, Textarea } from "@/components/ui";
 import { ApiError, api, type Schemas } from "@/lib/api";
 import { useGet, useList } from "@/lib/query";
+import { AskApprovalDialog } from "./Approvals";
 import { t, tn } from "@/i18n";
 
 
@@ -47,11 +49,12 @@ export function ObjectAccess({ objectId }: { objectId: string }) {
             {r.principal.name}
           </Link>
           <p className="text-caption text-muted-foreground">{labelFor("oa.kind", r.principal.kind)}{r.principal.email ? ` · ${r.principal.email}` : ""}</p>
+          <PrincipalMarks p={r.principal} />
         </div>
       ),
     },
     { key: "state", header: t("oa.col.state"), cell: (r) => <AccessState state={r.state} /> },
-    { key: "why", header: t("oa.col.why"), cell: (r) => <div className="max-w-md">{r.summary}{r.columns?.length ? <p className="text-caption text-muted-foreground">{r.columns.join(", ")}</p> : null}{r.conditions?.length ? <p className="text-caption text-muted-foreground">{r.conditions.join("; ")}</p> : null}</div> },
+    { key: "why", header: t("oa.col.why"), cell: (r) => <div className="max-w-md">{r.summary}{r.approval ? <p className="mt-1"><Badge tone="good">{t("ap.reader", { until: new Date(r.approval.until).toLocaleDateString(), name: r.approval.approved_by, reason: r.approval.reason })}</Badge></p> : null}{r.columns?.length ? <p className="text-caption text-muted-foreground">{r.columns.join(", ")}</p> : null}{r.conditions?.length ? <p className="text-caption text-muted-foreground">{r.conditions.join("; ")}</p> : null}</div> },
     { key: "paths", header: t("oa.col.paths"), hideBelow: "md", cell: (r) => tn("oa.paths", r.paths) },
     { key: "since", header: t("oa.col.since"), hideBelow: "lg", cell: (r) => <Time value={r.since} /> },
     { key: "used", header: t("oa.col.used"), hideBelow: "lg", cell: (r) => <Time value={r.last_used} /> },
@@ -105,7 +108,7 @@ function Chain({ path, who }: { path: Schemas["AccessPath"]; who: string }) {
         {s.inherits ? t("ex.chain.inherits") : t("ex.chain.noInherit")}
         {s.condition ? ` (${t("ex.chain.condition", { condition: s.condition })})` : ""}
       </span>,
-      <strong key={`n${i}`}>{s.group.name}</strong>,
+      <strong key={`n${i}`}>{s.group.name} <PrincipalMarks p={s.group} /></strong>,
     );
   });
   const g = path.grant;
@@ -150,6 +153,8 @@ export function AccessExplanation() {
   const { can } = useSession();
   const q = useGet<Schemas["AccessExplanation"]>(can("access.read") ? `/api/v1/objects/${id}/access/${encodeURIComponent(principal)}` : null, { action });
   const [proposing, setProposing] = useState<number | null>(null);
+  const [asking, setAsking] = useState(false);
+  const existing = useGet<{ items: Schemas["AccessApproval"][] }>(can("access.read") ? "/api/v1/access-approvals" : null, { object: id, principal });
   if (!can("access.read")) return <Denied permission="access.read" />;
   if (q.isPending) return <PageSkeleton />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -159,6 +164,7 @@ export function AccessExplanation() {
   return (
     <div className="grid gap-5">
       <PageHeader title={t("ex.title", { who, path: e.path })} intro={e.summary} crumbs={[{ to: `/explore/objects/${id}?tab=access`, label: t("ex.back") }]} actions={<AccessState state={e.state} />} />
+      <PrincipalMarks p={e.principal} explain />
       <Card>
         <CardHeader title={t("ex.paths")} description={t(`oa.action.${action as "read"}`)} />
         <CardBody className="grid gap-4">
@@ -206,7 +212,7 @@ export function AccessExplanation() {
               {f.others.length ? (
                 <>
                   <p className="text-data">{t("ex.fix.othersSome", { n: f.others.length })}</p>
-                  <ul className="mt-1 flex flex-wrap gap-1.5">{f.others.map((o) => <li key={o.id}><Badge tone="caution">{o.name}</Badge></li>)}</ul>
+                  <ul className="mt-1 flex flex-wrap gap-1.5">{f.others.map((o) => <li key={o.id}><Badge tone="caution">{o.name}</Badge> <PrincipalMarks p={o} /></li>)}</ul>
                 </>
               ) : (
                 <p className="text-data">{t("ex.fix.othersNone")}</p>
@@ -237,6 +243,26 @@ export function AccessExplanation() {
           ))}
         </CardBody>
       </Card>
+      {e.state !== "none" ? (
+        <Card>
+          <CardHeader title={t("ap.ask.button")} />
+          <CardBody className="grid gap-3">
+            {(() => {
+              const live = (existing.data?.items ?? []).find((a) => a.action === action && (a.state === "asked" || a.state === "approved"));
+              return live ? (
+                <p className="text-body">{live.state === "asked" ? t("ap.ask.existing.asked") : t("ap.ask.existing.approved", { until: new Date(live.until).toLocaleDateString() })}</p>
+              ) : (
+                <p className="text-body text-muted-foreground">{t("ap.ask.body", { account: who, action: t(`oa.action.${action as "read"}`).toLowerCase(), what: e.path })}</p>
+              );
+            })()}
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setAsking(true)}>{t("ap.ask.button")}</Button>
+              <Link to="/approvals" className="inline-flex h-10 items-center text-body text-primary underline underline-offset-2">{t("ap.ask.seeAll")}</Link>
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
+      {asking ? <AskApprovalDialog explanation={e} action={action} onClose={() => setAsking(false)} /> : null}
       {proposing !== null ? <ProposeDialog objectId={id} explanation={e} index={proposing} action={action} onClose={() => setProposing(null)} /> : null}
     </div>
   );

@@ -1,8 +1,10 @@
 import { lazy, Suspense, type ComponentType } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useSession } from "@/auth/session";
 import { PageSkeleton, ErrorState } from "@/components/feedback";
 import { Shell } from "@/components/Shell";
+import { HeldPage } from "@/components/Held";
+import { useHeld } from "@/lib/held";
 import { PageHeader } from "@/components/page";
 import { linkButtonClass } from "@/components/ui";
 import { Link } from "react-router-dom";
@@ -37,12 +39,19 @@ const DecisionDetail = page(() => import("@/pages/gateway/DecisionDetail"), "Dec
 const Classification = page(() => import("@/pages/classification/Classification"), "Classification");
 const People = page(() => import("@/pages/people/People"), "People");
 const Audit = page(() => import("@/pages/audit/Audit"), "Audit");
-const SignInSettings = page(() => import("@/pages/settings/SignInSettings"), "SignInSettings");
+const Cases = page(() => import("@/pages/cases/Cases"), "Cases");
+const Owners = page(() => import("@/pages/owners/Owners"), "Owners");
+const InboxPage = page(() => import("@/pages/inbox/Inbox"), "InboxPage");
+const Settings = page(() => import("@/pages/settings/Settings"), "Settings");
+const Evidence = page(() => import("@/pages/evidence/Evidence"), "Evidence");
+const Approvals = page(() => import("@/pages/access/Approvals"), "Approvals");
 const Account = page(() => import("@/pages/account/Account"), "Account");
 
 function Gate() {
   const { status, session } = useSession();
   const loc = useLocation();
+  const held = useHeld();
+  if (held) return <HeldPage />;
   if (status === "loading") {
     return (
       <div className="p-8">
@@ -63,6 +72,12 @@ function Gate() {
   }
   if (status === "pending") return <Navigate to={session?.second_factor === "enrollment_required" ? "/enroll" : "/factor"} replace />;
   return <Shell />;
+}
+
+/** Messages from the server name an object by /objects/<id>; the console keeps objects under the explorer. */
+function ToExplore() {
+  const { id = "" } = useParams();
+  return <Navigate to={`/explore/objects/${id}`} replace />;
 }
 
 function NotFound() {
@@ -92,6 +107,15 @@ export function App() {
           <Route path="explore/objects/:id" element={<ObjectDetail />} />
           <Route path="explore/objects/:id/access/:principal" element={<AccessExplanation />} />
           <Route path="principals/*" element={<Principals />} />
+          <Route path="approvals" element={<Approvals />} />
+          <Route path="cases/*" element={<Cases />} />
+          <Route path="ownership/*" element={<Owners />} />
+          <Route path="inbox" element={<InboxPage />} />
+          <Route path="settings/*" element={<Settings />} />
+          <Route path="evidence/*" element={<Evidence />} />
+          <Route path="objects/:id" element={<ToExplore />} />
+          <Route path="agents/:id" element={<Navigate to="/gateway/agents" replace />} />
+          <Route path="destinations/:id" element={<Navigate to="/gateway/destinations" replace />} />
           <Route path="changes" element={<Changes />} />
           <Route path="changes/:id" element={<ChangeDetail />} />
           <Route path="sources" element={<Sources />} />
@@ -107,7 +131,6 @@ export function App() {
           <Route path="classification/*" element={<Classification />} />
           <Route path="people/*" element={<People />} />
           <Route path="audit/*" element={<Audit />} />
-          <Route path="settings/sign-in" element={<SignInSettings />} />
           <Route path="account/*" element={<Account />} />
           <Route path="*" element={<NotFound />} />
         </Route>

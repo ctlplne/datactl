@@ -3,6 +3,9 @@ export const access = {
   "nav.changes": "Changes",
   "nav.changesOpen": "{n} open",
 
+  "pm.unknown": "Members not known",
+  "pm.outside": "Another organisation",
+  "pm.unknownHelp": "The source does not say who belongs to it, so it stands for everybody in it. It is not an empty group.",
   "oa.tab.details": "Details",
   "oa.tab.access": "Who can reach this",
   "oa.nav": "Object sections",

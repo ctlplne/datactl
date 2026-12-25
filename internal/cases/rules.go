@@ -38,19 +38,20 @@ type Rule struct {
 	Title    string `json:"title"`
 	What     string `json:"what" doc:"When it opens a case"`
 	Closes   string `json:"closes" doc:"What closes the case"`
-	Severity string `json:"severity" doc:"Chosen by the rule, or fixed by you"`
+	Severity string `json:"severity" enum:"critical,high,medium,low" doc:"The usual severity, or the one you fixed"`
+	Note     string `json:"severity_note,omitempty" doc:"When the rule chooses another severity than the usual one. Empty when you fixed it"`
 	Enabled  bool   `json:"enabled"`
 	Fixed    bool   `json:"severity_fixed" doc:"Somebody has set the severity"`
 }
 
 var rules = []Rule{
-	{ID: ruleEveryone, Title: "Everybody can read sensitive data", What: "Confidential or restricted data can be read by everybody at the source, or by anybody on the network.", Closes: "A fresh look shows that nobody unnamed can read it any more.", Severity: "by reach and sensitivity"},
-	{ID: ruleOutside, Title: "Somebody outside can read sensitive data", What: "An account, role or group of another organisation can read confidential or restricted data at the source.", Closes: "A fresh look shows that they cannot read it any more.", Severity: "by sensitivity"},
+	{ID: ruleEveryone, Title: "Everybody can read sensitive data", What: "Confidential or restricted data can be read by everybody at the source, or by anybody on the network.", Closes: "A fresh look shows that nobody unnamed can read it any more.", Severity: "medium", Note: "Medium; high when restricted data can be read, critical when anybody without signing in can read it."},
+	{ID: ruleOutside, Title: "Somebody outside can read sensitive data", What: "An account, role or group of another organisation can read confidential or restricted data at the source.", Closes: "A fresh look shows that they cannot read it any more.", Severity: "medium", Note: "Medium; high when restricted data can be read."},
 	{ID: ruleAgent, Title: "An AI agent can read restricted data", What: "An account that belongs to an AI agent can read restricted data directly at the source, past the gateway.", Closes: "A fresh look shows that the agent cannot read it any more.", Severity: "high"},
 	{ID: ruleNew, Title: "More people can read restricted data", What: "Permissions that appeared since the last look give identities access to restricted data they did not have before.", Closes: "A person decides that it was intended, or the access is taken away.", Severity: "medium"},
 	{ID: ruleUnowned, Title: "Sensitive data has no owner", What: "Nobody has accepted responsibility for sensitive data in a source.", Closes: "Somebody accepts it.", Severity: "medium"},
-	{ID: ruleCoverage, Title: "datactl can no longer see a source", What: "A source cannot be read, many of its objects vanished at once, or it was not looked at for a long time.", Closes: "The source is read again.", Severity: "by sensitivity"},
-	{ID: ruleChange, Title: "A change did not end as planned", What: "A change at a provider is partial, failed or could not be confirmed.", Closes: "The change is taken back, or a person accepts what is left.", Severity: "high or medium"},
+	{ID: ruleCoverage, Title: "datactl can no longer see a source", What: "A source cannot be read, many of its objects vanished at once, or it was not looked at for a long time.", Closes: "The source is read again.", Severity: "medium", Note: "Medium; higher when the source holds more sensitive data."},
+	{ID: ruleChange, Title: "A change did not end as planned", What: "A change at a provider is partial, failed or could not be confirmed.", Closes: "The change is taken back, or a person accepts what is left.", Severity: "high", Note: "High when the change failed; medium when it only could not be confirmed."},
 	{ID: ruleBlocked, Title: "An agent keeps trying something that is blocked", What: "The gateway blocked the same agent for the same reason at least 10 times within an hour.", Closes: "A person decides what it was.", Severity: "medium"},
 }
 
@@ -98,7 +99,7 @@ func (s *Service) Rules(ctx context.Context, p *authn.Principal) ([]Rule, error)
 			x := set[out[i].ID]
 			out[i].Enabled = x.enabled
 			if x.severity != "" {
-				out[i].Severity, out[i].Fixed = x.severity, true
+				out[i].Severity, out[i].Fixed, out[i].Note = x.severity, true, ""
 			}
 		}
 		return nil
@@ -267,8 +268,8 @@ func things(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-func (l *look) factsOf(sum *access.Sum) Facts {
-	f := Facts{Objects: sum.Restricted + sum.Confidential, Restricted: sum.Restricted, AtLeast: !sum.Complete}
+func (l *look) factsOf(sum *access.Sum, account ids.UUID) Facts {
+	f := Facts{Principal: ids.Format("prn", account), Objects: sum.Restricted + sum.Confidential, Restricted: sum.Restricted, AtLeast: !sum.Complete}
 	for _, e := range sum.Examples {
 		f.Examples = append(f.Examples, Example{"object", e.Object, e.Path + " (" + e.Tier + "): " + e.Summary})
 	}
@@ -299,7 +300,7 @@ func (l *look) everyone(ctx context.Context) error {
 				severity = "critical"
 			}
 		}
-		l.add(signal{key: ruleEveryone + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleEveryone, kind: "exposure", severity: severity, target: "source", targetID: l.source, facts: l.factsOf(sum),
+		l.add(signal{key: ruleEveryone + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleEveryone, kind: "exposure", severity: severity, target: "source", targetID: l.source, facts: l.factsOf(sum, p.ID),
 			title:   who + " can read " + things(n, "sensitive object") + " in " + l.name,
 			summary: fmt.Sprintf("%d restricted and %d confidential objects can be read through %s. Look at the ways that lead there and end those that nobody needs.", sum.Restricted, sum.Confidential, p.Name)})
 	}
@@ -328,7 +329,7 @@ func (l *look) outside(ctx context.Context) error {
 		if p.Opaque() {
 			who += ", and the source does not say who uses it"
 		}
-		l.add(signal{key: ruleOutside + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleOutside, kind: "exposure", severity: severity, target: "source", targetID: l.source, facts: l.factsOf(sum),
+		l.add(signal{key: ruleOutside + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleOutside, kind: "exposure", severity: severity, target: "source", targetID: l.source, facts: l.factsOf(sum, p.ID),
 			title:   "Somebody outside can read " + things(n, "sensitive object") + " in " + l.name,
 			summary: fmt.Sprintf("%s can read %d restricted and %d confidential objects. %s. If that is agreed, have somebody responsible approve it; otherwise end it.", p.Name, sum.Restricted, sum.Confidential, who)})
 	}
@@ -374,7 +375,7 @@ func (l *look) agents(ctx context.Context) error {
 		if name == "" {
 			name = p.Name
 		}
-		l.add(signal{key: ruleAgent + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleAgent, kind: "exposure", severity: "high", target: "source", targetID: l.source, facts: l.factsOf(sum),
+		l.add(signal{key: ruleAgent + "/" + l.source.String() + "/" + p.ID.String(), rule: ruleAgent, kind: "exposure", severity: "high", target: "source", targetID: l.source, facts: l.factsOf(sum, p.ID),
 			title:   "The agent " + name + " can read " + things(sum.Restricted, "restricted object") + " in " + l.name,
 			summary: "It signs in as " + p.Name + " and reads the source directly, so no policy at the gateway applies. End the ways it does not need. If it needs one, have somebody responsible approve that access."})
 	}

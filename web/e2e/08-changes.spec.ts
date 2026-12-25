@@ -63,7 +63,7 @@ test.describe.serial("a reader through nested groups, to a verified change", () 
     await expect(ap.getByRole("heading", { name: "Account for changes" })).toBeVisible();
     await expect(ap.getByText("Not ready: changes cannot be made at this source yet")).toBeVisible();
     await expect(ap.getByText("CREATE ROLE datactl_change")).toBeVisible();
-    await ap.getByRole("link", { name: "Settings", exact: true }).click();
+    await ap.getByRole("main").getByRole("link", { name: "Settings", exact: true }).click();
     // The account for changes is its own section, apart from the account that scans.
     await expect(ap.getByText("Optional. Leave it empty to keep this source read-only.")).toBeVisible();
     await ap.getByLabel(/^Account for changes/).fill("datactl_change");

@@ -257,10 +257,12 @@ func (s *Service) record(ctx context.Context, j *jobs.Job, w *work, o outcome) e
 			if err := s.noteSuccess(ctx, tx, chID); err != nil {
 				return err
 			}
-		} else if o.code != "smtp_recipient_refused" {
-			if err := s.noteFailure(ctx, tx, chID, o.code, o.text); err != nil {
+		} else if o.code == "smtp_recipient_refused" {
+			if err := s.noteRefused(ctx, tx, chID, o.code, o.text); err != nil {
 				return err
 			}
+		} else if err := s.noteFailure(ctx, tx, chID, o.code, o.text); err != nil {
+			return err
 		}
 		note := o.text
 		if o.accepted && refused > 0 {

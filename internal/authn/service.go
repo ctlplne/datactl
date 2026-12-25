@@ -118,7 +118,8 @@ type Principal struct {
 	Name           string
 	Email          string
 	TimeZone       string
-	ServiceKind    string // worker, gateway, agent, application, integration or endpoint
+	AwayUntil      *time.Time // when the person is back; only while it lies ahead
+	ServiceKind    string     // worker, gateway, agent, application, integration or endpoint
 	Site           ids.UUID
 
 	Session     ids.UUID // set for cookie sessions
@@ -211,12 +212,15 @@ func (s *Service) attempt(ctx context.Context, key []byte, failure bool) error {
 func (s *Service) loadUser(ctx context.Context, tx db.Tx, p *Principal) error {
 	var status string
 	err := tx.QueryRow(ctx, `
-		SELECT t.slug, t.name, t.is_platform, u.display_name, u.email, u.time_zone, u.status,
+		SELECT t.slug, t.name, t.is_platform, u.display_name, u.email, u.time_zone, u.status, u.away_until,
 		       EXISTS (SELECT 1 FROM user_totp m WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL)
 		FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`, p.ID.String()).
-		Scan(&p.TenantSlug, &p.TenantName, &p.PlatformTenant, &p.Name, &p.Email, &p.TimeZone, &status, &p.MFAEnrolled)
+		Scan(&p.TenantSlug, &p.TenantName, &p.PlatformTenant, &p.Name, &p.Email, &p.TimeZone, &status, &p.AwayUntil, &p.MFAEnrolled)
 	if db.IsNoRows(err) || err == nil && status != "active" {
 		return ErrUnauthorized
+	}
+	if p.AwayUntil != nil && !p.AwayUntil.After(time.Now()) {
+		p.AwayUntil = nil
 	}
 	if err != nil {
 		return err

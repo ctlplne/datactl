@@ -3234,6 +3234,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "principal_id": {
+            "description": "The account that a rule found, so that a person can open the explanation of its access",
+            "type": "string"
+          },
           "restricted": {
             "format": "int64",
             "type": "integer"
@@ -3451,12 +3455,22 @@
             "type": "string"
           },
           "severity": {
-            "description": "Chosen by the rule, or fixed by you",
+            "description": "The usual severity, or the one you fixed",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
             "type": "string"
           },
           "severity_fixed": {
             "description": "Somebody has set the severity",
             "type": "boolean"
+          },
+          "severity_note": {
+            "description": "When the rule chooses another severity than the usual one. Empty when you fixed it",
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -9705,6 +9719,11 @@
       "MeUser": {
         "additionalProperties": false,
         "properties": {
+          "away_until": {
+            "description": "Until when deputies answer for the person; absent when not away",
+            "format": "date-time",
+            "type": "string"
+          },
           "email": {
             "type": "string"
           },
@@ -12712,6 +12731,10 @@
             "description": "The members could not be read since this time; those listed are the ones last known",
             "format": "date-time",
             "type": "string"
+          },
+          "members_unknown": {
+            "description": "A group or role whose members datactl cannot see: an empty list of members does not mean that it has none",
+            "type": "boolean"
           },
           "more_groups": {
             "format": "int64",
@@ -21595,6 +21618,17 @@
             "schema": {
               "description": "Only cases for which nobody could be asked",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only cases that are linked to this identifier, for example a change, or whose goal is this object",
+            "explode": false,
+            "in": "query",
+            "name": "link",
+            "schema": {
+              "description": "Only cases that are linked to this identifier, for example a change, or whose goal is this object",
+              "maxLength": 60,
+              "type": "string"
             }
           }
         ],

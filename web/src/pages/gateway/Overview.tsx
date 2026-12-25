@@ -6,8 +6,10 @@ import { Denied, EmptyState, ErrorState, ListSkeleton, NeedsRole } from "@/compo
 import { Badge, Button, Card, CardBody, CardHeader, linkButtonClass } from "@/components/ui";
 import { type Page, type Schemas } from "@/lib/api";
 import { useGet } from "@/lib/query";
-import { t } from "@/i18n";
+import { t, tn } from "@/i18n";
+import { copiesOf } from "@/lib/backup";
 import { DeployDialog } from "./DeployDialog";
+import { GroupDialog, MoveDialog } from "./Groups";
 
 type Group = Schemas["GatewayGroup"];
 type Rollout = Schemas["Rollout"];
@@ -20,6 +22,8 @@ export function Overview() {
   const { can } = useSession();
   const groups = useGet<Page<Group>>(can("policies.read") ? "/api/v1/gateway-groups" : null, undefined, { refetchInterval: 15000 });
   const rollouts = useGet<Page<Rollout>>(can("policies.read") ? "/api/v1/policy-rollouts" : null);
+  const [editing, setEditing] = useState<"new" | Schemas["GatewayGroup"] | null>(null);
+  const [moving, setMoving] = useState<Schemas["Gateway"] | null>(null);
   const [deploy, setDeploy] = useState<{ group: Group; rollback?: Rollout } | null>(null);
   if (!can("policies.read")) return <Denied permission="policies.read" />;
   const rcols: Column<Rollout>[] = [
@@ -50,6 +54,7 @@ export function Overview() {
           <h2 id="groups-h" className="text-title font-semibold">{t("gw.groups")}</h2>
           <p className="text-data text-muted-foreground">{t("gw.groups.intro")}</p>
         </div>
+        {can("policies.deploy") ? <div><Button onClick={() => setEditing("new")}>{t("gg.new.button")}</Button></div> : null}
         {groups.isPending ? <Card><ListSkeleton rows={3} cols={3} /></Card> : null}
         {groups.error ? <Card><ErrorState error={groups.error} onRetry={() => groups.refetch()} compact /></Card> : null}
         {(groups.data?.items ?? []).map((g) => (
@@ -59,6 +64,7 @@ export function Overview() {
               actions={
                 <>
                   <Badge tone={g.mode === "enforce" ? "good" : g.mode === "coach" ? "info" : "caution"}>{t(`mode.${g.mode}`)}</Badge>
+                  {can("policies.deploy") ? <Button size="sm" aria-label={t("gg.change.label", { name: g.name })} onClick={() => setEditing(g)}>{t("gg.change.button")}</Button> : null}
                   {can("policies.deploy") && g.policy_id && g.revision ? (
                     <Button size="sm" onClick={() => setDeploy({ group: g })}>
                       {t("gw.group.deploy")}
@@ -96,6 +102,7 @@ export function Overview() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-medium">{gw.name}</p>
                           <span className="flex flex-wrap items-center gap-2">
+                            {can("policies.deploy") && (groups.data?.items.length ?? 0) > 1 ? <Button size="sm" variant="ghost" aria-label={t("gg.move.label", { name: gw.name })} onClick={() => setMoving(gw)}>{t("gg.move.button")}</Button> : null}
                             <Badge tone={protectionTone(gw.protection)}>{t(`gw.protection.${gw.protection as "protected"}`)}</Badge>
                             <Badge tone={gw.current ? "good" : "caution"}>{gw.current ? t("gw.gateway.current") : t("gw.gateway.behind")}</Badge>
                             {gw.record_gap ? <Badge tone="bad">{t("gw.gateway.gap")}</Badge> : null}
@@ -107,6 +114,7 @@ export function Overview() {
                           {gw.address ? ` · ${gw.address}` : ""}
                         </p>
                         {gw.record_gap ? <p className="mt-1 text-caption text-destructive">{t("gw.gateway.gapHelp")}</p> : null}
+                        {gw.copies.length > 1 || gw.copies.some((c) => c.gone) ? <Copies copies={gw.copies} /> : null}
                       </li>
                     ))}
                   </ul>
@@ -119,6 +127,8 @@ export function Overview() {
           {t("gw.enrolBody")} <Link to="/people/services" className="text-primary underline underline-offset-2">{t("gw.enrol")}</Link>
         </p>
       </section>
+      {editing ? <GroupDialog group={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onDone={() => groups.refetch()} /> : null}
+      {moving ? <MoveDialog gateway={moving} groups={groups.data?.items ?? []} onClose={() => setMoving(null)} onDone={() => groups.refetch()} /> : null}
       <Card>
         <CardHeader title={t("gw.rollouts")} />
         <DataTable rows={rollouts.data?.items ?? []} columns={rcols} rowKey={(r) => r.id} caption={t("gw.rollouts")} loading={rollouts.isPending} error={rollouts.error} onRetry={() => rollouts.refetch()} empty={<EmptyState title={t("gw.rollouts.empty")} />} />
@@ -135,6 +145,31 @@ export function Overview() {
           rollback={!!deploy.rollback}
         />
       ) : null}
+    </div>
+  );
+}
+
+function Copies({ copies }: { copies: Schemas["Copy"][] }) {
+  const c = copiesOf(copies);
+  return (
+    <div className="mt-2 grid gap-2">
+      <p className="text-data font-medium">
+        {tn("gw.copies", c.total)}
+        {c.behind ? `, ${tn("gw.copies.behind", c.behind)}` : ""}
+        {c.silent ? `, ${tn("gw.copies.silent", c.silent)}` : ""}
+      </p>
+      <ul className="grid gap-1.5">
+        {copies.map((x) => (
+          <li key={x.id} className="rounded-control bg-muted/50 px-3 py-2 text-caption">
+            <span className="flex flex-wrap items-center gap-2">
+              <Badge>{x.id}</Badge>
+              {x.gone ? <Badge tone={x.waiting ? "bad" : "caution"}>{t("gw.copy.gone")}</Badge> : <Badge tone={x.current ? "good" : "caution"}>{x.current ? t("gw.gateway.current") : t("gw.gateway.behind")}</Badge>}
+              <span>{t("gw.gateway.version", { v: x.version })} · {t("gw.gateway.sequence", { n: x.sequence })} · {x.waiting ? t("gw.copy.waiting", { n: x.waiting }) : t("gw.copy.nothingWaiting")} · {t("gw.gateway.contact")}: <Time value={x.heartbeat_at} relativeToo /></span>
+            </span>
+            {x.gone && x.waiting ? <span className="mt-1 block text-destructive">{t("gw.copy.lostHelp", { n: x.waiting })}</span> : x.gone ? <span className="mt-1 block text-muted-foreground">{t("gw.copy.goneHelp")}</span> : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

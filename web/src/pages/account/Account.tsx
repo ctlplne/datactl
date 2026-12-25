@@ -14,6 +14,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, Input } fro
 import { ApiError, api, type Page, type Schemas } from "@/lib/api";
 import { useGet, useWrite } from "@/lib/query";
 import { t } from "@/i18n";
+import { Contacts } from "./Contacts";
 import { EnrollFlow } from "@/pages/auth/EnrollFlow";
 
 export function Account() {
@@ -26,6 +27,7 @@ export function Account() {
           { to: "/account", label: t("account.menu.profile"), end: true },
           { to: "/account/password", label: t("account.menu.password") },
           { to: "/account/factor", label: t("account.menu.factor") },
+          { to: "/account/contacts", label: t("ct.title") },
           { to: "/account/sessions", label: t("account.menu.sessions") },
           { to: "/account/tokens", label: t("account.menu.tokens") },
           { to: "/account/appearance", label: t("account.menu.appearance") },
@@ -35,6 +37,7 @@ export function Account() {
         <Route index element={<Profile />} />
         <Route path="password" element={<Password />} />
         <Route path="factor" element={<Factor />} />
+        <Route path="contacts" element={<Contacts />} />
         <Route path="sessions" element={<Sessions />} />
         <Route path="tokens" element={<Tokens />} />
         <Route path="appearance" element={<Appearance />} />

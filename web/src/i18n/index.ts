@@ -15,8 +15,14 @@ import { account } from "./en/account";
 import { audit } from "./en/audit";
 import { access } from "./en/access";
 import { sso } from "./en/sso";
+import { cases } from "./en/cases";
+import { owners } from "./en/owners";
+import { notify } from "./en/notify";
+import { evidence } from "./en/evidence";
+import { backup } from "./en/backup";
+import { leaving } from "./en/leaving";
 
-export const en = { ...common, ...durations, ...auth, ...home, ...sources, ...explorer, ...policies, ...gateway, ...classification, ...people, ...account, ...audit, ...access, ...sso } as const;
+export const en = { ...common, ...durations, ...auth, ...home, ...sources, ...explorer, ...policies, ...gateway, ...classification, ...people, ...account, ...audit, ...access, ...sso, ...cases, ...owners, ...notify, ...evidence, ...backup, ...leaving } as const;
 
 export type MessageKey = keyof typeof en;
 type PluralBase<K> = K extends `${infer B}_one` ? B : never;

@@ -69,8 +69,8 @@ export default async function globalSetup(): Promise<void> {
   const work = mkdtempSync(path.join(os.tmpdir(), "datactl-e2e-"));
   const bin = path.join(work, "bin");
   mkdirSync(bin);
-  console.log("e2e: building datactl and datactl-lab");
-  execFileSync("go", ["build", "-o", bin, "./cmd/datactl", "./cmd/datactl-lab"], { cwd: root, stdio: "inherit" });
+  console.log("e2e: building datactl, datactl-lab and datactl-verify");
+  execFileSync("go", ["build", "-o", bin, "./cmd/datactl", "./cmd/datactl-lab", "./cmd/datactl-verify"], { cwd: root, stdio: "inherit" });
   const pg = postgresBin();
   const env = { ...process.env, PATH: `${pg}${path.delimiter}${process.env.PATH ?? ""}` };
 

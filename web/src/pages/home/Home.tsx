@@ -31,6 +31,64 @@ function Stat({ label, value, help, to }: { label: string; value: number | strin
 const tierOrder = ["restricted", "confidential", "internal", "public"] as const;
 const tierBar: Record<string, string> = { restricted: "bg-risk-critical", confidential: "bg-risk-medium", internal: "bg-info", public: "bg-muted-foreground" };
 
+/** Where the platform administrator finds the backups, and the restore while the installation is held. */
+function HomeHeld() {
+  const { can } = useSession();
+  const q = useQuery({ queryKey: ["installation"], queryFn: () => api.get<Schemas["Installation"]>("/api/v1/installation"), enabled: can("platform.settings"), refetchInterval: 30_000 });
+  const b = useQuery({ queryKey: ["backups"], queryFn: () => api.get<Schemas["Backups"]>("/api/v1/backups"), enabled: can("platform.health"), refetchInterval: 60_000 });
+  return (
+    <>
+      {q.data?.held ? <Banner tone="caution" title={t("rs.title")} actions={<Link to="/settings/restore" className={linkButtonClass("primary", "sm")}>{t("held.bannerLink")}</Link>}>{t("held.homeBody")}</Banner> : null}
+      {b.data && !b.data.protected ? <Banner tone="bad" title={t("bk.unprotected")} actions={<Link to="/settings/backups" className={linkButtonClass("secondary", "sm")}>{t("bk.title")}</Link>}>{b.data.problems[0] ?? t("bk.unprotectedBody")}</Banner> : null}
+    </>
+  );
+}
+
+function NeedsYou() {
+  const { can } = useSession();
+  const cases = useQuery({ queryKey: ["cases-waiting"], queryFn: () => api.get<Page<unknown>>("/api/v1/cases", { mine: true, state: "unfinished", limit: 100 }), refetchInterval: 30_000 });
+  const owners = useQuery({ queryKey: ["owners-waiting"], queryFn: () => api.get<Page<unknown>>("/api/v1/stewardships", { user: "me", status: "proposed", limit: 100 }), refetchInterval: 30_000 });
+  const changes = useQuery({ queryKey: ["changes-proposed"], enabled: can("changes.approve"), queryFn: () => api.get<Page<unknown>>("/api/v1/changes", { state: "proposed", limit: 100 }), refetchInterval: 30_000 });
+  const approvals = useQuery({ queryKey: ["approvals-asked"], enabled: can("changes.approve") && can("access.read"), queryFn: () => api.get<Page<unknown>>("/api/v1/access-approvals", { state: "asked", limit: 100 }), refetchInterval: 30_000 });
+  const channels = useQuery({ queryKey: ["channels-failing"], enabled: can("settings.manage"), queryFn: () => api.get<Schemas["NotifyOverview"]>("/api/v1/notify/overview"), refetchInterval: 30_000 });
+  const rows = [
+    { key: "cases", n: cases.data?.items.length ?? 0, to: "/cases?mine=true" },
+    { key: "owners", n: owners.data?.items.length ?? 0, to: "/ownership" },
+    { key: "changes", n: changes.data?.items.length ?? 0, to: "/changes?state=proposed" },
+    { key: "approvals", n: approvals.data?.items.length ?? 0, to: "/approvals?state=asked" },
+    { key: "channels", n: channels.data?.channels.filter((c) => c.status === "failing").length ?? 0, to: "/settings/notifications" },
+  ] as const;
+  const live = rows.filter((r) => r.n > 0);
+  return (
+    <Card>
+      <CardHeader title={t("home.me")} description={t("home.me.intro")} />
+      <CardBody className="p-0">
+        {live.length === 0 ? (
+          <div className="p-5">
+            <p className="flex items-center gap-2 text-body font-medium">
+              <CheckCircle2 className="size-5 text-primary" aria-hidden />
+              {t("home.me.none")}
+            </p>
+            <p className="mt-1 text-data text-muted-foreground">{t("home.me.noneBody")}</p>
+          </div>
+        ) : (
+          <ul aria-label={t("home.me.list")}>
+            {live.map((r) => (
+              <li key={r.key} className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4 last:border-0">
+                <div className="min-w-0 flex-1">
+                  <p className="text-body font-semibold">{tn(`home.me.${r.key}`, r.n)}</p>
+                  <p className="mt-0.5 text-data text-muted-foreground">{t(`home.me.${r.key}Why`)}</p>
+                </div>
+                <Link to={r.to} className={linkButtonClass("primary", "sm")}>{t(`home.me.${r.key}Action`)}</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
 export function Home() {
   const { can } = useSession();
   const q = useQuery({ queryKey: ["overview"], queryFn: () => api.get<Schemas["Overview"]>("/api/v1/overview"), refetchInterval: 30_000 });
@@ -45,6 +103,8 @@ export function Home() {
       <PageHeader title={t("home.title")} intro={t("home.intro")} />
       {q.error ? <Banner tone="caution" actions={<Button size="sm" onClick={() => q.refetch()}>{t("action.retry")}</Button>}>{t("state.staleHome")}</Banner> : null}
       {empty ? <FirstSteps overview={o} /> : null}
+      <HomeHeld />
+      <NeedsYou />
       <Card>
         <CardHeader title={t("home.attention")} />
         <CardBody className="p-0">

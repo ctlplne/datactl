@@ -6,6 +6,7 @@ import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { CopyButton, DataTable, LoadMore, StatusBadge, Time, type Column } from "@/components/data";
 import { Banner, Denied, EmptyState, ErrorState, InlineError, NeedsRole, PageSkeleton } from "@/components/feedback";
 import { PageHeader, Tabs } from "@/components/page";
+import { ResponsiblePeople } from "@/pages/owners/ResponsiblePeople";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardBody, CardHeader, Field, ScrollRegion, Select, Textarea, linkButtonClass } from "@/components/ui";
 import { ApiError, api, type Page, type Schemas } from "@/lib/api";
@@ -129,6 +130,7 @@ function Overview({ s, reload }: { s: Source; reload: () => void }) {
           {s.alert?.detail ? <p className="text-data text-muted-foreground">{s.alert.detail}</p> : null}
         </Banner>
       ) : null}
+      <ResponsiblePeople type="source" id={s.id} name={s.name} />
       <Card>
         <CardHeader title={t("source.coverage")} description={t("coverage.help")} />
         <CardBody className="grid gap-4">
@@ -421,7 +423,7 @@ function ScanHistory({ s }: { s: Source }) {
         <div>
           <StatusBadge status={x.status} />
           {typeof (x.counts as Record<string, unknown>).access_incomplete === "string" ? <p className="mt-1 max-w-xs text-caption text-caution">{t("scan.accessGap")}: {String((x.counts as Record<string, unknown>).access_incomplete)}</p> : null}
-          {x.error ? <p className="mt-1 max-w-xs text-caption text-muted-foreground">{x.error.code === "incomplete_coverage" ? t("scan.error.incomplete_coverage") : `${t("scan.error", { code: x.error.code })} ${x.error.detail}`}</p> : null}
+          {x.error ? <p className="mt-1 max-w-xs text-caption text-muted-foreground">{x.error.code === "host_refused" ? `${x.error.detail} ${t("host.refused")}` : x.error.code === "incomplete_coverage" ? t("scan.error.incomplete_coverage") : `${t("scan.error", { code: x.error.code })} ${x.error.detail}`}</p> : null}
         </div>
       ),
     },

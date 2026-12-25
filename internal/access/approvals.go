@@ -129,7 +129,7 @@ func (s *Service) changed(ctx context.Context, tx db.Tx, tenant, source ids.UUID
 	return s.Changed(ctx, tx, tenant, source)
 }
 
-const approvalColumns = `a.id::text, a.source_id::text, a.principal_id::text, p.kind, p.name, p.email, a.object_id::text, o.path, a.action, a.reason, a.until, a.state,
+const approvalColumns = `a.id::text, a.source_id::text, a.principal_id::text, p.kind, p.name, p.email, COALESCE(p.attributes->>'members',''), COALESCE(p.attributes->>'outside',''), a.object_id::text, o.path, a.action, a.reason, a.until, a.state,
 	COALESCE((SELECT display_name FROM users u WHERE u.id = a.asked_by), ''), a.asked_at, COALESCE((SELECT display_name FROM users u WHERE u.id = a.decided_by), ''), a.decided_at, a.decision_note,
 	COALESCE((SELECT display_name FROM users u WHERE u.id = a.ended_by), ''), a.ended_at, a.end_note`
 
@@ -138,10 +138,12 @@ const approvalFrom = ` FROM access_approvals a JOIN principals p ON p.id = a.pri
 func scanApproval(r interface{ Scan(...any) error }) (Approval, error) {
 	var a Approval
 	var id, source, principal, object string
-	pr := &Principal{}
-	if err := r.Scan(&id, &source, &principal, &pr.Kind, &pr.Name, &pr.Email, &object, &a.Path, &a.Action, &a.Reason, &a.Until, &a.State, &a.AskedBy, &a.AskedAt, &a.DecidedBy, &a.DecidedAt, &a.DecideNote, &a.EndedBy, &a.EndedAt, &a.EndNote); err != nil {
+	pr := &Principal{Attributes: map[string]string{}}
+	var members, outside string
+	if err := r.Scan(&id, &source, &principal, &pr.Kind, &pr.Name, &pr.Email, &members, &outside, &object, &a.Path, &a.Action, &a.Reason, &a.Until, &a.State, &a.AskedBy, &a.AskedAt, &a.DecidedBy, &a.DecidedAt, &a.DecideNote, &a.EndedBy, &a.EndedAt, &a.EndNote); err != nil {
 		return a, err
 	}
+	pr.Attributes["members"], pr.Attributes["outside"] = members, outside
 	var u, src, obj ids.UUID
 	if err := parseIDs(map[*ids.UUID]string{&u: id, &src: source, &pr.ID: principal, &obj: object}); err != nil {
 		return a, err

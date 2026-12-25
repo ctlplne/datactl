@@ -188,3 +188,25 @@ export async function inviteViaUi(page: Page, admin: Person, p: Person, roles: s
   await secret.getByRole("button", { name: "Done" }).click();
   return link;
 }
+
+/** Gives a person one more role, the way an administrator does it on the People page. */
+export async function addRole(admin: Page, adminPerson: Person, name: string, role: string): Promise<void> {
+  await admin.goto("/people");
+  await admin.getByRole("button", { name: `Roles: ${name}` }).click();
+  const d = admin.getByRole("dialog", { name: new RegExp(`Roles of ${name}`) });
+  await d.getByRole("button", { name: "Add a role" }).click();
+  await d.getByLabel("Role", { exact: true }).last().selectOption({ label: role });
+  await d.getByRole("button", { name: "Save roles" }).click();
+  await confirmStepUp(admin, adminPerson);
+  await expect(admin.getByText("Roles saved.")).toBeVisible();
+}
+
+/** Runs a full scan of the first source and waits until it is done, as an administrator does from the source page. */
+export async function scanSource(admin: Page, source = "Halden app database"): Promise<void> {
+  await admin.goto("/sources");
+  await admin.getByRole("link", { name: source }).click();
+  await admin.getByRole("button", { name: "Start a scan" }).click();
+  await admin.getByRole("dialog").getByRole("button", { name: "Start the scan" }).click();
+  await expect(admin.getByRole("heading", { name: "Scan progress" })).toBeVisible();
+  await expect(admin.getByRole("heading", { name: "Scan progress" })).toBeHidden({ timeout: 120_000 });
+}

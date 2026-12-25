@@ -1,3 +1,4 @@
+import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useState } from "react";
 import { Link, Route, Routes, useParams, useSearchParams } from "react-router-dom";
 import { useSession } from "@/auth/session";
@@ -33,7 +34,7 @@ function Overview({ identities }: { identities?: boolean }) {
   return (
     <div>
       <PageHeader title={t("pr.title")} intro={t("pr.intro")} />
-      <Tabs label={t("pr.nav")} items={[{ to: "/principals", label: t("pr.tab.accounts"), end: true }, { to: "/principals/identities", label: t("pr.tab.identities") }]} />
+      <Tabs label={t("pr.nav")} items={[{ to: "/principals", label: t("pr.tab.accounts"), end: true }, { to: "/principals/identities", label: t("pr.tab.identities") }, { to: "/approvals", label: t("ap.tab.approvals") }]} />
       {identities ? <Identities /> : <Accounts />}
     </div>
   );
@@ -50,7 +51,7 @@ function Accounts() {
       sticky: true,
       cell: (p) => (
         <div className="min-w-40">
-          <Link to={`/principals/${encodeURIComponent(p.id)}`} className="font-medium text-primary underline-offset-2 hover:underline">{p.name}</Link>
+          <Link to={`/principals/${encodeURIComponent(p.id)}`} className="font-medium text-primary underline-offset-2 hover:underline">{p.name}</Link> <PrincipalMarks p={p} />
           <p className="text-caption text-muted-foreground">{p.email}{p.ended_at ? ` · ${t("pr.ended")}` : ""}{p.enabled === false ? ` · ${t("pr.disabled")}` : ""}</p>
         </div>
       ),
@@ -95,7 +96,7 @@ function PrincipalPage({ reach }: { reach?: boolean }) {
   const base = `/principals/${encodeURIComponent(id)}`;
   return (
     <div className="grid gap-5">
-      <PageHeader title={p.name} intro={`${p.kind} · ${p.source_name}${p.email ? ` · ${p.email}` : ""}`} crumbs={[{ to: "/principals", label: t("pr.back") }]} actions={<>{p.ended_at ? <Badge>{t("pr.ended")}</Badge> : null}{p.enabled === false ? <Badge tone="caution">{t("pr.disabled")}</Badge> : null}</>} />
+      <PageHeader title={p.name} intro={`${p.kind} · ${p.source_name}${p.email ? ` · ${p.email}` : ""}`} crumbs={[{ to: "/principals", label: t("pr.back") }]} actions={<><PrincipalMarks p={{ outside: p.outside, members_unknown: p.members_unknown }} />{p.ended_at ? <Badge>{t("pr.ended")}</Badge> : null}{p.enabled === false ? <Badge tone="caution">{t("pr.disabled")}</Badge> : null}</>} />
       <Tabs label={p.name} items={[{ to: base, label: t("pr.tab.detail"), end: true }, { to: `${base}/objects`, label: t("pr.tab.reach") }]} />
       <Card>
         <CardHeader title={t("pr.identity")} actions={can("ownership.manage") ? <Button size="sm" onClick={() => setLinking(true)}>{p.identity_id ? t("pr.identity.change") : t("pr.identity.link")}</Button> : <NeedsRole permission="ownership.manage" />} />
@@ -117,7 +118,7 @@ function StepList({ title, empty, items, who }: { title: string; empty: string; 
         <ul className="grid gap-1.5">
           {items.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center gap-2 text-body">
-              <Link to={`/principals/${encodeURIComponent(s[who].id)}`} className="font-medium text-primary underline-offset-2 hover:underline">{s[who].name}</Link>
+              <Link to={`/principals/${encodeURIComponent(s[who].id)}`} className="font-medium text-primary underline-offset-2 hover:underline">{s[who].name}</Link> <PrincipalMarks p={s[who]} />
               <span className="text-caption text-muted-foreground">{s.inherits ? t("pr.inherits") : t("pr.noInherit")} · {t("pr.since", { when: new Date(s.since).toLocaleDateString() })}{s.condition ? ` · ${s.condition}` : ""}</span>
               {s.removable ? <Badge tone="info">{t("pr.removable")}</Badge> : null}
             </li>
@@ -137,7 +138,7 @@ function Memberships({ p }: { p: Schemas["PrincipalDetail"] }) {
           {p.more_groups ? <p className="text-caption text-muted-foreground">{t("pr.more", { n: p.more_groups })}</p> : null}
         </div>
         <div>
-          <StepList title={t("pr.members")} empty={t("pr.noneMembers")} items={p.members} who="member" />
+          <StepList title={t("pr.members")} empty={p.members_unknown ? t("pm.unknownHelp") : t("pr.noneMembers")} items={p.members} who="member" />
           {p.more_members ? <p className="text-caption text-muted-foreground">{t("pr.more", { n: p.more_members })}</p> : null}
         </div>
       </CardBody>

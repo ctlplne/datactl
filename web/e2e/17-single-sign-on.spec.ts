@@ -82,7 +82,7 @@ test.describe.serial("single sign-on in the console", () => {
 
   test("an empty page explains itself and has no accessibility violations in either theme", async () => {
     await page.goto("/settings/sign-in");
-    await expect(page.getByRole("heading", { level: 1, name: "Sign-in" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign-in" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByText("No identity provider yet.")).toBeVisible();
     await axeScan(page, "sign-in settings, empty (light)");
     await setTheme(page, "dark");
