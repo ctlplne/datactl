@@ -174,7 +174,7 @@ func (in *Instance) adopt(ctx context.Context, data, admin string) (bool, error)
 	first, _, _ := strings.Cut(string(b), "\n")
 	pid, err := strconv.Atoi(strings.TrimSpace(first))
 	if err != nil || pid <= 1 || !alive(pid) {
-		return false, nil // PostgreSQL replaces a stale file itself
+		return false, nil //nolint:nilerr // PostgreSQL replaces a stale or unreadable file itself
 	}
 	for end := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		c, cancel := context.WithTimeout(ctx, 3*time.Second)

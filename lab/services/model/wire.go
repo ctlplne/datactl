@@ -245,12 +245,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rq *request, rp 
 	if rp.kind == kindToolCall {
 		frags = chunk(rp.toolArgs, 7)
 	}
-	aborted := func(i int) bool {
+	aborted := func(i int) {
 		if rp.kind == kindReset && i >= rp.abortAt {
 			capture.ResetConn(r)
 			panic(http.ErrAbortHandler)
 		}
-		return false
 	}
 	each := func(fn func(i int, d string)) bool {
 		for i, d := range frags {

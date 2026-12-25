@@ -27,8 +27,9 @@ fmt: ## Fail when any Go file needs formatting
 vet:
 	$(GO) vet ./...
 
-lint: fmt vet ## Run formatting, vet and golangci-lint
+lint: fmt vet ## Run formatting, vet and golangci-lint, also for Linux
 	GOTOOLCHAIN=$(LINT_TOOLCHAIN) golangci-lint run --allow-parallel-runners ./...
+	GOOS=linux CGO_ENABLED=0 GOTOOLCHAIN=$(LINT_TOOLCHAIN) golangci-lint run --allow-parallel-runners ./...
 
 ledgers: ## Validate the qualification ledgers
 	$(GO) run ./cmd/datactl-qual check

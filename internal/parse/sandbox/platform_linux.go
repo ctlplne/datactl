@@ -58,15 +58,28 @@ func landlockFSMask(abi int) uint64 {
 	return mask
 }
 
-// applyKernelSandbox restricts the whole process. Landlock and seccomp apply
-// to one thread, so the Go runtime's AllThreadsSyscall is used to cover every
-// thread, including those started later.
+// applyKernelSandbox restricts the whole process. Landlock applies to one
+// thread, so the Go runtime's AllThreadsSyscall covers every thread, including
+// those started later. That call does not exist in programs built with cgo;
+// such builds get the system call filter only, which the kernel itself spreads
+// to all threads.
 func applyKernelSandbox() []string {
+	runtime.LockOSThread() // the filter is installed from the thread that gave up privileges
+	defer runtime.UnlockOSThread()
 	var tokens []string
-	if _, _, e := syscall.AllThreadsSyscall6(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0); e == 0 {
-		tokens = append(tokens, "no_new_privs")
-	} else {
-		return tokens // without it neither filter below may be installed
+	all := true
+	if _, _, e := syscall.AllThreadsSyscall6(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0); e != 0 {
+		all = false
+		if unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != nil {
+			return tokens // without it neither filter below may be installed
+		}
+	}
+	tokens = append(tokens, "no_new_privs")
+	if !all {
+		if seccompDenySockets() {
+			tokens = append(tokens, "seccomp_sockets")
+		}
+		return tokens
 	}
 	abi, _, e := syscall.Syscall(sysLandlockCreateRuleset, 0, 0, landlockCreateRulesetVersion)
 	if e == 0 && int(abi) >= 1 {
@@ -80,7 +93,7 @@ func applyKernelSandbox() []string {
 			size = 16
 			net = true
 		}
-		fd, _, e := syscall.Syscall(sysLandlockCreateRuleset, uintptr(unsafe.Pointer(&attr[0])), uintptr(size), 0)
+		fd, _, e := syscall.Syscall(sysLandlockCreateRuleset, uintptr(unsafe.Pointer(&attr[0])), uintptr(size), 0) //nolint:gosec // the kernel interface takes a pointer to attr, kept alive below
 		runtime.KeepAlive(attr)
 		if e == 0 {
 			// No rules are added: every handled access is denied.
@@ -136,9 +149,11 @@ func seccompDenySockets() bool {
 		{Code: bpfRET | bpfK, Jt: 0, Jf: 0, K: retErrno},
 	}
 	fp := unix.SockFprog{Len: uint16(len(prog)), Filter: &prog[0]}
-	_, _, e := syscall.AllThreadsSyscall6(syscall.SYS_PRCTL, unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&fp)), 0, 0, 0)
+	// With this flag the kernel applies the filter to every thread or to none
+	// and names a thread it could not change.
+	bad, _, e := syscall.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&fp))) //nolint:gosec // the kernel interface takes a pointer to fp, kept alive below
 	runtime.KeepAlive(prog)
-	return e == 0
+	return e == 0 && bad == 0
 }
 
 var _ = os.Getpid

@@ -201,9 +201,10 @@ func TestSessionSettingsAndConnectionLimit(t *testing.T) {
 
 	ref := refOf(t, s, "table:public/big")
 	var wg sync.WaitGroup
-	stop := make(chan struct{})
+	stop, stopped := make(chan struct{}), make(chan struct{})
 	maxSeen := 0
 	go func() {
+		defer close(stopped)
 		for {
 			select {
 			case <-stop:
@@ -229,6 +230,7 @@ func TestSessionSettingsAndConnectionLimit(t *testing.T) {
 	}
 	wg.Wait()
 	close(stop)
+	<-stopped
 	if maxSeen == 0 || maxSeen > 2 {
 		t.Fatalf("connections seen at once: %d, want 1..2", maxSeen)
 	}
