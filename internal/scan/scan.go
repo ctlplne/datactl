@@ -28,6 +28,7 @@ import (
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/netx"
 	"github.com/ctlplne/datactl/internal/parse"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // JobKind is the queue name of a scan.
@@ -242,7 +243,7 @@ func (x *Executor) secrets(tenant ids.UUID, src Source) func(context.Context, st
 			return "", nil
 		}
 		if s.Reference != "" {
-			return ResolveReference(s.Reference)
+			return secretref.Resolve(s.Reference)
 		}
 		var out []byte
 		err := x.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {

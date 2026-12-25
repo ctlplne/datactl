@@ -274,15 +274,3 @@ func TestCancelledScanStops(t *testing.T) {
 		t.Fatalf("a cancelled scan listed %d objects", n)
 	}
 }
-
-func TestSecretReferences(t *testing.T) {
-	t.Setenv("DATACTL_TEST_SECRET", "s3cret")
-	if v, err := scan.ResolveReference("env:DATACTL_TEST_SECRET"); err != nil || v != "s3cret" {
-		t.Fatalf("env reference: %q %v", v, err)
-	}
-	for _, r := range []string{"env:DATACTL_MISSING_SECRET", "file:relative", "vault:x", "plain"} {
-		if _, err := scan.ResolveReference(r); err == nil {
-			t.Errorf("reference %q resolved", r)
-		}
-	}
-}

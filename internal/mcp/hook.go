@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 // Direction is the way a message travels.
@@ -37,6 +39,10 @@ type Event struct {
 	Dir  Direction
 	Msg  *Message
 	Conn Info
+	// Scope is unique per intercepted connection. A request and its answer
+	// share it, also on stateless connections that have no session ID, so a
+	// hook can pair them by Scope and message id.
+	Scope string
 }
 
 // Hook sees every message crossing a Conn, in both directions. It is how a
@@ -207,12 +213,16 @@ func Intercept(c Conn, role Role, h Hook) Conn {
 	if role == RoleClient {
 		hc.in, hc.out = ToClient, ToServer
 	}
+	hc.scope = strconv.FormatUint(scopes.Add(1), 36)
 	hc.ctx, hc.stop = context.WithCancel(context.Background())
 	return hc
 }
 
+var scopes atomic.Uint64
+
 type hookConn struct {
 	Conn
+	scope   string
 	h       Hook
 	in, out Direction
 	ctx     context.Context
@@ -270,7 +280,7 @@ func (h *hookConn) pump() {
 			return
 		}
 		go func() {
-			v := run(ctx, h.h, &Event{Dir: h.in, Msg: m, Conn: h.Info()})
+			v := run(ctx, h.h, &Event{Dir: h.in, Msg: m, Conn: h.Info(), Scope: h.scope})
 			s.mu.Lock()
 			if s.state == 0 {
 				s.state = 1
@@ -397,7 +407,7 @@ func (h *hookConn) Recv(ctx context.Context) (*Message, error) {
 }
 
 func (h *hookConn) Send(ctx context.Context, m *Message) error {
-	v := run(ctx, h.h, &Event{Dir: h.out, Msg: m, Conn: h.Info()})
+	v := run(ctx, h.h, &Event{Dir: h.out, Msg: m, Conn: h.Info(), Scope: h.scope})
 	switch v.kind {
 	case vPass:
 		return h.Conn.Send(ctx, m)

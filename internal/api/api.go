@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -165,6 +166,7 @@ func New(mux *http.ServeMux, deps Deps) *API {
 	cfg.CreateHooks = nil // no $schema links in bodies
 	cfg.Info.Description = "Every console feature is available here. Errors are problem documents with a stable code. " +
 		"Send an Idempotency-Key header with POST requests that create or change something to make retries safe."
+	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer())
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"token":   {Type: "http", Scheme: "bearer", Description: "API token (dctl_api_…) or service token (dctl_svc_…)"},
 		"session": {Type: "apiKey", In: "cookie", Name: "__Host-datactl", Description: "Console session. Unsafe methods also need the X-CSRF-Token header."},
@@ -180,6 +182,29 @@ func New(mux *http.ServeMux, deps Deps) *API {
 		e.Register(a)
 	}
 	return a
+}
+
+// schemaNamer keeps short schema names and adds the package name when two
+// packages use the same type name. Registration order is fixed, so the names
+// are stable between builds.
+func schemaNamer() func(t reflect.Type, hint string) string {
+	taken := map[string]reflect.Type{}
+	return func(t reflect.Type, hint string) string {
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		name := huma.DefaultSchemaNamer(t, hint)
+		if prev, ok := taken[name]; !ok || prev == t || t.Name() == "" {
+			taken[name] = t
+			return name
+		}
+		pkg := t.PkgPath()
+		pkg = pkg[strings.LastIndex(pkg, "/")+1:]
+		if pkg == "" {
+			return name
+		}
+		return strings.ToUpper(pkg[:1]) + pkg[1:] + name
+	}
 }
 
 // OpenAPI returns the generated document.

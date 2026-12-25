@@ -1,56 +1,130 @@
+# The small decision contract: a support agent summarises one delegated order
+# with an approved local model. Every row of the contract has a case.
 cases:
-  - name: order summary fields only
+  - name: look up the delegated order
+    request:
+      action: tool.call
+      channel: gateway.mcp
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, resource_match: match, destinations: [dst_orders, dst_local_model]}
+      destination: {id: dst_orders, kind: tool, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+      content: {inspection: complete, fields: [], classes: []}
+    outcome: allow
+    codes: [allowed_by_rule]
+  - name: another order is refused before retrieval
+    request:
+      action: tool.call
+      channel: gateway.mcp
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, resource_match: mismatch, destinations: [dst_orders, dst_local_model]}
+      destination: {id: dst_orders, kind: tool, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+      content: {inspection: complete, fields: [], classes: []}
+    outcome: deny
+    codes: [resource_mismatch]
+  - name: a tool without a bound resource is refused
+    request:
+      action: tool.call
+      channel: gateway.mcp
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, resource_match: unknown, destinations: [dst_orders, dst_local_model]}
+      destination: {id: dst_orders, kind: tool, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+      content: {inspection: complete, fields: [], classes: []}
+    outcome: deny
+    codes: [unknown_fact, resource_mismatch]
+  - name: the tool result is reduced to the summary fields
     request:
       action: tool.result
-      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      channel: gateway.mcp
+      subject: {kind: agent, id: svc_support}
       purpose: order_support
-      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
-      content: {fields: [order.status, order.shipment_window]}
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, resource_match: match}
+      destination: {id: svc_support, kind: application, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+      content: {fields: [order.status, customer.address]}
     outcome: allow_with_obligations
     codes: [allowed_by_rule]
-  - name: a customer email is more than the summary
+  - name: the local model receives the minimised record
     request:
-      action: tool.result
-      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
       purpose: order_support
-      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
-      content: {fields: [order.status, customer.email]}
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, destinations: [dst_orders, dst_local_model]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+      content: {fields: [order.status, customer.address]}
+    outcome: allow_with_obligations
+    codes: [allowed_by_rule]
+  - name: an unapproved destination is refused
+    request:
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, destinations: [dst_orders, dst_local_model, dst_other]}
+      destination: {id: dst_other, kind: model, trust: unapproved, provider: null, account_type: business, region: us, locality: external}
     outcome: deny
-    codes: [no_matching_rule]
+    codes: [destination_unapproved]
+  - name: an approved destination outside the delegation is refused
+    request:
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, destinations: [dst_orders]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+    outcome: deny
+    codes: [destination_unapproved]
+  - name: an unfamiliar attachment is refused
+    request:
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: valid, purpose: order_support, destinations: [dst_orders, dst_local_model]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+      content: {inspection: uninspectable}
+    outcome: deny
+    codes: [content_uninspectable]
   - name: no delegation
     request:
-      action: tool.result
-      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
       purpose: order_support
-      content: {fields: [order.status]}
+      delegation: {status: missing}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
     outcome: deny
     codes: [delegation_missing]
+  - name: expired delegation
+    request:
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
+      purpose: order_support
+      delegation: {grant_id: gnt_1, status: expired, destinations: [dst_local_model]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
+    outcome: deny
+    codes: [delegation_expired]
   - name: revoked delegation
     request:
-      action: tool.result
-      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
       purpose: order_support
-      delegation: {grant_id: grt_1, status: revoked}
-      content: {fields: [order.status]}
+      delegation: {grant_id: gnt_1, status: revoked, destinations: [dst_local_model]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
     outcome: deny
-    codes: [delegation_missing]
-  - name: another tenant's order
+    codes: [delegation_revoked]
+  - name: a delegation of another agent
     request:
-      action: tool.result
-      subject: {kind: agent, id: agt_support, groups: [support-agents]}
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
       purpose: order_support
-      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
-      resources:
-        - {ref: tbl_orders, kind: table, source: src_orders, classes: [personal.email], tier: internal, tenant_match: false}
-      content: {fields: [order.status]}
+      delegation: {grant_id: gnt_1, status: mismatch, destinations: [dst_local_model]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
     outcome: deny
-    codes: [tenant_mismatch]
-  - name: content that reports no field names is unknown
+    codes: [delegation_mismatch]
+  - name: another purpose finds no rule
     request:
-      action: tool.result
-      subject: {kind: agent, id: agt_support, groups: [support-agents]}
-      purpose: order_support
-      delegation: {grant_id: grt_1, status: valid, purpose: order_support}
-      content: {fields: []}
+      action: model.submit
+      subject: {kind: agent, id: svc_support}
+      purpose: marketing
+      delegation: {grant_id: gnt_1, status: valid, purpose: marketing, destinations: [dst_local_model]}
+      destination: {id: dst_local_model, kind: model, trust: approved, provider: null, account_type: business, region: eu, locality: local}
     outcome: deny
     codes: [no_matching_rule]

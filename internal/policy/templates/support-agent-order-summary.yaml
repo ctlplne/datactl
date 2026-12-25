@@ -1,50 +1,161 @@
 # Support agent order summary.
 #
-# An AI support agent acting for a customer-support task may release three
-# fields and nothing else: the order status, the shipment window and the public
-# product description. Anything wider is refused. The agent must hold a valid
-# delegation, and may only touch resources of the customer's own tenant.
+# An AI support agent may look up one order that a person delegated to it, and
+# may give a model inside your control only what a summary needs: the order
+# status, the shipment window and the public product description. Everything
+# else is removed before it leaves the gateway. Requests without a valid
+# delegation, for another order, to another destination or with content nobody
+# could inspect are refused before anything is sent.
 schema: datactl.policy/v1
 id: support-agent-order-summary
 title: Support agent order summary
 revision: 1
-sets:
-  groups:
-    support_agents: [support-agents]
 rules:
-  - id: agent-needs-valid-delegation
-    title: An agent acts only with a valid delegation
+  - id: delegation-missing
+    title: An agent needs a delegation
     tier: guardrail
     effect: deny
     code: delegation_missing
     owner: platform-security
-    reason: The agent has no valid delegation for this task.
-    alternative: Ask the person to start the task again so a delegation is issued.
+    reason: The agent has no delegation for this task.
+    alternative: Ask the person to start the task, so that a task grant is issued.
     match:
       all:
         - {fact: subject.kind, op: eq, value: agent}
-        - {fact: delegation.status, op: ne, value: valid}
+        - {fact: delegation.status, op: eq, value: missing}
 
-  - id: no-other-tenant
-    title: Never another customer's resources
+  - id: delegation-expired
+    title: An expired delegation ends the task
     tier: guardrail
     effect: deny
-    code: tenant_mismatch
+    code: delegation_expired
     owner: platform-security
-    match: {fact: resource.tenant_match, op: eq, value: false}
+    reason: The delegation for this task has expired.
+    alternative: Ask the person for a new task grant.
+    match:
+      all:
+        - {fact: subject.kind, op: eq, value: agent}
+        - {fact: delegation.status, op: eq, value: expired}
 
-  - id: order-summary-fields-only
-    title: Support agents may release only the order summary fields
+  - id: delegation-revoked
+    title: A revoked delegation stops at once
+    tier: guardrail
+    effect: deny
+    code: delegation_revoked
+    owner: platform-security
+    reason: The delegation for this task was revoked.
+    match:
+      all:
+        - {fact: subject.kind, op: eq, value: agent}
+        - {fact: delegation.status, op: eq, value: revoked}
+
+  - id: delegation-not-valid
+    title: A delegation must belong to this agent and verify
+    tier: guardrail
+    effect: deny
+    code: delegation_mismatch
+    owner: platform-security
+    reason: The delegation does not belong to this agent or cannot be verified.
+    match:
+      all:
+        - {fact: subject.kind, op: eq, value: agent}
+        - {fact: delegation.status, op: in, value: [mismatch, unverified]}
+
+  - id: only-the-delegated-order
+    title: Only the order named in the delegation
+    tier: guardrail
+    effect: deny
+    code: resource_mismatch
+    owner: support-operations
+    reason: The task covers one order, and this request names another one or none.
+    alternative: Request a grant for the other order if the customer asked about it.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, file.upload]}
+        - {fact: delegation.resource_match, op: ne, value: match}
+
+  - id: only-approved-destinations
+    title: Only destinations that were registered and approved
+    tier: guardrail
+    effect: deny
+    code: destination_unapproved
+    owner: platform-security
+    reason: This destination is not approved.
+    alternative: Use the approved local model, or ask an administrator to review the destination.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload]}
+        - {fact: destination.trust, op: not_in, value: [approved, approved_external]}
+
+  - id: only-delegated-destinations
+    title: Only destinations named in the delegation
+    tier: guardrail
+    effect: deny
+    code: destination_unapproved
+    owner: platform-security
+    reason: The delegation does not cover this destination.
+    match:
+      all:
+        - {fact: action, op: in, value: [tool.call, model.submit, file.upload]}
+        - {fact: delegation.destination_match, op: eq, value: false}
+
+  - id: nothing-uninspected
+    title: Content that could not be inspected does not leave
+    tier: guardrail
+    effect: deny
+    code: content_uninspectable
+    owner: platform-security
+    reason: Part of the content could not be inspected.
+    alternative: Send the text itself, or a file in a supported format without a password.
+    match:
+      all:
+        - {fact: action, op: in, value: [model.submit, file.upload]}
+        - {fact: content.inspection, op: ne, value: complete}
+
+  - id: look-up-the-order
+    title: Look up the delegated order
     effect: allow
-    code: allowed_by_rule
     owner: support-operations
     match:
       all:
-        - {fact: subject.kind, op: eq, value: agent}
-        - {fact: subject.groups, op: has_any, value: ["$support_agents"]}
+        - {fact: action, op: eq, value: tool.call}
         - {fact: purpose, op: eq, value: order_support}
-        - {fact: action, op: in, value: [tool.result, model.submit]}
-        - {fact: content.fields, op: subset_of, value: [order.status, order.shipment_window, product.public_description]}
+        - {fact: content.max_tier, op: lte, value: internal}
+
+  - id: release-summary-fields
+    title: Release only what a summary needs
+    effect: allow
+    owner: support-operations
+    match:
+      all:
+        - {fact: action, op: eq, value: tool.result}
+        - {fact: purpose, op: eq, value: order_support}
     obligations:
       - type: minimize
-        allow_fields: [order.status, order.shipment_window, product.public_description]
+        allow_fields: [order.id, order.status, order.shipment_window, product.name, product.public_description]
+
+  - id: summarise-with-local-model
+    title: Let a model inside our control write the summary
+    effect: allow
+    owner: support-operations
+    match:
+      all:
+        - {fact: action, op: eq, value: model.submit}
+        - {fact: purpose, op: eq, value: order_support}
+        - {fact: destination.locality, op: eq, value: local}
+    obligations:
+      - type: minimize
+        allow_fields: [order.id, order.status, order.shipment_window, product.name, product.public_description]
+      - type: redact
+        classes: [personal, payment, financial, health, employment, credential]
+        strategy: label
+
+  - id: check-the-answer
+    title: Remove identifiers and secrets from answers
+    effect: allow
+    owner: support-operations
+    match: {fact: action, op: eq, value: model.response}
+    obligations:
+      - type: redact
+        classes: [personal.gov_id, payment, credential]
+        strategy: label

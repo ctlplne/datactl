@@ -1,0 +1,278 @@
+package gateway
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/canon"
+	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/decision"
+	"github.com/ctlplne/datactl/internal/gatewayctl"
+)
+
+// spool keeps decision records on local disk until the control plane confirms
+// them. Records form a hash chain per gateway, so a removed or changed record
+// is detectable. An intent is written before content leaves the gateway and
+// the record afterwards; an intent without a record after a crash becomes a
+// record with the release status "unknown".
+type spool struct {
+	mu      sync.Mutex
+	dir     string
+	max     int64
+	f       *os.File
+	size    int64
+	seq     int64 // last record written
+	acked   int64
+	prev    string
+	open    map[string]line // intents without a record, by request ID
+	pending []gatewayctl.Record
+	wake    chan struct{}
+}
+
+type line struct {
+	Kind   string             `json:"kind"` // intent, record or ack
+	Intent *intent            `json:"intent,omitempty"`
+	Record *gatewayctl.Record `json:"record,omitempty"`
+	Ack    int64              `json:"ack,omitempty"`
+	// Seq and Digest carry the end of the chain when no record is left in the
+	// file, so that the next record still follows the last one.
+	Seq    int64  `json:"seq,omitempty"`
+	Digest string `json:"digest,omitempty"`
+}
+
+type intent struct {
+	RequestID string            `json:"request_id"`
+	At        time.Time         `json:"at"`
+	Request   decision.Request  `json:"request"`
+	Decision  decision.Decision `json:"decision"`
+	Digest    string            `json:"digest"`
+	Bytes     int64             `json:"bytes"`
+}
+
+// errSpoolFull means records cannot be stored. Enforced requests stop, because
+// an operation without evidence is worse than a refused one.
+var errSpoolFull = errors.New("gateway: the record store is full or failing")
+
+const (
+	defaultSpool = 256 << 20
+	maxPending   = 200_000
+)
+
+func openSpool(dir string, limit int64) (*spool, error) {
+	if limit <= 0 {
+		limit = defaultSpool
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &spool{dir: dir, max: limit, open: map[string]line{}, wake: make(chan struct{}, 1), prev: crypto.Digest(nil)}
+	path := filepath.Join(dir, "records.jsonl")
+	if err := s.replay(path); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	s.f = f
+	if st, err := f.Stat(); err == nil {
+		s.size = st.Size()
+	}
+	for id, l := range s.open {
+		r := gatewayctl.Record{At: l.Intent.At, Request: l.Intent.Request, Decision: l.Intent.Decision,
+			Release: gatewayctl.Release{Status: "unknown", Digest: l.Intent.Digest, Bytes: l.Intent.Bytes, Note: "the gateway stopped before the operation finished"}}
+		if err := s.write(id, r); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// replay restores state from disk. A torn last line, which a crash can leave,
+// is ignored and overwritten by the next append.
+func (s *spool) replay(path string) error {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 1<<20)
+	var good int64
+	for {
+		b, err := r.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			if len(b) > 0 {
+				return os.Truncate(path, good)
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var l line
+		if json.Unmarshal(b, &l) != nil {
+			return fmt.Errorf("gateway: record file %s is damaged at byte %d; keep it as evidence and start with a new state directory", path, good)
+		}
+		good += int64(len(b))
+		switch l.Kind {
+		case "intent":
+			s.open[l.Intent.RequestID] = l
+		case "record":
+			delete(s.open, l.Record.Request.ID)
+			s.seq, s.prev = l.Record.Seq, l.Record.Digest
+			s.pending = append(s.pending, *l.Record)
+		case "ack":
+			s.acked = max(s.acked, l.Ack)
+			i := 0
+			for i < len(s.pending) && s.pending[i].Seq <= s.acked {
+				i++
+			}
+			s.pending = s.pending[i:]
+			if l.Digest != "" && l.Seq >= s.seq {
+				s.seq, s.prev = l.Seq, l.Digest
+			}
+		}
+	}
+}
+
+func (s *spool) append(l line, sync bool) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if s.size+int64(len(b)) > s.max || len(s.pending) >= maxPending {
+		return errSpoolFull
+	}
+	if _, err := s.f.Write(b); err != nil {
+		return errors.Join(errSpoolFull, err)
+	}
+	if sync {
+		if err := s.f.Sync(); err != nil {
+			return errors.Join(errSpoolFull, err)
+		}
+	}
+	s.size += int64(len(b))
+	return nil
+}
+
+// intend stores an intent durably before content leaves.
+func (s *spool) intend(i intent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := line{Kind: "intent", Intent: &i}
+	if err := s.append(l, true); err != nil {
+		return err
+	}
+	s.open[i.RequestID] = l
+	return nil
+}
+
+// record stores the final record of a request.
+func (s *spool) record(r gatewayctl.Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.write(r.Request.ID, r)
+}
+
+func (s *spool) write(id string, r gatewayctl.Record) error {
+	r.Seq, r.Prev, r.Digest = s.seq+1, s.prev, ""
+	doc, err := canon.Marshal(r)
+	if err != nil {
+		return err
+	}
+	r.Digest = crypto.Digest(doc)
+	if err := s.append(line{Kind: "record", Record: &r}, false); err != nil {
+		return err
+	}
+	s.seq, s.prev = r.Seq, r.Digest
+	delete(s.open, id)
+	s.pending = append(s.pending, r)
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// batch returns records that wait for upload.
+func (s *spool) batch(n int) []gatewayctl.Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]gatewayctl.Record(nil), s.pending[:min(n, len(s.pending))]...)
+}
+
+func (s *spool) depth() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return int64(len(s.pending))
+}
+
+// ack drops uploaded records and compacts the file when most of it is old.
+func (s *spool) ack(through int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := 0
+	for i < len(s.pending) && s.pending[i].Seq <= through {
+		i++
+	}
+	s.pending = append([]gatewayctl.Record(nil), s.pending[i:]...)
+	s.acked = max(s.acked, through)
+	if s.size < 4<<20 && len(s.pending) > 0 {
+		return s.append(line{Kind: "ack", Ack: through}, false)
+	}
+	return s.compact()
+}
+
+func (s *spool) compact() error {
+	path := filepath.Join(s.dir, "records.jsonl")
+	tmp, err := os.CreateTemp(s.dir, "records-*.tmp")
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(tmp)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	head := line{Kind: "ack", Ack: s.acked}
+	if len(s.pending) == 0 {
+		head.Seq, head.Digest = s.seq, s.prev
+	}
+	werr := enc.Encode(head)
+	for _, l := range s.open {
+		werr = errors.Join(werr, enc.Encode(l))
+	}
+	for i := range s.pending {
+		werr = errors.Join(werr, enc.Encode(line{Kind: "record", Record: &s.pending[i]}))
+	}
+	werr = errors.Join(werr, w.Flush(), tmp.Sync())
+	st, serr := tmp.Stat()
+	if err := errors.Join(werr, serr, tmp.Close()); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	_ = s.f.Close()
+	if s.f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
+		return err
+	}
+	s.size = st.Size()
+	return nil
+}
+
+func (s *spool) close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return errors.Join(s.f.Sync(), s.f.Close())
+}

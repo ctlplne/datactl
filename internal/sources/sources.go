@@ -21,6 +21,7 @@ import (
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/scan"
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // Errors mapped to API answers.
@@ -196,7 +197,7 @@ func validate(in *Input) (connector.Descriptor, error) {
 		if !slices.ContainsFunc(d.Settings, func(s connector.Setting) bool { return s.Key == k && s.Secret }) {
 			return d, fmt.Errorf("%w: %s has no secret %q", ErrInvalid, d.Title, k)
 		}
-		if (strings.HasPrefix(v, "env:") || strings.HasPrefix(v, "file:")) && !scan.ValidReference(v) {
+		if (strings.HasPrefix(v, "env:") || strings.HasPrefix(v, "file:")) && !secretref.Valid(v) {
 			return d, fmt.Errorf("%w: the reference for %s is not valid", ErrInvalid, k)
 		}
 	}
@@ -265,7 +266,7 @@ func (s *Service) putSecrets(ctx context.Context, tx db.Tx, tenant, source ids.U
 		}
 		var sealed []byte
 		var ref *string
-		if scan.ValidReference(v) {
+		if secretref.Valid(v) {
 			ref = &v
 		} else if sealed, err = k.Seal([]byte(v), scan.SecretBinding(source, key)); err != nil {
 			return err

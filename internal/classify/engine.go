@@ -60,6 +60,9 @@ func NewEngine(opt Options) *Engine {
 // need another look after a detector or rule update.
 func (e *Engine) Version() string { return e.version }
 
+// Bundle returns the record combination rule, or nil.
+func (e *Engine) Bundle() BundleFunc { return e.opt.Bundle }
+
 // MaxSpan returns the longest match any detector can produce, and whether some
 // detector is unbounded.
 func (e *Engine) MaxSpan() (longest int, unbounded bool) {
