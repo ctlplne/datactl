@@ -135,6 +135,7 @@ func (f *fixture) object(t *testing.T, path string) (contentState, reason, tier 
 
 func reset() {
 	store.Set(func(m *connectortest.Memory) {
+		m.Clear()
 		m.Files = map[string]string{
 			"exports/pay.txt":  "Pay CARD-123 now",
 			"exports/copy.txt": "Pay CARD-123 now",
@@ -144,7 +145,6 @@ func reset() {
 		}
 		m.Denied = map[string]bool{"notes/locked.txt": true}
 		m.Tables = map[string][][]string{"customers": {{"Nora", "CARD-001"}, {"Odd", "CARD-002"}}}
-		m.Broken, m.Page, m.Step = nil, 0, nil
 	})
 }
 

@@ -195,8 +195,21 @@ type LabelReader interface {
 
 // DeltaReader reads changes since a provider cursor. ErrCursorExpired tells the
 // caller to reconcile with a full listing.
+//
+// With an empty cursor it reports no change and returns the current place in
+// the feed, which a caller takes before a complete listing. An object that is
+// merely out of sight is an upsert with the state denied; delete is for what the
+// provider says is deleted.
 type DeltaReader interface {
 	ReadDelta(ctx context.Context, scope Scope, cursor string, emit func(Change) error) (next string, err error)
+}
+
+// ObjectAccessReader reads the permissions of single objects, for example after
+// a change feed named them. It reports every permission that is set on them, so
+// that one that it does not report has ended. Principals come before the grants
+// that name them.
+type ObjectAccessReader interface {
+	ReadObjectAccess(ctx context.Context, objects []Ref, emit func(AccessFact) error) error
 }
 
 // ErrCursorExpired means the provider no longer accepts a delta cursor.

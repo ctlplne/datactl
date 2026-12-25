@@ -314,7 +314,7 @@ function ScanDialog({ s, open, onClose, onStarted }: { s: Source; open: boolean;
         <Field label={t("source.scan.kind")}>
           {(p) => (
             <Select {...p} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-              {(["full", "discovery", "access", "content"] as const).map((k) => (
+              {(s.changes_at ? (["full", "changes", "discovery", "access", "content"] as const) : (["full", "discovery", "access", "content"] as const)).map((k) => (
                 <option key={k} value={k}>
                   {t(`source.scan.kind.${k}`)}
                 </option>

@@ -78,13 +78,14 @@ describe("rule builder", () => {
     const user = userEvent.setup();
     await screen.findByText("Rules");
     await user.click(await screen.findByRole("button", { name: "Add a rule" }));
-    await user.click(screen.getByRole("button", { name: /Show the details: rule-5/ }));
-    const rule = within(document.getElementById("rule-4-body") as HTMLElement);
+    const n = parseDoc(template).rules.length; // the new rule comes after these
+    await user.click(screen.getByRole("button", { name: new RegExp(`Show the details: rule-${n + 1}`) }));
+    const rule = within(document.getElementById(`rule-${n}-body`) as HTMLElement);
     await user.selectOptions(rule.getByLabelText("What happens"), "hold");
-    await waitFor(() => expect(screen.getByTestId("text").textContent).toMatch(/id: rule-5[\s\S]*effect: hold/));
+    await waitFor(() => expect(screen.getByTestId("text").textContent).toMatch(new RegExp(`id: rule-${n + 1}[\\s\\S]*effect: hold`)));
     // The first test the builder offers uses a known fact and a valid operator for it.
     const doc = parseDoc(screen.getByTestId("text").textContent as string);
-    const added = doc.rules.find((r) => r.id === "rule-5");
+    const added = doc.rules.find((r) => r.id === `rule-${n + 1}`);
     expect(added?.match).toEqual({ all: [{ fact: "action", op: "eq", value: "model.submit" }] });
   });
 });

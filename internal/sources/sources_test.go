@@ -83,10 +83,8 @@ func start(t *testing.T) *world {
 	go func() { defer close(done); w.runner.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	store.Set(func(m *connectortest.Memory) {
+		m.Clear()
 		m.Files = map[string]string{"pay.txt": "CARD-123", "plain.txt": "nothing"}
-		m.Denied = map[string]bool{}
-		m.Tables = map[string][][]string{}
-		m.Broken = nil
 	})
 	return w
 }
@@ -270,6 +268,76 @@ func TestSchedulerQueuesDueSourcesOnce(t *testing.T) {
 	}
 	if page.Items[0].Trigger != "schedule" {
 		t.Fatalf("trigger %q", page.Items[0].Trigger)
+	}
+}
+
+// TestTheSchedulerGoesByTheFeedOfChanges: a source that tells what changed is
+// listed completely once a week and whenever its feed is no basis any more.
+func TestTheSchedulerGoesByTheFeedOfChanges(t *testing.T) {
+	w := start(t)
+	store.Set(func(m *connectortest.Memory) { m.Feed = true })
+	admin := w.Admin(t)
+	input := func(scope map[string]any, version int) map[string]any {
+		return map[string]any{"kind": "shelf", "name": "Drive", "description": "", "site_id": "", "environment": "test", "settings": map[string]string{}, "secrets": map[string]string{},
+			"scope": scope, "budget": map[string]any{}, "read_mode": "full", "schedule": "daily", "quiet_hours": []any{}, "version": version}
+	}
+	var s sources.Source
+	admin.Must("POST", "/api/v1/sources", input(map[string]any{}, 0), &s)
+	path := "/api/v1/sources/" + s.ID
+	admin.Must("POST", path+"/check", map[string]any{}, nil)
+	admin.Must("POST", path+"/status", map[string]any{"status": "active", "reason": "go"}, nil)
+	var me api.SessionBody
+	admin.Must("GET", "/api/v1/session", nil, &me)
+	tenant, err := ids.Parse("ten", me.Tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// next moves the clock of the scheduler and returns the finished scan.
+	next := func(ahead time.Duration) sources.Scan {
+		t.Helper()
+		w.svc.Now = func() time.Time { return time.Now().UTC().Add(ahead) }
+		if n, err := w.svc.Schedule(context.Background(), tenant, log); err != nil || n != 1 {
+			t.Fatalf("%s later %d scans were queued: %v", ahead, n, err)
+		}
+		var page api.Page[sources.Scan]
+		admin.Must("GET", path+"/scans", nil, &page)
+		return waitScan(t, admin, page.Items[0].ID)
+	}
+	const day = 24 * time.Hour
+	if x := next(0); x.Kind != "full" || x.Status != "succeeded" {
+		t.Fatalf("the first look: %+v", x)
+	}
+	admin.Must("GET", path, nil, &s)
+	if s.ChangesAt == nil || s.DiscoveredAt == nil || !s.ChangesAt.Equal(*s.DiscoveredAt) {
+		t.Fatalf("after a complete listing the feed is known until %v, the listing until %v", s.ChangesAt, s.DiscoveredAt)
+	}
+	listed := *s.DiscoveredAt
+	store.Set(func(m *connectortest.Memory) { m.Put("late.txt", "CARD-777") })
+	if x := next(day + time.Hour); x.Kind != "changes" || x.Status != "succeeded" || !strings.Contains(string(x.Counts), `"new":1`) {
+		t.Fatalf("a day later: %+v %s", x, x.Counts)
+	}
+	admin.Must("GET", path, nil, &s)
+	if !s.DiscoveredAt.Equal(listed) || !s.ChangesAt.After(listed) {
+		t.Errorf("a scan of changes moved the listing to %v and the changes to %v", s.DiscoveredAt, s.ChangesAt)
+	}
+	if x := next(7*day + time.Hour); x.Kind != "full" {
+		t.Errorf("a week later: %+v", x)
+	}
+	// A wider scope: the feed never mentioned what was left out before.
+	admin.Must("PUT", path, input(map[string]any{"exclude": []string{"plain.txt"}}, s.Version), &s)
+	if x := next(day + time.Hour); x.Kind != "full" {
+		t.Errorf("after another scope: %+v", x)
+	}
+	admin.Must("PUT", path, input(map[string]any{"exclude": []string{"plain.txt"}}, s.Version), &s)
+	if x := next(day + time.Hour); x.Kind != "changes" {
+		t.Errorf("after an edit that changes nothing for the feed: %+v", x)
+	}
+	// A person may ask for it too.
+	var x sources.Scan
+	admin.Must("POST", path+"/scans", map[string]any{"kind": "changes"}, &x)
+	if x = waitScan(t, admin, x.ID); x.Kind != "changes" || x.Status != "succeeded" || x.Trigger != "manual" {
+		t.Errorf("asked by a person: %+v", x)
 	}
 }
 

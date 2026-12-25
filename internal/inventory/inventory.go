@@ -283,13 +283,44 @@ func SpreadOwners(ctx context.Context, tx db.Tx, source ids.UUID) error {
 	return err
 }
 
-// RemoveObject records a deletion that the provider reported.
-func RemoveObject(ctx context.Context, tx db.Tx, source ids.UUID, providerID string, at time.Time) error {
-	if _, err := tx.Exec(ctx, `UPDATE objects SET removed_at = $3, removed_reason = 'provider_deleted' WHERE source_id = $1 AND provider_id = $2 AND removed_at IS NULL`,
-		source.String(), providerID, at); err != nil {
-		return err
+// Deleted records deletions that the provider reported in a change feed. What
+// was inside a deleted container is missing until a listing confirms it,
+// because a feed may name the container alone, and something may have been moved
+// out of it. When the feed takes away most of a source of some size, nothing
+// changes and Held tells how much it was.
+func Deleted(ctx context.Context, tx db.Tx, source ids.UUID, providerIDs []string, at time.Time) (Disappeared, error) {
+	var d Disappeared
+	if len(providerIDs) > 0 {
+		var live, gone int64
+		if err := tx.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE provider_id = ANY($2)) FROM objects WHERE source_id = $1 AND removed_at IS NULL", source.String(), providerIDs).Scan(&live, &gone); err != nil {
+			return d, err
+		}
+		if gone >= massMinimum && gone*2 > live {
+			d.Held = gone
+			return d, nil
+		}
+		tag, err := tx.Exec(ctx, `
+			WITH RECURSIVE down AS (
+				SELECT c.id FROM objects c JOIN objects p ON c.parent_id = p.id WHERE p.source_id = $1 AND p.provider_id = ANY($2)
+				UNION
+				SELECT c.id FROM objects c JOIN down d ON c.parent_id = d.id
+			)
+			UPDATE objects o SET missing_since = $3 FROM down WHERE o.id = down.id AND o.removed_at IS NULL AND o.missing_since IS NULL AND o.last_seen_at < $3 AND NOT o.provider_id = ANY($2)`,
+			source.String(), providerIDs, at)
+		if err != nil {
+			return d, err
+		}
+		d.Missing = tag.RowsAffected()
+		if tag, err = tx.Exec(ctx, `UPDATE objects SET removed_at = $3, removed_reason = 'provider_deleted' WHERE source_id = $1 AND provider_id = ANY($2) AND removed_at IS NULL`,
+			source.String(), providerIDs, at); err != nil {
+			return d, err
+		}
+		d.Removed = tag.RowsAffected()
 	}
-	return resolveRemoved(ctx, tx, source)
+	if err := SpreadOwners(ctx, tx, source); err != nil { // to what is new
+		return d, err
+	}
+	return d, resolveRemoved(ctx, tx, source)
 }
 
 // ConfirmRemoval applies a held mass disappearance after a person confirmed it.
@@ -549,6 +580,18 @@ func FinishAccess(ctx context.Context, tx db.Tx, source ids.UUID, started time.T
 		n += tag.RowsAffected()
 	}
 	return n, nil
+}
+
+// FinishObjectAccess ends the permissions on some objects that a fresh look at
+// these objects did not see. What is known about everything else stays.
+func FinishObjectAccess(ctx context.Context, tx db.Tx, source ids.UUID, objects []connector.Ref, started time.Time) error {
+	list := make([]string, len(objects))
+	for i, o := range objects {
+		list[i] = o.ID
+	}
+	_, err := tx.Exec(ctx, `UPDATE grants g SET ended_at = $3 FROM objects o WHERE o.id = g.object_id AND o.source_id = $1 AND o.provider_id = ANY($2)
+		AND g.source_id = $1 AND g.ended_at IS NULL AND g.last_seen_at < $3`, source.String(), list, started)
+	return err
 }
 
 // Inspection is the stored outcome of looking at one object.

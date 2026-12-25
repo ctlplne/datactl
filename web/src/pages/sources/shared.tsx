@@ -213,6 +213,7 @@ export function SourceFacts({ s }: { s: Source }) {
         { term: t("source.fact.schedule"), detail: t(`wizard.load.schedule.${s.schedule as "manual"}`) },
         { term: t("source.fact.created"), detail: <Time value={s.created_at} /> },
         { term: t("source.fact.discovered"), detail: <Time value={s.discovered_at} /> },
+        ...(s.changes_at ? [{ term: t("source.fact.changes"), detail: <Time value={s.changes_at} /> }] : []),
         { term: t("source.fact.content"), detail: <Time value={s.content_at} /> },
         { term: t("source.fact.access"), detail: <Time value={s.access_at} /> },
         { term: t("source.fact.checked"), detail: <Time value={s.checked_at} /> },

@@ -176,7 +176,7 @@ func (s *Service) Register(a *api.API) {
 	type startIn struct {
 		api.PathID
 		Body struct {
-			Kind string `json:"kind" enum:"discovery,content,access,full" doc:"full lists, reads permissions and inspects content"`
+			Kind string `json:"kind" enum:"discovery,content,access,full,changes" doc:"full lists, reads permissions and inspects content; changes does that for what the provider's feed of changes names, and lists everything when there is no feed or its position is lost"`
 		}
 	}
 	api.Register(a, api.Op{ID: "start-scan", Method: http.MethodPost, Path: "/api/v1/sources/{id}/scans", Tag: tag, Permission: authz.SourcesScan, Scoped: true, Status: http.StatusAccepted,

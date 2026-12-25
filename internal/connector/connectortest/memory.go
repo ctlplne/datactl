@@ -30,7 +30,53 @@ type Memory struct {
 	// Step, when set, runs before every object is listed, opened or read. Tests
 	// use it to interrupt a scan at any point.
 	Step func()
+	// Feed gives the store a feed of changes, as providers of shared drives
+	// have. Forget makes it lose everything before now.
+	Feed    bool
+	history []event
+	first   int // the oldest event that the feed still has
+	// Grants are the readers of a file. A store with a feed also tells them for
+	// single files.
+	Grants map[string][]string
+	Looked []string // files whose permissions were asked for one by one
 }
+
+// Clear empties the store and takes back everything that a test set.
+func (m *Memory) Clear() {
+	m.Files, m.Denied, m.Tables, m.Grants = map[string]string{}, map[string]bool{}, map[string][][]string{}, map[string][]string{}
+	m.Broken, m.Password, m.Page, m.Step = nil, "", 0, nil
+	m.Feed, m.history, m.first, m.Looked = false, nil, 0, nil
+}
+
+// event is one entry of the feed.
+type event struct {
+	name    string
+	deleted bool
+	claimed bool // the feed says deleted although the file is there
+}
+
+// Put writes a file and tells the feed.
+func (m *Memory) Put(name, body string) {
+	m.Files[name] = body
+	m.history = append(m.history, event{name: name})
+}
+
+// Drop deletes a file and tells the feed.
+func (m *Memory) Drop(name string) {
+	delete(m.Files, name)
+	m.history = append(m.history, event{name: name, deleted: true})
+}
+
+// Claim makes the feed call a file deleted that is still there.
+func (m *Memory) Claim(name string) {
+	m.history = append(m.history, event{name: name, deleted: true, claimed: true})
+}
+
+// Touch tells the feed about a file whose readers changed.
+func (m *Memory) Touch(name string) { m.history = append(m.history, event{name: name}) }
+
+// Forget makes the feed lose what it has.
+func (m *Memory) Forget() { m.first = len(m.history) + 1; m.history = append(m.history, event{}) }
 
 func (m *Memory) step() {
 	if m.Step != nil {
@@ -77,7 +123,90 @@ func (m *Memory) Open(ctx context.Context, cfg connector.Config) (connector.Sess
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Password = seen
+	if m.Feed {
+		return &fed{&session{m}}, m.Broken
+	}
 	return &session{m}, m.Broken
+}
+
+// fed is a session of a store with a feed of changes.
+type fed struct{ *session }
+
+func (s *session) file(name string) connector.Object {
+	state := connector.StatePresent
+	if s.m.Denied[name] {
+		state = connector.StateDenied
+	}
+	body := s.m.Files[name]
+	return connector.Object{Ref: connector.Ref{Namespace: "store", ID: "f:" + name, Path: name, Revision: fmt.Sprint(len(body), body[:min(8, len(body))])}, Parent: "root", Kind: "file", Name: name, Size: int64(len(body)), State: state}
+}
+
+// ReadDelta implements connector.DeltaReader. Entries of the feed name a file;
+// what is told about it is how it is now, as with real providers.
+func (s *fed) ReadDelta(_ context.Context, scope connector.Scope, cursor string, emit func(connector.Change) error) (string, error) {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	now := strconv.Itoa(len(s.m.history))
+	if cursor == "" {
+		return "at:" + now, nil
+	}
+	from, err := strconv.Atoi(strings.TrimPrefix(cursor, "at:"))
+	if err != nil || from < s.m.first {
+		return "", connector.ErrCursorExpired
+	}
+	for _, e := range s.m.history[from:] {
+		s.m.step()
+		if ok, _ := scope.Match(e.name); !ok {
+			continue
+		}
+		c := connector.Change{Kind: "delete", Object: connector.Object{Ref: connector.Ref{ID: "f:" + e.name}}}
+		if _, there := s.m.Files[e.name]; there && !e.claimed {
+			c = connector.Change{Kind: "upsert", Object: s.file(e.name)}
+		} else if !e.deleted {
+			continue
+		}
+		if err := emit(c); err != nil {
+			return "", err
+		}
+	}
+	return "at:" + now, nil
+}
+
+func (s *fed) grants(name string, emit func(connector.AccessFact) error) error {
+	for _, who := range s.m.Grants[name] {
+		if err := emit(connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{ID: "p:" + who}, Kind: "user", Name: who}}); err != nil {
+			return err
+		}
+		if err := emit(connector.AccessFact{Grant: &connector.Grant{Principal: "p:" + who, Resource: "f:" + name, Actions: []string{"read"}, Effect: "allow"}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReadAccess implements connector.AccessReader.
+func (s *fed) ReadAccess(_ context.Context, _ connector.Scope, emit func(connector.AccessFact) error) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	for _, name := range slices.Sorted(maps(s.m.Files)) {
+		if err := s.grants(name, emit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReadObjectAccess implements connector.ObjectAccessReader.
+func (s *fed) ReadObjectAccess(_ context.Context, refs []connector.Ref, emit func(connector.AccessFact) error) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	for _, ref := range refs {
+		s.m.Looked = append(s.m.Looked, ref.Path)
+		if err := s.grants(ref.Path, emit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type session struct{ m *Memory }
@@ -115,13 +244,7 @@ func (s *session) Discover(_ context.Context, scope connector.Scope, cursor stri
 		if ok, _ := scope.Match(name); !ok {
 			continue
 		}
-		state := connector.StatePresent
-		if s.m.Denied[name] {
-			state = connector.StateDenied
-		}
-		body := s.m.Files[name]
-		o := connector.Object{Ref: connector.Ref{Namespace: "store", ID: "f:" + name, Path: name, Revision: fmt.Sprint(len(body), body[:min(8, len(body))])}, Parent: "root", Kind: "file", Name: name, Size: int64(len(body)), State: state}
-		if err := emit(o); err != nil {
+		if err := emit(s.file(name)); err != nil {
 			return err
 		}
 	}

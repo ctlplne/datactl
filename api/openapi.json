@@ -10168,7 +10168,8 @@
               "discovery",
               "content",
               "access",
-              "full"
+              "full",
+              "changes"
             ],
             "type": "string"
           },
@@ -10932,6 +10933,11 @@
           "budget": {
             "$ref": "#/components/schemas/BudgetSpec"
           },
+          "changes_at": {
+            "description": "The provider's feed of changes was read up to this time; only for sources that have one",
+            "format": "date-time",
+            "type": "string"
+          },
           "check": {
             "$ref": "#/components/schemas/CheckReport"
           },
@@ -11207,12 +11213,13 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "description": "full lists, reads permissions and inspects content",
+            "description": "full lists, reads permissions and inspects content; changes does that for what the provider's feed of changes names, and lists everything when there is no feed or its position is lost",
             "enum": [
               "discovery",
               "content",
               "access",
-              "full"
+              "full",
+              "changes"
             ],
             "type": "string"
           }

@@ -83,6 +83,7 @@ type Source struct {
 	CheckOK      *bool                  `json:"check_ok,omitempty"`
 	CheckedAt    *time.Time             `json:"checked_at,omitempty"`
 	DiscoveredAt *time.Time             `json:"discovered_at,omitempty" doc:"Last complete listing"`
+	ChangesAt    *time.Time             `json:"changes_at,omitempty" doc:"The provider's feed of changes was read up to this time; only for sources that have one"`
 	ContentAt    *time.Time             `json:"content_at,omitempty" doc:"Last content inspection"`
 	AccessAt     *time.Time             `json:"access_at,omitempty" doc:"Last permission collection"`
 	ActiveScan   *Scan                  `json:"active_scan,omitempty"`
@@ -408,9 +409,11 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 			}
 		}
 		// A new identity or address means the old check no longer proves
-		// anything, and a different scope means the old listing is not complete.
+		// anything, and a different scope means the old listing is not complete:
+		// a feed of changes would never mention what was left out before.
 		tag, err := tx.Exec(ctx, `UPDATE sources SET name = $1, description = $2, environment = $3, settings = $4, scope = $5, budget = $6, read_mode = $7, schedule = $8, quiet_hours = $9,
 			check_report = CASE WHEN settings = $4::jsonb THEN check_report END, check_ok = CASE WHEN settings = $4::jsonb THEN check_ok END,
+			delta_cursor = CASE WHEN settings = $4::jsonb AND scope = $5::jsonb THEN delta_cursor ELSE '' END,
 			version = version + 1, updated_at = now() WHERE id = $10 AND version = $11`,
 			in.Name, in.Description, in.Environment, mustJSON(in.Settings), mustJSON(in.Scope), mustJSON(in.Budget), in.ReadMode, in.Schedule, mustJSON(in.QuietHours), id.String(), in.Version)
 		if err != nil {
@@ -510,14 +513,14 @@ func (s *Service) Get(ctx context.Context, p *authn.Principal, id ids.UUID) (*So
 }
 
 const sourceColumns = `s.id::text, s.kind, s.name, s.description, COALESCE(s.site_id::text,''), s.environment, s.status, s.settings, s.scope, s.budget, s.read_mode, s.schedule, s.quiet_hours,
-	s.alert, s.alert_detail, s.check_report, s.check_ok, s.checked_at, s.discovered_at, s.content_at, s.access_at, s.version, s.created_at, s.updated_at`
+	s.alert, s.alert_detail, s.check_report, s.check_ok, s.checked_at, s.discovered_at, s.changes_at, s.content_at, s.access_at, s.version, s.created_at, s.updated_at`
 
 func scanSource(row interface{ Scan(...any) error }) (*Source, error) {
 	var o Source
 	var id, site, alert, detail string
 	var settings, scope, budget, quiet, check []byte
 	if err := row.Scan(&id, &o.Kind, &o.Name, &o.Description, &site, &o.Environment, &o.Status, &settings, &scope, &budget, &o.ReadMode, &o.Schedule, &quiet,
-		&alert, &detail, &check, &o.CheckOK, &o.CheckedAt, &o.DiscoveredAt, &o.ContentAt, &o.AccessAt, &o.Version, &o.CreatedAt, &o.UpdatedAt); err != nil {
+		&alert, &detail, &check, &o.CheckOK, &o.CheckedAt, &o.DiscoveredAt, &o.ChangesAt, &o.ContentAt, &o.AccessAt, &o.Version, &o.CreatedAt, &o.UpdatedAt); err != nil {
 		return nil, err
 	}
 	u, err := ids.ParseUUID(id)

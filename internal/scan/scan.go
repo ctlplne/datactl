@@ -110,6 +110,12 @@ type Counts struct {
 	// said it did not cover everything (connector.ErrIncomplete). Facts it
 	// did not report again stay open, because their absence proves nothing.
 	AccessIncomplete string `json:"access_incomplete,omitempty"`
+	// Relisted says why a scan of changes listed everything instead:
+	// no_position, position_expired or mass_deletion_reported.
+	Relisted string `json:"relisted,omitempty"`
+	// FeedProblem is set when the provider has a change feed that could not be
+	// read. The next scan lists everything again.
+	FeedProblem string `json:"feed_problem,omitempty"`
 }
 
 type run struct {
@@ -400,17 +406,27 @@ func (r *run) execute(ctx context.Context) error {
 		return err
 	}
 	defer s.Close()
-	if r.kind == "discovery" || r.kind == "full" {
+	kind := r.kind
+	if kind == "changes" {
+		done, err := r.changes(ctx, s)
+		if err != nil {
+			return err
+		}
+		if !done {
+			kind = "full"
+		}
+	}
+	if kind == "discovery" || kind == "full" {
 		if err := r.discover(ctx, s); err != nil {
 			return err
 		}
 	}
-	if r.kind == "access" || r.kind == "full" {
+	if kind == "access" || kind == "full" {
 		if err := r.access(ctx, s); err != nil {
 			return err
 		}
 	}
-	if (r.kind == "content" || r.kind == "full") && r.src.ReadMode != "metadata" {
+	if kind != "discovery" && kind != "access" && r.src.ReadMode != "metadata" {
 		return r.content(ctx, s)
 	}
 	return nil
@@ -443,6 +459,9 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 	}); err != nil {
 		return err
 	}
+	if err := r.position(ctx, s); err != nil {
+		return err
+	}
 	err := s.Discover(ctx, r.src.Scope, cursor, func(o connector.Object) error {
 		batch = append(batch, o)
 		if len(batch) >= batchSize {
@@ -467,8 +486,9 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 			alert = "mass_disappearance"
 			detail = fmt.Sprintf("%d objects were not listed. Check that the credential still has access. Confirm the removal if they were deleted on purpose.", d.Held)
 		}
-		_, err = tx.Exec(ctx, `UPDATE sources SET discovered_at = $1, alert = CASE WHEN $2 <> '' THEN $2 WHEN alert IN ('mass_disappearance','access_lost') THEN '' ELSE alert END, alert_detail = $3 WHERE id = $4`,
-			r.start, alert, detail, r.src.ID.String())
+		_, err = tx.Exec(ctx, `UPDATE sources SET discovered_at = $1, delta_cursor = (SELECT feed_position FROM scans WHERE id = $5),
+			changes_at = CASE WHEN (SELECT feed_position FROM scans WHERE id = $5) <> '' THEN $1 ELSE changes_at END, alert = CASE WHEN $2 <> '' THEN $2 WHEN alert IN ('mass_disappearance','access_lost') THEN '' ELSE alert END, alert_detail = $3 WHERE id = $4`,
+			r.start, alert, detail, r.src.ID.String(), r.scan.String())
 		return err
 	})
 }

@@ -5521,7 +5521,7 @@ export interface components {
             heartbeat_at?: string;
             id: string;
             /** @enum {string} */
-            kind: "discovery" | "content" | "access" | "full";
+            kind: "discovery" | "content" | "access" | "full" | "changes";
             requested_by?: string;
             source_id: string;
             /** Format: date-time */
@@ -5743,6 +5743,11 @@ export interface components {
             active_scan?: components["schemas"]["Scan"];
             alert?: components["schemas"]["SourceAlert"];
             budget: components["schemas"]["BudgetSpec"];
+            /**
+             * Format: date-time
+             * @description The provider's feed of changes was read up to this time; only for sources that have one
+             */
+            changes_at?: string;
             check?: components["schemas"]["CheckReport"];
             check_ok?: boolean;
             /** Format: date-time */
@@ -5822,10 +5827,10 @@ export interface components {
         };
         StartScanRequest: {
             /**
-             * @description full lists, reads permissions and inspects content
+             * @description full lists, reads permissions and inspects content; changes does that for what the provider's feed of changes names, and lists everything when there is no feed or its position is lost
              * @enum {string}
              */
-            kind: "discovery" | "content" | "access" | "full";
+            kind: "discovery" | "content" | "access" | "full" | "changes";
         };
         StepInfo: {
             /** @description Provider wording */

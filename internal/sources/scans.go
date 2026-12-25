@@ -21,7 +21,7 @@ import (
 type Scan struct {
 	ID          string          `json:"id"`
 	SourceID    string          `json:"source_id"`
-	Kind        string          `json:"kind" enum:"discovery,content,access,full"`
+	Kind        string          `json:"kind" enum:"discovery,content,access,full,changes"`
 	Trigger     string          `json:"trigger"`
 	Status      string          `json:"status" enum:"queued,running,succeeded,partial,failed,cancelled"`
 	Counts      json.RawMessage `json:"counts"`
@@ -200,25 +200,36 @@ func listScans(ctx context.Context, tx db.Tx, source ids.UUID, one string, limit
 
 var intervals = map[string]time.Duration{"hourly": time.Hour, "daily": 24 * time.Hour, "weekly": 7 * 24 * time.Hour}
 
-// Schedule queues scans that are due in one tenant and outside quiet hours.
+// relistAfter is how long a source goes by its feed of changes. A complete
+// listing finds what a feed left out, and is the only look at all permissions.
+const relistAfter = 7 * 24 * time.Hour
+
+// Schedule queues scans that are due in one tenant and outside quiet hours. A
+// source with a feed of changes is listed completely once in a while and goes
+// by the feed in between.
 func (s *Service) Schedule(ctx context.Context, tenant ids.UUID, log *slog.Logger) (int, error) {
 	n := 0
 	err := s.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
 		n = 0
-		rows, err := tx.Query(ctx, `SELECT s.id::text, s.schedule, s.quiet_hours, (SELECT max(c.created_at) FROM scans c WHERE c.source_id = s.id AND c.kind = 'full')
+		rows, err := tx.Query(ctx, `SELECT s.id::text, s.schedule, s.quiet_hours, (SELECT max(c.created_at) FROM scans c WHERE c.source_id = s.id AND c.kind IN ('full','changes')),
+			s.delta_cursor <> '', (SELECT max(c.created_at) FROM scans c WHERE c.source_id = s.id AND c.kind = 'full')
 			FROM sources s WHERE s.status = 'active' AND s.schedule <> 'manual'
 			AND NOT EXISTS (SELECT 1 FROM scans c WHERE c.source_id = s.id AND c.status IN ('queued','running')) FOR UPDATE OF s SKIP LOCKED`)
 		if err != nil {
 			return err
 		}
-		type due struct{ id ids.UUID }
+		type due struct {
+			id   ids.UUID
+			kind string
+		}
 		var list []due
 		now := s.now()
 		for rows.Next() {
 			var id, sched string
 			var quiet []byte
-			var last *time.Time
-			if err := rows.Scan(&id, &sched, &quiet, &last); err != nil {
+			var last, listed *time.Time
+			var feed bool
+			if err := rows.Scan(&id, &sched, &quiet, &last, &feed, &listed); err != nil {
 				rows.Close()
 				return err
 			}
@@ -235,13 +246,17 @@ func (s *Service) Schedule(ctx context.Context, tenant ids.UUID, log *slog.Logge
 				rows.Close()
 				return err
 			}
-			list = append(list, due{u})
+			d := due{u, "full"}
+			if feed && listed != nil && now.Sub(*listed) < relistAfter {
+				d.kind = "changes"
+			}
+			list = append(list, d)
 		}
 		if err := rows.Err(); err != nil {
 			return err
 		}
 		for _, d := range list {
-			if _, err := s.enqueue(ctx, tx, tenant, d.id, "full", "schedule", nil); err != nil {
+			if _, err := s.enqueue(ctx, tx, tenant, d.id, d.kind, "schedule", nil); err != nil {
 				return err
 			}
 			n++

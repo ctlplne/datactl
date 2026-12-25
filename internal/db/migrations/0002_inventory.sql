@@ -52,7 +52,8 @@ CREATE TABLE datactl.sources (
   activity_at    timestamptz,   -- activity known through this time
   alert          text NOT NULL DEFAULT '',  -- for example 'access_lost' or 'mass_disappearance'
   alert_detail   text NOT NULL DEFAULT '',
-  delta_cursor   text NOT NULL DEFAULT '',
+  delta_cursor   text NOT NULL DEFAULT '',  -- place in the provider's change feed; the next scan of changes goes on from it
+  changes_at     timestamptz,   -- the feed was read to its end
   version        integer NOT NULL DEFAULT 1,
   created_by     uuid,
   created_at     timestamptz NOT NULL DEFAULT now(),
@@ -81,7 +82,7 @@ CREATE TABLE datactl.scans (
   tenant_id        uuid NOT NULL,
   id               uuid NOT NULL,
   source_id        uuid NOT NULL,
-  kind             text NOT NULL CHECK (kind IN ('discovery','content','access','full')),
+  kind             text NOT NULL CHECK (kind IN ('discovery','content','access','full','changes')),
   trigger          text NOT NULL CHECK (trigger IN ('manual','schedule','delta','cli')),
   status           text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','succeeded','partial','failed','cancelled')),
   scope            jsonb NOT NULL DEFAULT '{}',
@@ -89,6 +90,7 @@ CREATE TABLE datactl.scans (
   requested_by     uuid,
   worker           text NOT NULL DEFAULT '',
   cursor           text NOT NULL DEFAULT '',
+  feed_position    text NOT NULL DEFAULT '',  -- place in the change feed before this listing began
   counts           jsonb NOT NULL DEFAULT '{}',
   error_code       text NOT NULL DEFAULT '',
   error_detail     text NOT NULL DEFAULT '',
