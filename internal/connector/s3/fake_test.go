@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/netx"
 )
 
@@ -93,7 +94,7 @@ func awsSession(t *testing.T, buckets map[string]keySource, extra map[string]str
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := connector.Config{SourceID: "src_test", Settings: settings, Net: netx.NewPolicy(),
+	cfg := connector.Config{SourceID: "src_test", Settings: settings, Net: netx.NewPolicy(), ReadFile: connectortest.ReadFile,
 		Secrets: func(context.Context, string) (string, error) { return "sk-" + strings.Repeat("y", 8), nil }}
 	s, err := newSession(context.Background(), cfg, set)
 	if err != nil {
@@ -355,7 +356,7 @@ func testSession(t *testing.T, endpoint string, extra map[string]string, budget 
 		settings[k] = v
 	}
 	cfg := connector.Config{
-		SourceID: "src_test", Settings: settings, Budget: budget,
+		SourceID: "src_test", Settings: settings, Budget: budget, ReadFile: connectortest.ReadFile,
 		Secrets: func(_ context.Context, key string) (string, error) {
 			if key == "secret_access_key" {
 				return "sk-" + strings.Repeat("y", 8), nil

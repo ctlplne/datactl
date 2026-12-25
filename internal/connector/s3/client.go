@@ -3,14 +3,12 @@ package s3
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -168,13 +166,9 @@ type session struct {
 func newSession(ctx context.Context, cfg connector.Config, set *settings) (*session, error) {
 	tr := cfg.Net.Transport()
 	if set.caFile != "" {
-		pem, err := os.ReadFile(set.caFile)
+		pool, err := cfg.Authorities(ctx, set.caFile)
 		if err != nil {
-			return nil, fmt.Errorf("s3: read ca_file: %w", err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, errors.New("s3: ca_file holds no certificate")
+			return nil, fmt.Errorf("s3: ca_file %s: %w", set.caFile, err)
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	} else {
@@ -282,7 +276,7 @@ func (s *session) credentials(ctx context.Context) (aws.CredentialsProvider, err
 		}), nil
 	case ModeWebIdentity:
 		return stscreds.NewWebIdentityRoleProvider(stsClient(aws.AnonymousCredentials{}), set.roleARN,
-			stscreds.IdentityTokenFile(set.tokenFile), func(o *stscreds.WebIdentityRoleOptions) {
+			identityToken{cfg: s.cfg, path: set.tokenFile}, func(o *stscreds.WebIdentityRoleOptions) {
 				o.RoleSessionName = set.sessionName
 			}), nil
 	case ModeInstanceRole:
@@ -427,4 +421,20 @@ func wrap(op string, err error) error {
 		return fmt.Errorf("s3 %s: %w (%s)", op, connector.ErrNotFound, e.code)
 	}
 	return fmt.Errorf("s3 %s: %w", op, err)
+}
+
+// identityToken reads the token that a platform keeps up to date in a file, at
+// every use and only from where the operator of the host allows it.
+type identityToken struct {
+	cfg  connector.Config
+	path string
+}
+
+// GetIdentityToken implements stscreds.IdentityTokenRetriever.
+func (t identityToken) GetIdentityToken() ([]byte, error) {
+	b, err := t.cfg.File(context.Background(), t.path)
+	if err != nil {
+		return nil, fmt.Errorf("web_identity_token_file: %w", err)
+	}
+	return b, nil
 }

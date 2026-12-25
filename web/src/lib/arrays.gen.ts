@@ -45,6 +45,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "grants",
   "groups",
   "holidays",
+  "host_options",
   "hosts",
   "include",
   "items",

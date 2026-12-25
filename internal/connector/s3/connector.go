@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,15 +56,16 @@ var descriptor = connector.Descriptor{
 		{Key: "regions", Title: "Additional regions", Help: "Comma-separated regions of buckets outside the main region. Only these regional endpoints are allowed.", Example: "eu-west-1,ap-southeast-2"},
 		{Key: "endpoint", Binds: true, Title: "Endpoint URL", Help: "Base URL of an S3-compatible store. Leave empty for AWS.", Example: "https://minio.example.internal:9000"},
 		{Key: "addressing", Title: "Addressing style", Help: "path puts the bucket in the path. virtual puts it in the host name and needs wildcard DNS. auto is virtual on AWS and path elsewhere.", Options: []string{"auto", "path", "virtual"}, Default: "auto"},
-		{Key: "ca_file", Binds: true, Title: "CA bundle file", Help: "PEM file with the certificate authorities that sign the store's certificate. The system roots are used when empty."},
-		{Key: "credential_mode", Title: "Credential mode", Required: true, Options: []string{ModeStatic, ModeAssumeRole, ModeWebIdentity, ModeInstanceRole, ModeContainer}, Default: ModeStatic},
+		{Key: "ca_file", Binds: true, Host: connector.HostFile, Title: "CA bundle file", Example: "/etc/datactl/secrets/store-ca.pem", Help: "PEM file on the server with the certificate authorities that sign the store's certificate, in a directory set aside for such files. The system roots are used when empty."},
+		{Key: "credential_mode", Title: "Credential mode", Required: true, Options: []string{ModeStatic, ModeAssumeRole, ModeWebIdentity, ModeInstanceRole, ModeContainer}, HostOptions: []string{ModeInstanceRole, ModeContainer}, Default: ModeStatic,
+			Help: "instance_role and container_role sign in with the identity of the server itself."},
 		{Key: "access_key_id", Title: "Access key ID", Help: "Static key, or the base key used to assume a role."},
 		{Key: "secret_access_key", Title: "Secret access key", Secret: true},
 		{Key: "session_token", Title: "Session token", Secret: true, Help: "Only for temporary static credentials."},
 		{Key: "role_arn", Title: "Role ARN", Help: "Role to assume. Required for assume_role and web_identity."},
 		{Key: "external_id", Title: "External ID", Help: "Sent when assuming the role."},
 		{Key: "role_session_name", Title: "Role session name", Default: "datactl"},
-		{Key: "web_identity_token_file", Title: "Web identity token file", Help: "Absolute path of the projected token file."},
+		{Key: "web_identity_token_file", Host: connector.HostCredential, Title: "Web identity token file", Help: "Absolute path of the projected token on the server, in a directory set aside for such files."},
 		{Key: "sts_endpoint", Binds: true, Title: "STS endpoint URL", Help: "Required for assume_role and web_identity on a store that is not AWS."},
 		{Key: "container_credentials_uri", Binds: true, Title: "Container credentials URI", Help: "Full URL of the container credentials endpoint, for container_role."},
 		{Key: "container_authorization_token", Title: "Container authorization token", Secret: true},
@@ -251,11 +251,6 @@ func parseSettings(cfg connector.Config) (*settings, error) {
 	}
 	if s.adminKeyID != "" && s.flavor != "minio" {
 		return nil, errors.New("admin credentials are supported for the minio flavor only")
-	}
-	if s.caFile != "" {
-		if _, err := os.Stat(s.caFile); err != nil {
-			return nil, fmt.Errorf("ca_file: %w", err)
-		}
 	}
 	return s, nil
 }

@@ -2,14 +2,23 @@ package postgres
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/netx"
 )
 
@@ -80,6 +89,53 @@ func TestSslmodeDefaultsToVerifyFullAndWeakerModesWarn(t *testing.T) {
 	rep, err = e.open("postgres", "sslmode", "disable").Check(context.Background())
 	if err != nil || !strings.Contains(joined(rep.Warnings), "sslmode=disable") || rep.Properties["tls"] != "off" || !strings.Contains(joined(rep.Warnings), "not encrypted") {
 		t.Fatalf("weak mode warnings: %+v %v", rep, err)
+	}
+}
+
+// TestOnlyTheSettingsDecideWhomToTrust: the driver knows a variable and a file
+// in the home directory of the process that name an authority.
+func TestOnlyTheSettingsDecideWhomToTrust(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	file := filepath.Join(home, ".postgresql", "root.crt")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PGSSLROOTCERT", file)
+	settings := func(mode, ca string) connector.Config {
+		return connector.Config{Settings: map[string]string{"hosts": "db.example", "database": "x", "user": "u", "sslmode": mode, "sslrootcert": ca}, Net: netx.NewPolicy(), ReadFile: connectortest.ReadFile}
+	}
+	for _, mode := range []string{"verify-full", "verify-ca", "require"} {
+		s, err := New().Open(context.Background(), settings(mode, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cc, err := s.(*session).connConfig("x")
+		if err != nil || cc.TLSConfig.RootCAs != nil || mode == "require" && cc.TLSConfig.VerifyPeerCertificate != nil {
+			t.Errorf("%s trusts an authority that no setting names: %v", mode, err)
+		}
+		if s, err = New().Open(context.Background(), settings(mode, file)); err != nil {
+			t.Fatal(err)
+		}
+		cc, err = s.(*session).connConfig("x")
+		if err != nil || cc.TLSConfig.RootCAs == nil || mode != "verify-full" && cc.TLSConfig.VerifyPeerCertificate == nil {
+			t.Errorf("%s does not use the authority of the settings: %v", mode, err)
+		}
+	}
+	if _, err := New().Open(context.Background(), settings("verify-full", filepath.Join(home, "missing.pem"))); err == nil || !strings.Contains(err.Error(), "missing.pem") {
+		t.Errorf("a missing authority: %v", err)
 	}
 }
 

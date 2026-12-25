@@ -23,7 +23,7 @@ MySQL 8.0, 9.x and MariaDB 10.6 to 11.7 are covered by the same code paths and b
 | `user` | required | The scanning account. It authenticates from the address of the worker; create it for that address (`'datactl_scan'@'10.1.2.3'`) rather than `%` where you can. |
 | `password` | required, secret | Resolved at the moment of use, never stored in settings. |
 | `tls_mode` | `verify-full` | `verify-full`: certificate chain and host name. `verify-ca`: chain only. `require`: encrypted but the server is not verified. `disable`: clear text. See below. |
-| `tls_ca` | system roots | Path of a PEM file with the authority that signed the server certificate. |
+| `tls_ca` | system roots | PEM file with the authority that signed the server certificate, on the datactl server in a [directory set aside for such files](../secrets.md#files-folders-and-the-identity-of-the-server). |
 | `tls_cert`, `tls_key` | none | PEM client certificate and key for accounts created with `REQUIRE X509` or `REQUIRE SUBJECT`. Set together. |
 | `replica_preference` | `any` | `prefer-replica`, `replica` or `primary` choose among `hosts`; see below. |
 | `statistics` | `fresh` | `cached` uses the server's cached table statistics. See "Expected load". |

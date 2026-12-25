@@ -75,6 +75,8 @@ var fsMagic = map[int64]string{
 	0x794C7630: "overlay", 0x65735546: "fuse", 0x2FC12FC1: "zfs", 0x4D44: "vfat", 0x5346544E: "ntfs", 0xF15F: "ecryptfs", 0x73717368: "squashfs",
 	0x137F: "minix", 0x3153464A: "jfs", 0x52654973: "reiserfs", 0x858458F6: "ramfs", 0x9FA0: "proc", 0x62656572: "sysfs", 0x65735543: "fuse-ctl",
 	0x7461636F: "ocfs2", 0x47504653: "gpfs", 0x00C36400: "ceph", 0x1021997: "v9fs", 0x19800202: "mqueue", 0x01B4: "f2fs-legacy", 0xF2F52010: "f2fs",
+	0x27E0EB: "cgroup", 0x63677270: "cgroup2", 0x1CD1: "devpts", 0x64626720: "debugfs", 0x74726163: "tracefs", 0x73636673: "securityfs", 0xCAFE4A11: "bpf", 0x6165676C: "pstore",
+	0x62656570: "configfs", 0xF97CFF8C: "selinuxfs", 0x42494E4D: "binfmt_misc", 0x6E736673: "nsfs", 0xDE5E81E4: "efivarfs", 0x958458F6: "hugetlbfs",
 }
 
 func fsTypeOf(fd int) (string, bool, error) {

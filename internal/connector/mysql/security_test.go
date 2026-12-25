@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/netx"
 )
 
@@ -73,20 +75,21 @@ func writeFile(t *testing.T, name string, b []byte) string {
 }
 
 func TestTLSModesBuildTheRightVerification(t *testing.T) {
+	ctx, files := context.Background(), connector.Config{ReadFile: connectortest.ReadFile}
 	pki := newPKI(t, "db.internal")
 	ca := writeFile(t, "ca.pem", pki.caPEM)
 	base := func(mode string) settings {
 		return settings{tlsMode: mode, caFile: ca}
 	}
-	if c, err := base(tlsDisable).tlsConfig(); err != nil || c != nil {
+	if c, err := base(tlsDisable).tlsConfig(ctx, files); err != nil || c != nil {
 		t.Errorf("disable: %v %v", c, err)
 	}
-	full, err := base(tlsVerifyFull).tlsConfig()
+	full, err := base(tlsVerifyFull).tlsConfig(ctx, files)
 	if err != nil || full.InsecureSkipVerify || full.RootCAs == nil || full.MinVersion < tls.VersionTLS12 || full.VerifyConnection != nil {
 		t.Fatalf("verify-full must verify chain and name with the configured roots: %+v %v", full, err)
 	}
 	// verify-ca checks the chain itself and skips the name.
-	vca, err := base(tlsVerifyCA).tlsConfig()
+	vca, err := base(tlsVerifyCA).tlsConfig(ctx, files)
 	if err != nil || !vca.InsecureSkipVerify || vca.VerifyConnection == nil {
 		t.Fatalf("verify-ca: %+v %v", vca, err)
 	}
@@ -100,26 +103,26 @@ func TestTLSModesBuildTheRightVerification(t *testing.T) {
 	if err := vca.VerifyConnection(tls.ConnectionState{}); err == nil {
 		t.Error("verify-ca accepted a handshake without a certificate")
 	}
-	req, err := base(tlsRequire).tlsConfig()
+	req, err := base(tlsRequire).tlsConfig(ctx, files)
 	if err != nil || !req.InsecureSkipVerify || req.VerifyConnection != nil {
 		t.Errorf("require encrypts without verifying: %+v %v", req, err)
 	}
 	// Errors name the setting, never the contents.
-	if _, err := (settings{tlsMode: tlsVerifyFull, caFile: filepath.Join(t.TempDir(), "missing.pem")}).tlsConfig(); err == nil || !strings.Contains(err.Error(), "tls_ca") {
+	if _, err := (settings{tlsMode: tlsVerifyFull, caFile: filepath.Join(t.TempDir(), "missing.pem")}).tlsConfig(ctx, files); err == nil || !strings.Contains(err.Error(), "tls_ca") {
 		t.Errorf("missing CA file: %v", err)
 	}
-	if _, err := (settings{tlsMode: tlsVerifyFull, caFile: writeFile(t, "junk.pem", []byte("not a certificate"))}).tlsConfig(); err == nil || strings.Contains(err.Error(), "not a certificate") {
+	if _, err := (settings{tlsMode: tlsVerifyFull, caFile: writeFile(t, "junk.pem", []byte("not a certificate"))}).tlsConfig(ctx, files); err == nil || strings.Contains(err.Error(), "not a certificate") {
 		t.Errorf("junk CA file: %v", err)
 	}
 	cert, key := writeFile(t, "c.pem", pki.leafPEM), writeFile(t, "k.pem", pki.leafKeyPEM)
 	withCert := base(tlsVerifyFull)
 	withCert.certFile, withCert.keyFile = cert, key
-	c, err := withCert.tlsConfig()
+	c, err := withCert.tlsConfig(ctx, files)
 	if err != nil || len(c.Certificates) != 1 {
 		t.Errorf("client certificate: %v", err)
 	}
 	withCert.keyFile = writeFile(t, "wrong.pem", []byte("junk"))
-	if _, err := withCert.tlsConfig(); err == nil {
+	if _, err := withCert.tlsConfig(ctx, files); err == nil {
 		t.Error("a client key that does not match must fail at Open")
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/connector/connectortest/servers"
 	"github.com/ctlplne/datactl/internal/netx"
 )
@@ -186,7 +187,7 @@ func open(t testing.TB, settings map[string]string, password string, budget ...c
 
 func openObserved(t testing.TB, settings map[string]string, password string, budget ...connector.Budget) (connector.Session, *netLog) {
 	t.Helper()
-	cfg := connector.Config{SourceID: "src_test", Settings: settings,
+	cfg := connector.Config{SourceID: "src_test", Settings: settings, ReadFile: connectortest.ReadFile,
 		Secrets: func(context.Context, string) (string, error) { return password, nil }}
 	if len(budget) > 0 {
 		cfg.Budget = budget[0]

@@ -15,7 +15,7 @@ PostgreSQL 16 is the version this connector was tested against in this repositor
 | `user` | required | The scanning role. |
 | `password` | required, secret | Resolved at the moment of use, never stored in settings. |
 | `sslmode` | `verify-full` | `verify-full`, `verify-ca`, `require`, `prefer`, `allow`, `disable`. Anything but `verify-full` is accepted only when chosen explicitly and is reported as a warning by every check. |
-| `sslrootcert` | system roots | Path of a PEM file with the signing authority. |
+| `sslrootcert` | system roots | PEM file with the signing authority, on the server in a [directory set aside for such files](../secrets.md#files-folders-and-the-identity-of-the-server). |
 | `application_name` | `datactl` | Visible in `pg_stat_activity` and the server log. Use it to find and to alert on scanner traffic. |
 | `target_session_attrs` | `any` | `read-only`, `standby` or `prefer-standby` keep scans off the primary. |
 

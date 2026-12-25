@@ -3,8 +3,11 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ctlplne/datactl/internal/secretref"
 )
 
 // TestSecretsDirectoriesNeverHoldKeysOfTheServer sets up a server whose own
@@ -45,6 +48,27 @@ func TestSecretsDirectoriesNeverHoldKeysOfTheServer(t *testing.T) {
 		if _, err := c.Check(); err == nil || !strings.Contains(err.Error(), "secrets.dirs") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	c = good()
+	c.TLS.KeyFile, c.Files.Roots = filepath.Join(dir, "shared", "tls.key"), []string{"/srv/shares"}
+	if p := c.Place(); !slices.Equal(p.Folders, []string{"/srv/shares"}) || !slices.Contains(p.Own, dir) || !slices.Contains(p.Own, c.TLS.KeyFile) || !slices.Contains(p.Own, secretref.SystemDir) {
+		t.Errorf("what sources may read %q and never read %q", p.Folders, p.Own)
+	}
+	c.Files.Roots = []string{"shares"}
+	if _, err := c.Check(); err == nil || !strings.Contains(err.Error(), "files.roots") {
+		t.Errorf("a folder that is not a path: %v", err)
+	}
+	file := filepath.Join(dir, "datactl.yaml")
+	if err := os.WriteFile(file, []byte("files:\n  roots: [/srv/one]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The file of the configuration holds passwords of the database.
+	if c, err := Load(file); err != nil || !slices.Contains(c.Place().Own, file) || len(c.Place().Folders) != 1 {
+		t.Errorf("from a file: %+v %v", c.Place(), err)
+	}
+	t.Setenv("DATACTL_FILES_ROOTS", "/srv/one,/srv/two")
+	if c, err := Load(file); err != nil || len(c.Place().Folders) != 2 {
+		t.Errorf("folders from the environment: %q %v", c.Place().Folders, err)
 	}
 	t.Setenv("DATACTL_SECRETS_DIRS", "/srv/a,/srv/b")
 	if c, err := Load(""); err != nil || len(c.Place().Dirs) != 2 {

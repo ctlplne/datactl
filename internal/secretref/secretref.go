@@ -1,17 +1,20 @@
-// Package secretref resolves secrets that the operator of a host keeps outside
-// datactl, named as env:NAME or file:/absolute/path. The value is read on the
-// host that needs it, at the moment of use.
+// Package secretref decides what of a host the organisations of an installation
+// may use: secrets that its operator keeps outside datactl, named as env:NAME
+// or file:/absolute/path and read at the moment of use, further files that
+// settings name, folders that sources read, and the identity that the host has
+// at its cloud provider.
 //
-// The people who name a reference in the console are not always the people who
-// run the host. Somebody who could name any file could point a source at a
-// server of their own and send it the root key as a password. So a reference
-// leads only to places that the operator of the host set aside for this.
+// The people who name these in the console are not always the people who run
+// the host. Somebody who could name any file could point a source at a server
+// of their own and send it the root key as a password. So a reference leads
+// only to places that the operator of the host set aside for this.
 package secretref
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,6 +44,13 @@ type Place struct {
 	// itself. Its files are in a directory of that name below Dirs, and it
 	// cannot name variables, which all organisations of a server share.
 	Guest string
+	// Folders hold what sources may read as files. The folders of a guest are
+	// below them in one of its name. When there are none, the organisation that
+	// runs the host may read every folder and a guest none.
+	Folders []string
+	// Own belongs to datactl itself: its keys, its database, the directories
+	// above. No source reads it.
+	Own []string
 }
 
 // For narrows a place to an organisation. The one that holds the platform
@@ -68,15 +78,17 @@ func (p Place) ForTenant(ctx context.Context, tx interface {
 
 var slugForm = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-func (p Place) dirs() []string {
+func (p Place) dirs() []string { return p.within(p.Dirs) }
+
+func (p Place) within(dirs []string) []string {
 	if p.Guest == "" {
-		return p.Dirs
+		return dirs
 	}
 	if !slugForm.MatchString(p.Guest) {
 		return nil
 	}
-	out := make([]string, len(p.Dirs))
-	for i, d := range p.Dirs {
+	out := make([]string, len(dirs))
+	for i, d := range dirs {
 		out[i] = filepath.Join(d, p.Guest)
 	}
 	return out
@@ -119,6 +131,19 @@ func (p Place) Resolve(ref string) (string, error) {
 		}
 		return v, nil
 	}
+	b, err := p.read(rest)
+	return strings.TrimRight(string(b), "\r\n"), err
+}
+
+// File reads a file that a setting names, such as a certificate authority.
+func (p Place) File(path string) ([]byte, error) {
+	if err := p.Check("file:" + path); err != nil {
+		return nil, err
+	}
+	return p.read(path)
+}
+
+func (p Place) read(name string) ([]byte, error) {
 	// The directories themselves may be links, for example /etc on macOS.
 	var dirs []string
 	for _, d := range p.dirs() {
@@ -126,21 +151,94 @@ func (p Place) Resolve(ref string) (string, error) {
 			dirs = append(dirs, real)
 		}
 	}
-	path, err := filepath.EvalSymlinks(rest)
+	path, err := filepath.EvalSymlinks(name)
 	if err != nil {
-		return "", errors.New("the secret file does not exist or cannot be opened on this host")
+		return nil, errors.New("the file does not exist or cannot be opened on this host")
 	}
 	if !below(path, dirs) {
-		return "", fmt.Errorf("%w: the file is a link to another place", ErrPlace)
+		return nil, fmt.Errorf("%w: the file is a link to another place", ErrPlace)
 	}
-	b, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
-		return "", errors.New("the secret file does not exist or cannot be opened on this host")
+		return nil, errors.New("the file does not exist or cannot be opened on this host")
 	}
-	if len(b) > 64<<10 {
-		return "", errors.New("the secret file is larger than 64 KiB")
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxFile+1))
+	if err != nil {
+		return nil, errors.New("the file cannot be read on this host")
 	}
-	return strings.TrimRight(string(b), "\r\n"), nil
+	if len(b) > maxFile {
+		return nil, fmt.Errorf("the file is larger than %d KiB", maxFile>>10)
+	}
+	return b, nil
+}
+
+// maxFile leaves room for a bundle with every public authority.
+const maxFile = 1 << 20
+
+// Identity refuses the identity that the host has at its cloud provider to an
+// organisation that does not run it.
+func (p Place) Identity() error {
+	if p.Guest != "" {
+		return fmt.Errorf("%w: the cloud identity of the server belongs to the organisation that runs it; use credentials of your own", ErrPlace)
+	}
+	return nil
+}
+
+// Folder refuses a folder that sources of the organisation may not read.
+func (p Place) Folder(path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%w: a folder needs an absolute path", ErrPlace)
+	}
+	path = resolved(path)
+	inside := func(dirs []string) bool {
+		return slices.ContainsFunc(dirs, func(d string) bool { d = resolved(d); return path == d || below(path, []string{d}) })
+	}
+	if inside(p.Own) || same(p.Own, path) {
+		return fmt.Errorf("%w: the folder belongs to datactl itself", ErrPlace)
+	}
+	allowed := p.within(p.Folders)
+	switch {
+	case p.Guest == "" && len(p.Folders) == 0 || inside(allowed):
+		return nil
+	case len(allowed) == 0:
+		return fmt.Errorf("%w: the operator of the server has set aside no folders for your organisation", ErrPlace)
+	}
+	return fmt.Errorf("%w: the folder has to be below %s", ErrPlace, strings.Join(allowed, " or "))
+}
+
+// same reports whether one of the places is the path or above it by comparing
+// the files, because a name can differ in case or lead through another mount.
+func same(places []string, path string) bool {
+	var own []os.FileInfo
+	for _, d := range places {
+		if fi, err := os.Stat(d); err == nil {
+			own = append(own, fi)
+		}
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		if fi, err := os.Stat(p); err == nil && slices.ContainsFunc(own, func(o os.FileInfo) bool { return os.SameFile(o, fi) }) {
+			return true
+		}
+		if p == filepath.Dir(p) {
+			return false
+		}
+	}
+}
+
+// resolved follows links as far as the path exists.
+func resolved(path string) string {
+	path = filepath.Clean(path)
+	rest := ""
+	for p := path; ; p = filepath.Dir(p) {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if p == filepath.Dir(p) {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+	}
 }
 
 // Exposes reports a file of the host itself, such as the root key, that lies

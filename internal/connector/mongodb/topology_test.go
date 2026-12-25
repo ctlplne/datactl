@@ -31,6 +31,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/netx"
 )
 
@@ -208,7 +209,7 @@ func TestTLSModesAcceptAndRefuseCertificatesAsDocumented(t *testing.T) {
 		t.Errorf("with a client certificate: %v", err)
 	}
 	// A CA file that does not exist is refused before any connection, naming the file and nothing else.
-	cfg := connector.Config{Settings: tlsSettings(addr, "tls_ca", "/nonexistent/ca.pem"), Net: netx.NewPolicy()}
+	cfg := connector.Config{Settings: tlsSettings(addr, "tls_ca", "/nonexistent/ca.pem"), Net: netx.NewPolicy(), ReadFile: connectortest.ReadFile}
 	if _, err := New().Open(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "/nonexistent/ca.pem") {
 		t.Errorf("missing CA file: %v", err)
 	}

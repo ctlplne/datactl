@@ -1,12 +1,11 @@
 package ldap
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -98,7 +97,7 @@ func descriptorFor(kind string) connector.Descriptor {
 				Help: "Default is derived from the server URLs: ldaps:// and bare hosts use LDAPS, ldap:// uses StartTLS. The certificate chain and host name are always verified. none sends everything in clear text and needs allow_cleartext."},
 			{Key: "allow_cleartext", Binds: true, Title: "Allow clear text", Default: "false", Options: []string{"false", "true"},
 				Help: "Must be true to use tls_mode none. A password is never sent over a clear text connection without it."},
-			{Key: "ca_file", Binds: true, Title: "CA certificate file", Example: "/etc/datactl/ldap-ca.pem", Help: "PEM file with the authority that signed the server certificates. Empty uses the system roots."},
+			{Key: "ca_file", Binds: true, Host: connector.HostFile, Title: "CA certificate file", Example: "/etc/datactl/secrets/ldap-ca.pem", Help: "PEM file on the server with the authority that signed the server certificates, in a directory set aside for such files. Empty uses the system roots."},
 			{Key: "ca_pem", Binds: true, Title: "CA certificate", Help: "The same as ca_file, with the PEM text in the setting. A public certificate, not a secret."},
 			{Key: "tls_server_name", Binds: true, Title: "Server name in certificate", Help: "The name the certificate is checked against when it differs from the host in servers."},
 			{Key: "preset", Title: "Attribute preset", Default: presetDefault, Options: presetOptions, Help: "Defaults for filters, identifier and membership attributes. Each can be overridden."},
@@ -168,6 +167,7 @@ type settings struct {
 	maxPrinc    int
 	cleartext   bool
 	caPEM       []byte
+	caFile      string
 	serverName  string
 }
 
@@ -286,17 +286,9 @@ func parseSettings(d connector.Descriptor, cfg connector.Config) (settings, erro
 		return st, err
 	}
 
-	pem := []byte(get("ca_pem"))
-	if f := get("ca_file"); f != "" {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			return st, fmt.Errorf("ca_file cannot be read: %w", pathError(err))
-		}
-		pem = append(pem, b...)
-	}
-	if len(pem) > 0 {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
+	st.caFile = get("ca_file")
+	if pem := []byte(get("ca_pem")); len(pem) > 0 {
+		if !x509.NewCertPool().AppendCertsFromPEM(pem) {
 			return st, fmt.Errorf("the CA certificate contains no PEM certificate")
 		}
 		st.caPEM = pem
@@ -304,13 +296,21 @@ func parseSettings(d connector.Descriptor, cfg connector.Config) (settings, erro
 	return st, nil
 }
 
-// pathError drops the path from an os error text; the operator knows it.
-func pathError(err error) error {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return pe.Err
+// readAuthority adds the certificates of ca_file to those that were given as
+// text.
+func (st *settings) readAuthority(ctx context.Context, cfg connector.Config) error {
+	if st.caFile == "" {
+		return nil
 	}
-	return err
+	pem, err := cfg.File(ctx, st.caFile)
+	if err != nil {
+		return fmt.Errorf("ca_file %s: %w", st.caFile, err)
+	}
+	if !x509.NewCertPool().AppendCertsFromPEM(pem) {
+		return fmt.Errorf("ca_file %s contains no PEM certificate", st.caFile)
+	}
+	st.caPEM = append(append(st.caPEM, '\n'), pem...)
+	return nil
 }
 
 func intSetting(v string, lo, hi int, name string) (int, error) {

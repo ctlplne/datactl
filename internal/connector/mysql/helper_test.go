@@ -19,6 +19,7 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/connector/connectortest/servers"
 	"github.com/ctlplne/datactl/internal/netx"
 )
@@ -229,7 +230,7 @@ func (e *env) settings(user string, extra ...string) map[string]string {
 }
 
 func (e *env) config(password string, settings map[string]string) connector.Config {
-	cfg := connector.Config{SourceID: "src_test", Settings: settings, Net: netx.NewPolicy(),
+	cfg := connector.Config{SourceID: "src_test", Settings: settings, Net: netx.NewPolicy(), ReadFile: connectortest.ReadFile,
 		Secrets: func(context.Context, string) (string, error) { return password, nil }}
 	rules, err := New(e.f.kind).Endpoints(cfg)
 	if err != nil {

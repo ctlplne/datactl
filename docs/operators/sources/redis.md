@@ -20,7 +20,7 @@ Not run against a real server: Redis itself (same protocol and the same commands
 | `user` | | The ACL user. Empty authenticates the default user with the password. |
 | `password` | secret | Resolved at the moment of use. |
 | `tls_mode` | `verify-full` | `verify-full`, `verify-ca`, `require` or `disable`, as for the other connectors; a handshake that fails or does not answer is `tls`. |
-| `tls_ca`, `tls_cert`, `tls_key` | | PEM files. |
+| `tls_ca`, `tls_cert`, `tls_key` | | PEM files on the datactl server, in a [directory set aside for such files](../secrets.md#files-folders-and-the-identity-of-the-server). Only an administrator can name `tls_key`. |
 | `key_delimiters` | `:` | Characters that split a key into segments. |
 | `discovery_keys` | 20000 | Keys inspected per database for the patterns, 100 to 1,000,000. |
 | `value_bytes` | 65536 | Bytes read of one value, 1024 to 8,388,608. |

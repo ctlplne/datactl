@@ -253,7 +253,7 @@ func (x *Executor) Connect(ctx context.Context, tenant ids.UUID, src Source) (co
 	if !ok {
 		return nil, nil, jobs.Permanent(&jobs.Coded{Code: "unknown_connector", Text: "this version has no connector for " + src.Kind})
 	}
-	cfg, err := x.config(tenant, src, c, "source")
+	cfg, err := x.config(ctx, tenant, src, c, "source")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -264,10 +264,47 @@ func (x *Executor) Connect(ctx context.Context, tenant ids.UUID, src Source) (co
 	return s, c, nil
 }
 
-func (x *Executor) config(tenant ids.UUID, src Source, c connector.Connector, purpose string) (connector.Config, error) {
+// Lent refuses settings that use more of the host than its operator lends to
+// the organisation.
+func Lent(place secretref.Place, d connector.Descriptor, settings map[string]string) error {
+	for _, u := range d.HostUses(settings) {
+		var err error
+		switch u.Kind {
+		case connector.HostFolders:
+			err = place.Folder(u.Value)
+		case connector.HostIdentity:
+			err = place.Identity()
+		default:
+			err = place.Check("file:" + u.Value)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", u.Title, err)
+		}
+	}
+	return nil
+}
+
+// config is the only way to a configuration that opens a source, so whatever
+// the settings use of the host is checked here every time, also when they were
+// saved before the operator changed what is lent.
+func (x *Executor) config(ctx context.Context, tenant ids.UUID, src Source, c connector.Connector, purpose string) (connector.Config, error) {
+	var place secretref.Place
+	if err := x.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) (err error) {
+		place, err = x.Secrets.ForTenant(ctx, tx)
+		return err
+	}); err != nil {
+		return connector.Config{}, err
+	}
+	if err := Lent(place, c.Descriptor(), src.Settings); err != nil {
+		return connector.Config{}, jobs.Permanent(&jobs.Coded{Code: "host_refused", Text: clip(err.Error(), 300)})
+	}
 	policy := netx.NewPolicy()
 	policy.Observe(x.Observe)
-	cfg := connector.Config{SourceID: ids.Format("src", src.ID), Settings: src.Settings, Budget: src.Budget, Net: policy, Secrets: x.secrets(tenant, src)}
+	if place.Guest != "" {
+		policy.Shield(netx.OfTheHost)
+	}
+	cfg := connector.Config{SourceID: ids.Format("src", src.ID), Settings: src.Settings, Budget: src.Budget, Net: policy, Secrets: x.secrets(tenant, src, place),
+		Own: place.Own, ReadFile: func(_ context.Context, path string) ([]byte, error) { return place.File(path) }}
 	rules, err := c.Endpoints(cfg)
 	if err != nil {
 		return cfg, jobs.Permanent(&jobs.Coded{Code: "invalid_settings", Text: err.Error()})
@@ -294,7 +331,7 @@ func (x *Executor) ConnectChanger(ctx context.Context, tenant ids.UUID, src Sour
 	if !ok || src.Settings["change_user"] == "" {
 		return nil, ErrNoChanger
 	}
-	cfg, err := x.config(tenant, src, c, "change of source")
+	cfg, err := x.config(ctx, tenant, src, c, "change of source")
 	if err != nil {
 		return nil, err
 	}
@@ -317,20 +354,13 @@ func (x *Executor) CollectAccess(ctx context.Context, tenant, source ids.UUID) (
 	return r.collect(ctx, s)
 }
 
-func (x *Executor) secrets(tenant ids.UUID, src Source) func(context.Context, string) (string, error) {
+func (x *Executor) secrets(tenant ids.UUID, src Source, place secretref.Place) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, key string) (string, error) {
 		s, ok := src.Secrets[key]
 		if !ok {
 			return "", nil
 		}
 		if s.Reference != "" {
-			var place secretref.Place
-			if err := x.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) (err error) {
-				place, err = x.Secrets.ForTenant(ctx, tx)
-				return err
-			}); err != nil {
-				return "", err
-			}
 			return place.Resolve(s.Reference)
 		}
 		var out []byte

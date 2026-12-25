@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -69,6 +70,11 @@ func (driver) Open(ctx context.Context, cfg connector.Config) (connector.Session
 		stmt = defaultStatementWait
 	}
 	s := &session{st: st, cfg: cfg, password: pw, stmtTimeout: stmt, lockTimeout: min(defaultLockWait, stmt), slots: make(chan struct{}, n)}
+	if st.rootCert != "" {
+		if s.roots, err = cfg.Authorities(ctx, st.rootCert); err != nil {
+			return nil, fmt.Errorf("postgres: sslrootcert %s: %w", st.rootCert, err)
+		}
+	}
 	return s, nil
 }
 
@@ -76,6 +82,7 @@ type session struct {
 	st          settings
 	cfg         connector.Config
 	password    string
+	roots       *x509.CertPool // nil for the system roots
 	stmtTimeout time.Duration
 	lockTimeout time.Duration
 	slots       chan struct{}
@@ -100,10 +107,14 @@ func (s *session) connConfig(database string) (*pgx.ConnConfig, error) {
 		hosts = append(hosts, h.String())
 	}
 	q := url.Values{}
-	q.Set("sslmode", s.st.sslmode)
-	if s.st.rootCert != "" {
-		q.Set("sslrootcert", s.st.rootCert)
+	mode := s.st.sslmode
+	if mode == "require" && s.roots != nil {
+		mode = "verify-ca" // what every client of PostgreSQL does when it has an authority
 	}
+	q.Set("sslmode", mode)
+	// Empty, or a file in the home directory of the process or a variable would
+	// decide whom to trust. The roots are set below.
+	q.Set("sslrootcert", "")
 	q.Set("target_session_attrs", s.st.attrs)
 	q.Set("connect_timeout", "15")
 	u := url.URL{Scheme: "postgres", Host: strings.Join(hosts, ","), Path: "/" + database, RawQuery: q.Encode()}
@@ -137,15 +148,18 @@ func (s *session) connConfig(database string) (*pgx.ConnConfig, error) {
 	if s.onStatement != nil {
 		cc.Tracer = stmtTracer{s}
 	}
-	dropClientCerts(cc.TLSConfig)
+	s.trust(cc.TLSConfig)
 	for _, fb := range cc.Fallbacks {
-		dropClientCerts(fb.TLSConfig)
+		s.trust(fb.TLSConfig)
 	}
 	return cc, nil
 }
 
-func dropClientCerts(c *tls.Config) {
+// trust sets the authorities and drops client certificates that the driver
+// found in the home directory of the process.
+func (s *session) trust(c *tls.Config) {
 	if c != nil {
+		c.RootCAs = s.roots
 		c.Certificates, c.GetClientCertificate = nil, nil
 	}
 }

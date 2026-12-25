@@ -24,6 +24,7 @@ Settings: `roots` (one absolute path per line; roots must not contain each other
 - Hidden files and system directories follow the scope patterns only. Scope patterns match the absolute path without the leading slash, for example `Users/alice/**` or `**/.git/**`.
 - Directory names are read in sorted order. A directory with more names than `directory_chunk` is read again for each chunk, so memory stays bounded and the order is stable. The resume point is the path of the last reported entry; a resumed walk repeats at most the ancestors of that entry.
 - Directories that cannot be listed are reported as `denied`, never as empty.
+- Which folders a source may name is up to the operator of the server; see [files, folders and the identity of the server](../secrets.md#files-folders-and-the-identity-of-the-server). The files of datactl itself (by device and inode) and views of the running system such as `/proc`, `/sys` and `/dev` on macOS are `excluded` and can never be opened.
 
 ## Identity and revision
 

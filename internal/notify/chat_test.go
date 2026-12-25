@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ctlplne/datactl/internal/api/apitest"
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/authz"
@@ -308,6 +310,37 @@ func TestSecretsNeverLeaveTheDatabaseInTheClear(t *testing.T) {
 	w.work()
 	if d := w.delivery(id); d.State != notify.Accepted {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// TestAGuestDoesNotReachTheServerItself: a channel may be allowed to use
+// private addresses. For an organisation that only has an account here, the
+// server itself is not one of them.
+func TestAGuestDoesNotReachTheServerItself(t *testing.T) {
+	w := newWorld(t)
+	rcv := newRecv(t, func(_ *http.Request, _ hit, w http.ResponseWriter, _ int) { w.WriteHeader(http.StatusNoContent) })
+	ch := w.webhook("Hook", rcv, "")
+	first := w.enqueue(caseMsg(ch, "one"))
+	w.work()
+	if d := w.delivery(first); d.State != notify.Accepted {
+		t.Fatalf("the organisation that runs the server: %+v", d)
+	}
+	conn, err := pgx.Connect(context.Background(), w.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), "UPDATE datactl.tenants SET is_platform = false"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(rcv.got())
+	second := w.enqueue(caseMsg(ch, "two"))
+	w.work()
+	if d := w.delivery(second); d.State != notify.Failed || d.ErrorCode != "destination_not_allowed" {
+		t.Errorf("a guest: %+v", d)
+	}
+	if n := len(rcv.got()) - before; n != 0 {
+		t.Errorf("a program of the server received %d messages of a guest", n)
 	}
 }
 

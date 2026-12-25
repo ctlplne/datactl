@@ -19,12 +19,39 @@ import (
 type session struct {
 	cfg     connector.Config
 	set     *settings
+	own     map[inoKey]bool // files and folders of datactl itself, by identity
 	dir     *directory
 	entries *limiter
 	bytes   int64
 }
 
 func (s *session) Close() error { return nil }
+
+// refusal is a reason of the connector itself for not opening something.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+const (
+	refuseOwn    refusal = "it belongs to datactl itself and is never read"
+	refuseKernel refusal = "it is a view of the running system, not files"
+)
+
+// kernelFS are file systems that show the state of the machine. The environment
+// of processes is among it, with the credentials that some of them hold.
+var kernelFS = map[string]bool{"proc": true, "sysfs": true, "cgroup": true, "cgroup2": true, "devpts": true, "debugfs": true, "tracefs": true, "securityfs": true, "bpf": true,
+	"pstore": true, "configfs": true, "selinuxfs": true, "binfmt_misc": true, "nsfs": true, "efivarfs": true, "mqueue": true, "fuse-ctl": true, "devfs": true}
+
+// allowed refuses an open directory or file that is not for sources.
+func (s *session) allowed(fd int, st statInfo) error {
+	if s.own[inoKey{st.dev, st.ino}] {
+		return refuseOwn
+	}
+	if typ, _, err := fsTypeOf(fd); err == nil && kernelFS[typ] {
+		return refuseKernel
+	}
+	return nil
+}
 
 // raceHook lets tests change the file system between listing an entry and
 // opening it, which is where a symbolic link swap would matter.
@@ -159,6 +186,10 @@ func (s *session) openRoot(root string) (*walker, error) {
 	if err != nil {
 		closeFD(fd)
 		return nil, fmt.Errorf("files: stat root: %w", err)
+	}
+	if err := s.allowed(fd, st); err != nil {
+		closeFD(fd)
+		return nil, fmt.Errorf("files: open root %s: %w", root, err)
 	}
 	fr := &frame{fd: fd, st: st, id: idFor(st)}
 	fr.fsType, _, _ = fsTypeOf(fd)
@@ -298,7 +329,10 @@ func (w *walker) visitDenied(ctx context.Context, fr *frame, err error) error {
 }
 
 func reasonOf(err error) string {
+	var r refusal
 	switch {
+	case errors.As(err, &r):
+		return r.Error()
 	case isPermission(err):
 		return "permission denied"
 	case isNotExist(err):
@@ -369,9 +403,14 @@ func (w *walker) entry(ctx context.Context, fr *frame, name string, cursorEntry 
 			n.state, n.note = connector.StateExcluded, "mount point of another file system; not entered (set cross_devices to walk it)"
 		case w.onStack(fr, st):
 			n.state, n.note = connector.StateExcluded, "directory is already being walked above this path (mount loop)"
+		case w.s.own[inoKey{st.dev, st.ino}]:
+			n.state, n.note = connector.StateExcluded, refuseOwn.Error()
 		default:
 			descend = true
 		}
+	}
+	if n.kind == "file" && w.s.own[inoKey{st.dev, st.ino}] {
+		n.state, n.note = connector.StateExcluded, refuseOwn.Error()
 	}
 	if cursorEntry && len(sub) == 0 && (n.kind != "folder" || !resumeDir) {
 		return nil // the resume point itself, already reported
@@ -427,6 +466,12 @@ func (w *walker) enter(ctx context.Context, fr *frame, n *node, sub []string, re
 		closeFD(fd)
 		out := *n
 		out.state, out.note = connector.StateExcluded, "replaced by another directory while walking; not entered"
+		return w.visit(ctx, &out, fr)
+	}
+	if err := w.s.allowed(fd, st2); err != nil {
+		closeFD(fd)
+		out := *n
+		out.state, out.note = connector.StateExcluded, reasonOf(err)
 		return w.visit(ctx, &out, fr)
 	}
 	child := &frame{fd: fd, rel: n.rel, id: idFor(st2), st: st2, parent: fr, depth: fr.depth + 1, fsType: fr.fsType}

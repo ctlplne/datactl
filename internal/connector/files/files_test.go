@@ -1071,3 +1071,89 @@ func TestFileTypesOfTheStandardLibraryMatchOurs(t *testing.T) {
 		t.Fatal("file type constants differ from the system's")
 	}
 }
+
+// TestDatactlLeavesItselfOut walks and reads a folder that holds the data of
+// datactl, under its own name, under another case, and through a hard link.
+func TestDatactlLeavesItselfOut(t *testing.T) {
+	root := realRoot(t)
+	write(t, filepath.Join(root, "shared", "a.txt"), "x", 0o600)
+	write(t, filepath.Join(root, "datactl", "postgres", "base", "1"), "rows", 0o600)
+	write(t, filepath.Join(root, "datactl", "root.key"), "key", 0o600)
+	write(t, filepath.Join(root, "tls", "server.key"), "key", 0o600)
+	write(t, filepath.Join(root, "tls", "server.crt"), "certificate", 0o600)
+	if err := os.Link(filepath.Join(root, "tls", "server.key"), filepath.Join(root, "shared", "innocent.txt")); err != nil {
+		t.Fatal(err)
+	}
+	own := []string{filepath.Join(root, "datactl"), filepath.Join(root, "tls", "server.key"), filepath.Join(root, "does", "not", "exist")}
+	with := func(roots ...string) *session {
+		sess, err := New().Open(context.Background(), connector.Config{SourceID: "src_files", Settings: map[string]string{"roots": strings.Join(roots, "\n")}, Own: own})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sess.(*session)
+	}
+	states := func(s *session) map[string]connector.Object {
+		out := map[string]connector.Object{}
+		if err := s.Discover(context.Background(), connector.Scope{}, "", func(o connector.Object) error { out[o.Ref.Path] = o; return nil }, func(string) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	s := with(root)
+	got := states(s)
+	// A file with two names is listed under the first one only.
+	for _, p := range []string{"datactl", "shared/innocent.txt"} {
+		if o := got[p]; o.State != connector.StateExcluded || !strings.Contains(o.StateNote, "datactl itself") {
+			t.Errorf("%s: %s %q", p, o.State, o.StateNote)
+		}
+	}
+	for p := range got {
+		if strings.HasPrefix(p, "datactl/") || p == "tls/server.key" {
+			t.Errorf("listed %s", p)
+		}
+	}
+	if got["shared/a.txt"].State != connector.StatePresent || got["tls/server.crt"].State != connector.StatePresent {
+		t.Errorf("other files: %+v", got)
+	}
+	// Somebody who knows a path gets no content either.
+	for _, p := range []string{"datactl/root.key", "datactl/postgres/base/1", "tls/server.key", "shared/innocent.txt"} {
+		if r, _, err := s.OpenObject(context.Background(), connector.Ref{Namespace: root, Path: p}, connector.ReadPlan{}); !errors.Is(err, connector.ErrDenied) {
+			t.Errorf("%s was opened: %v", p, err)
+			if r != nil {
+				_ = r.Close()
+			}
+		}
+	}
+	inside := with(filepath.Join(root, "datactl"))
+	for p, o := range states(inside) {
+		if o.State == connector.StatePresent {
+			t.Errorf("as a root: %q is %s", p, o.State)
+		}
+	}
+	if rep, err := inside.Check(context.Background()); err != nil || !strings.Contains(strings.Join(rep.Missing, " "), "datactl itself") {
+		t.Errorf("the check says %v %v", rep.Missing, err)
+	}
+}
+
+// TestViewsOfTheRunningSystemAreNoFiles: the environment of processes is among
+// them, with the credentials that some hold.
+func TestViewsOfTheRunningSystemAreNoFiles(t *testing.T) {
+	root := map[string]string{"linux": "/proc/self", "darwin": "/dev"}[runtime.GOOS]
+	if root == "" {
+		t.Skip("no such view is known for " + runtime.GOOS)
+	}
+	s := open(t, []string{root}, nil, connector.Budget{})
+	n := 0
+	if err := s.Discover(context.Background(), connector.Scope{}, "", func(o connector.Object) error {
+		n++
+		if o.State == connector.StatePresent || !strings.Contains(o.StateNote, "running system") {
+			t.Errorf("%s: %s %q", o.Ref.Path, o.State, o.StateNote)
+		}
+		return nil
+	}, func(string) error { return nil }); err != nil || n != 1 {
+		t.Errorf("%d objects, %v", n, err)
+	}
+	if _, _, err := s.OpenObject(context.Background(), connector.Ref{Namespace: root, Path: "environ"}, connector.ReadPlan{}); !errors.Is(err, connector.ErrDenied) {
+		t.Errorf("a read: %v", err)
+	}
+}

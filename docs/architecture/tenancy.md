@@ -37,3 +37,14 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `backup_list` | Shows platform administrators what became of backups | Times, sizes and problems |
 
 Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. A test compares this list with the functions in the database.
+
+## What organisations share on a host
+
+Organisations of one installation share the host that runs the server: its files, its variables, its place in the network and the identity that a cloud provider gave it. The organisation that holds the platform administrators runs the host. For every other one, a guest, these rules keep the host and its neighbours out of reach:
+
+- `secretref.Place` holds what the operator of the host lends: directories for secrets and folders to scan, a guest only below its short name; no variables; no identity of the machine.
+- Settings of a connector that use the host are marked in its descriptor (`Host`, `HostOptions`). `scan.Lent` checks them when a source is saved and whenever it is opened. Connectors read files only through `connector.Config.File`; an architecture test refuses any other way.
+- Connections of a guest cannot reach loopback, link-local addresses or the metadata services of cloud providers. The address is checked after the name was resolved, at the moment of connecting (`netx.Policy.Shield`).
+- No source of any organisation reads the files of datactl itself.
+
+What remains shared is the network around the host. A guest can name any other address that the server reaches. Where organisations do not trust each other, put the server into a segment that reaches only what all of them may see, or run one installation for each.

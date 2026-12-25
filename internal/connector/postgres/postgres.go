@@ -44,7 +44,7 @@ var descriptor = connector.Descriptor{
 		{Key: "password", Title: "Password", Secret: true, Required: true},
 		{Key: "sslmode", Binds: true, Title: "TLS mode", Default: "verify-full", Options: []string{"verify-full", "verify-ca", "require", "prefer", "allow", "disable"},
 			Help: "Anything but verify-full is reported as a warning because the server identity is not proven."},
-		{Key: "sslrootcert", Binds: true, Title: "CA certificate file", Example: "/etc/datactl/pg-ca.pem", Help: "PEM file with the authority that signed the server certificate. Empty uses the system roots."},
+		{Key: "sslrootcert", Binds: true, Host: connector.HostFile, Title: "CA certificate file", Example: "/etc/datactl/secrets/pg-ca.pem", Help: "PEM file on the server with the authority that signed the server certificate, in a directory set aside for such files. Empty uses the system roots."},
 		{Key: "application_name", Title: "Application name", Default: "datactl", Help: "Shown in pg_stat_activity and server logs."},
 		{Key: "target_session_attrs", Title: "Preferred server", Default: "any", Options: []string{"any", "read-write", "read-only", "primary", "standby", "prefer-standby"}},
 		{Key: "change_user", Title: "Account for changes", Group: "changes", Example: "datactl_change",

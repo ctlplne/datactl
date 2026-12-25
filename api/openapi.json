@@ -3183,6 +3183,18 @@
           "help": {
             "type": "string"
           },
+          "host": {
+            "type": "string"
+          },
+          "host_options": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "key": {
             "type": "string"
           },

@@ -3495,6 +3495,8 @@ export interface components {
             example?: string;
             group?: string;
             help?: string;
+            host?: string;
+            host_options?: string[];
             key: string;
             options?: string[];
             required?: boolean;

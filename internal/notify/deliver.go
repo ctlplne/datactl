@@ -27,6 +27,7 @@ type work struct {
 	code     string
 	contact  ids.UUID
 	pending  []string
+	guest    bool // the organisation does not run the server
 }
 
 func (s *Service) attemptTime() time.Duration {
@@ -103,6 +104,11 @@ func (s *Service) prepare(ctx context.Context, j *jobs.Job, id ids.UUID) (*work,
 		if !w.ch.Enabled {
 			return end(Failed, "channel_disabled", "the channel is disabled")
 		}
+		place, err := s.Secrets.ForTenant(ctx, tx)
+		if err != nil {
+			return err
+		}
+		w.guest = place.Guest != ""
 		w.secrets = map[string]string{}
 		for _, k := range allowedSecrets(w.ch.Kind) {
 			v, ok, err := s.secret(ctx, tx, j.Tenant, chID, k)
@@ -191,7 +197,7 @@ func intersect(a, b []string) []string {
 }
 
 func (s *Service) send(ctx context.Context, tenant ids.UUID, w *work) outcome {
-	d := destination{allowPrivate: w.ch.Settings.AllowPrivate, purpose: "notification channel " + w.d.Channel, caPEM: w.ch.Settings.CAPEM}
+	d := destination{allowPrivate: w.ch.Settings.AllowPrivate, guest: w.guest, purpose: "notification channel " + w.d.Channel, caPEM: w.ch.Settings.CAPEM}
 	if h, p, ok := splitTarget(w.ch.Target); ok {
 		d.host, d.port = h, p
 	} else {

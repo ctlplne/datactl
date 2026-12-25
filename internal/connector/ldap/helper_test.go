@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/netx"
 )
 
@@ -40,7 +41,7 @@ func cfgFor(t testing.TB, kind string, addrs []string, extra map[string]string) 
 	for k, v := range extra {
 		s[k] = v
 	}
-	return connector.Config{SourceID: "src_test", Settings: s, Net: netx.NewPolicy(rules...),
+	return connector.Config{SourceID: "src_test", Settings: s, Net: netx.NewPolicy(rules...), ReadFile: connectortest.ReadFile,
 		Secrets: func(context.Context, string) (string, error) { return testPassword, nil }}
 }
 

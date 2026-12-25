@@ -235,6 +235,37 @@ func (s *Service) references(ctx context.Context, tx db.Tx, p *authn.Principal, 
 	return nil
 }
 
+// lent checks what the settings use of the host. Only an administrator of the
+// organisation can let a source sign in with a file of the host or as the host
+// itself, or send either to another address than before.
+func (s *Service) lent(ctx context.Context, tx db.Tx, p *authn.Principal, c connector.Connector, old, now map[string]string) error {
+	d := c.Descriptor()
+	uses := d.HostUses(now)
+	if len(uses) == 0 {
+		return nil
+	}
+	place, err := s.Secrets.ForTenant(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := scan.Lent(place, d, now); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	var before []connector.HostUse
+	if old != nil {
+		if _, elsewhere := moved(c, old, now); !elsewhere {
+			before = d.HostUses(old)
+		}
+	}
+	for _, u := range uses {
+		signsIn := u.Kind == connector.HostCredential || u.Kind == connector.HostIdentity
+		if signsIn && !slices.Contains(before, u) && !p.Access.Can(authz.SettingsManage) {
+			return fmt.Errorf("%w: only an administrator can let a source sign in with what the server holds (%s)", authn.ErrForbidden, u.Title)
+		}
+	}
+	return nil
+}
+
 // moved tells which setting would show the stored credentials to another
 // server, or to the same one with less protection.
 func moved(c connector.Connector, old, now map[string]string) (string, bool) {
@@ -279,6 +310,10 @@ func (s *Service) Create(ctx context.Context, p *authn.Principal, in Input) (*So
 	var out *Source
 	err = s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
 		if err := s.references(ctx, tx, p, in.Secrets); err != nil {
+			return err
+		}
+		c, _ := connector.Lookup(in.Kind)
+		if err := s.lent(ctx, tx, p, c, nil, in.Settings); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO sources (tenant_id, id, kind, name, description, site_id, environment, settings, scope, budget, read_mode, schedule, quiet_hours, created_by)
@@ -362,6 +397,9 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 			return err
 		}
 		c, _ := connector.Lookup(cur.Kind)
+		if err := s.lent(ctx, tx, p, c, cur.Settings, in.Settings); err != nil {
+			return err
+		}
 		if what, yes := moved(c, cur.Settings, in.Settings); yes {
 			for _, st := range cur.Secrets {
 				if _, given := in.Secrets[st.Key]; !given {

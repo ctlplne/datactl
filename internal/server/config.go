@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +62,15 @@ type Config struct {
 		// directory. Nothing else on the host can be named.
 		Dirs []string `yaml:"dirs"`
 	} `yaml:"secrets"`
+	Files struct {
+		// Roots hold the folders that sources may read as files. When empty, the
+		// organisation that runs the server may read every folder that this
+		// process can, and other organisations none. With roots, another
+		// organisation reads the folder of its short name below them.
+		Roots []string `yaml:"roots"`
+	} `yaml:"files"`
+
+	file     string // where this was read from
 	Evidence struct {
 		Retention time.Duration `yaml:"retention"` // how long a built evidence bundle is kept; 7 days when zero
 	} `yaml:"evidence"`
@@ -82,6 +92,7 @@ func Defaults() Config {
 // Load reads a YAML file over the defaults and then the environment.
 func Load(path string) (Config, error) {
 	c := Defaults()
+	c.file = path
 	if path != "" {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -108,29 +119,43 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("DATACTL_SECRETS_DIRS"); v != "" {
 		c.Secrets.Dirs = strings.Split(v, ",")
 	}
+	if v := os.Getenv("DATACTL_FILES_ROOTS"); v != "" {
+		c.Files.Roots = strings.Split(v, ",")
+	}
 	if v := os.Getenv("DATACTL_DATABASE_MIGRATE"); v != "" {
 		c.Database.Migrate = v == "true" || v == "1"
 	}
 	return c, nil
 }
 
-// Place is where references to secrets may lead.
+// Place is what of this host the organisations may use.
 func (c *Config) Place() secretref.Place {
-	if len(c.Secrets.Dirs) > 0 {
-		return secretref.Place{Dirs: c.Secrets.Dirs}
+	p := secretref.Place{Dirs: c.Secrets.Dirs, Folders: c.Files.Roots}
+	if len(p.Dirs) == 0 {
+		p.Dirs = []string{secretref.SystemDir}
+		if c.DataDir != "" {
+			p.Dirs = append(p.Dirs, filepath.Join(c.DataDir, "secrets"))
+		}
 	}
-	p := secretref.Place{Dirs: []string{secretref.SystemDir}}
-	if c.DataDir != "" {
-		p.Dirs = append(p.Dirs, filepath.Join(c.DataDir, "secrets"))
+	p.Own = slices.Clone(p.Dirs)
+	for _, own := range []string{c.DataDir, c.RootKeyFile, c.TLS.KeyFile, c.file} {
+		if own == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(own); err == nil {
+			p.Own = append(p.Own, abs)
+		}
 	}
 	return p
 }
 
 // Check validates what cannot be corrected later and returns warnings.
 func (c *Config) Check() (warnings []string, err error) {
-	for _, d := range c.Secrets.Dirs {
-		if !filepath.IsAbs(d) {
-			return nil, fmt.Errorf("secrets.dirs: %q is not an absolute path", d)
+	for key, dirs := range map[string][]string{"secrets.dirs": c.Secrets.Dirs, "files.roots": c.Files.Roots} {
+		for _, d := range dirs {
+			if !filepath.IsAbs(d) {
+				return nil, fmt.Errorf("%s: %q is not an absolute path", key, d)
+			}
 		}
 	}
 	own := []string{c.RootKeyFile, c.TLS.KeyFile}

@@ -34,6 +34,10 @@ func (s *session) OpenObject(ctx context.Context, ref connector.Ref, plan connec
 	if err != nil {
 		return nil, zero, mapErr("open root", err)
 	}
+	if err := s.refused(dirfd); err != nil {
+		closeFD(dirfd)
+		return nil, zero, err
+	}
 	for i, p := range parts[:len(parts)-1] {
 		if raceHook != nil {
 			raceHook("before-open-parent", ref.Namespace+"/"+strings.Join(parts[:i+1], "/"))
@@ -44,6 +48,10 @@ func (s *session) OpenObject(ctx context.Context, ref connector.Ref, plan connec
 			return nil, zero, mapErr("open directory", err)
 		}
 		dirfd = next
+		if err := s.refused(dirfd); err != nil {
+			closeFD(dirfd)
+			return nil, zero, err
+		}
 	}
 	last := parts[len(parts)-1]
 	if raceHook != nil {
@@ -63,6 +71,10 @@ func (s *session) OpenObject(ctx context.Context, ref connector.Ref, plan connec
 		closeFD(fd)
 		return nil, zero, fmt.Errorf("files: not a regular file: %w", ErrChanged)
 	}
+	if s.own[inoKey{st.dev, st.ino}] {
+		closeFD(fd)
+		return nil, zero, fmt.Errorf("files: %s: %w", refuseOwn, connector.ErrDenied)
+	}
 	if want, ok := idDevIno(ref.ID); ok && (want.dev != st.dev || want.ino != st.ino) {
 		closeFD(fd)
 		return nil, zero, fmt.Errorf("files: the file at this path is not the one that was listed: %w", connector.ErrNotFound)
@@ -80,6 +92,18 @@ func (s *session) OpenObject(ctx context.Context, ref connector.Ref, plan connec
 		r = &paced{r: r, bps: s.bytes, start: time.Now(), ctx: ctx}
 	}
 	return &guard{r: r, f: f, fd: fd, want: st, limit: plan.MaxBytes}, connector.ObjectVersion{Revision: revisionOf(st), Size: st.size}, nil
+}
+
+// refused checks a directory on the way to a file.
+func (s *session) refused(fd int) error {
+	st, err := statFd(fd)
+	if err != nil {
+		return mapErr("stat directory", err)
+	}
+	if err := s.allowed(fd, st); err != nil {
+		return fmt.Errorf("files: %s: %w", err, connector.ErrDenied)
+	}
+	return nil
 }
 
 type devIno struct{ dev, ino uint64 }

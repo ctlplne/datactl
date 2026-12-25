@@ -107,3 +107,78 @@ func TestAProgramNoticesThatItsOwnKeyIsInReach(t *testing.T) {
 		t.Error("a link to a file in reach was not noticed")
 	}
 }
+
+func TestFilesThatSettingsName(t *testing.T) {
+	root := t.TempDir()
+	p := Place{Dirs: []string{filepath.Join(root, "secrets")}}
+	ca := write(t, filepath.Join(root, "secrets", "ca.pem"), "authority\n")
+	rootKey := write(t, filepath.Join(root, "root.key"), "the key of everything")
+	if b, err := p.File(ca); err != nil || string(b) != "authority\n" {
+		t.Errorf("%q %v", b, err)
+	}
+	if b, err := p.File(rootKey); !errors.Is(err, ErrPlace) || len(b) != 0 {
+		t.Errorf("the root key was read: %d bytes, %v", len(b), err)
+	}
+	if _, err := p.For("acme", false).File(ca); !errors.Is(err, ErrPlace) {
+		t.Errorf("a guest read a file of the host: %v", err)
+	}
+	big := write(t, filepath.Join(root, "secrets", "big"), strings.Repeat("x", maxFile+1))
+	if b, err := p.File(big); err == nil || len(b) != 0 {
+		t.Errorf("a file without a limit: %d bytes, %v", len(b), err)
+	}
+}
+
+func TestFoldersThatSourcesRead(t *testing.T) {
+	root := t.TempDir()
+	data, shares := filepath.Join(root, "datactl"), filepath.Join(root, "shares")
+	write(t, filepath.Join(data, "root.key"), "x")
+	write(t, filepath.Join(data, "postgres", "PG_VERSION"), "16")
+	write(t, filepath.Join(shares, "acme", "a.txt"), "x")
+	write(t, filepath.Join(shares, "other", "b.txt"), "x")
+	write(t, filepath.Join(root, "home", "c.txt"), "x")
+	link := filepath.Join(root, "looks-harmless")
+	if err := os.Symlink(data, link); err != nil {
+		t.Fatal(err)
+	}
+	open := Place{Own: []string{data}}
+	limited := Place{Own: []string{data}, Folders: []string{shares}}
+	for _, c := range []struct {
+		name string
+		p    Place
+		path string
+		ok   bool
+	}{
+		{"any folder of a host without limits", open, filepath.Join(root, "home"), true},
+		{"a folder that does not exist yet", open, filepath.Join(root, "later", "on"), true},
+		{"a folder that holds datactl among other things", open, root, true}, // the connector leaves datactl out
+		{"the data of datactl", open, data, false},
+		{"its database", open, filepath.Join(data, "postgres"), false},
+		{"its data through a link", open, filepath.Join(link, "postgres"), false},
+		{"its data by a way around", open, filepath.Join(root, "home") + "/../datactl", false},
+		{"something in it that does not exist", open, filepath.Join(data, "later"), false},
+		{"a relative path", open, "home", false},
+		{"below the limit", limited, filepath.Join(shares, "acme"), true},
+		{"the limit itself", limited, shares, true},
+		{"outside the limit", limited, filepath.Join(root, "home"), false},
+		{"above the limit", limited, root, false},
+		{"a guest of a host without limits", open.For("acme", false), filepath.Join(root, "home"), false},
+		{"a guest in its folder", limited.For("acme", false), filepath.Join(shares, "acme"), true},
+		{"a guest below its folder", limited.For("acme", false), filepath.Join(shares, "acme", "x"), true},
+		{"a guest in the folder of another", limited.For("acme", false), filepath.Join(shares, "other"), false},
+		{"a guest above its folder", limited.For("acme", false), shares, false},
+		{"a guest with a name that is no folder", limited.For("..", false), root, false},
+	} {
+		if err := c.p.Folder(c.path); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrPlace) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestTheIdentityOfTheHost(t *testing.T) {
+	if err := (Place{}).For("halden", true).Identity(); err != nil {
+		t.Error(err)
+	}
+	if err := (Place{}).For("acme", false).Identity(); !errors.Is(err, ErrPlace) {
+		t.Errorf("a guest: %v", err)
+	}
+}

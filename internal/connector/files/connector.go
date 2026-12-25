@@ -44,7 +44,7 @@ var descriptor = connector.Descriptor{
 	Family:  "file",
 	Summary: "Files and folders under explicit root paths on this host, including NFS, SMB and NAS mounts, with owners, mode bits, ACLs and who can reach each file.",
 	Settings: []connector.Setting{
-		{Key: "roots", Title: "Root paths", Required: true, Help: "Absolute paths, one per line. Roots must not contain each other.", Example: "/srv/shares/finance\n/mnt/nas/hr"},
+		{Key: "roots", Host: connector.HostFolders, Title: "Root paths", Required: true, Help: "Absolute paths on the server, one per line. Roots must not contain each other. The operator of the server can limit which folders sources may read.", Example: "/srv/shares/finance\n/mnt/nas/hr"},
 		{Key: "cross_devices", Title: "Enter other file systems", Help: "false skips mount points below a root and reports them as excluded. true walks into them.", Options: []string{"true", "false"}, Default: "false"},
 		{Key: "max_depth", Title: "Maximum depth", Help: "Directories deeper than this are reported and not entered.", Default: "128"},
 		{Key: "read_xattrs", Title: "Read extended attributes", Help: "Records attribute names and well-known labels such as the macOS download quarantine flag.", Options: []string{"true", "false"}, Default: "true"},
@@ -146,7 +146,13 @@ func (*conn) Open(_ context.Context, cfg connector.Config) (connector.Session, e
 	if rps <= 0 {
 		rps = defaultEntryRPS
 	}
-	return &session{cfg: cfg, set: set, dir: newDirectory(), entries: newLimiter(rps), bytes: cfg.Budget.BytesPerSecond}, nil
+	own := map[inoKey]bool{}
+	for _, p := range cfg.Own {
+		if st, err := statPath(p); err == nil {
+			own[inoKey{st.dev, st.ino}] = true
+		}
+	}
+	return &session{cfg: cfg, set: set, own: own, dir: newDirectory(), entries: newLimiter(rps), bytes: cfg.Budget.BytesPerSecond}, nil
 }
 
 type limiter struct {

@@ -11,9 +11,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -79,6 +81,31 @@ func (p *Policy) Set(rules []Rule) {
 	cp := append([]Rule(nil), rules...)
 	p.rules.Store(&cp)
 }
+
+// Shield refuses addresses after a name was resolved, at the moment of
+// connecting, so that no name can lead to them. Call it before the policy is
+// used.
+func (p *Policy) Shield(refuse func(netip.Addr) bool) {
+	p.dialer.ControlContext = func(_ context.Context, _, address string, _ syscall.RawConn) error {
+		a, err := netip.ParseAddrPort(address)
+		if err != nil || refuse(a.Addr()) {
+			return fmt.Errorf("%w: the name leads to an address that is closed here", ErrNotAllowed)
+		}
+		return nil
+	}
+}
+
+// OfTheHost reports addresses that mean the host itself: loopback, where
+// programs of the host listen and often ask for no password, and the addresses
+// where cloud providers hand out the identity of a machine.
+func OfTheHost(a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	return a.IsLoopback() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() ||
+		slices.ContainsFunc(metadata, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
+// metadata services outside the link-local range: Amazon over IPv6, Alibaba.
+var metadata = []netip.Prefix{netip.MustParsePrefix("fd00:ec2::/32"), netip.MustParsePrefix("100.100.100.200/32")}
 
 // Observe installs the attempt observer.
 func (p *Policy) Observe(o Observer) { p.observer.Store(&o) }

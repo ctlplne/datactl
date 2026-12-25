@@ -26,7 +26,7 @@ The tests that compare the product's answers with the server run 8,100 compariso
 | `auth_source` | `admin` | The database that holds the user. `$external` for `MONGODB-X509` and `PLAIN`. |
 | `auth_mechanism` | `SCRAM-SHA-256` | `SCRAM-SHA-1`, `MONGODB-X509` (needs `tls_cert` and `tls_key`) or `PLAIN` (LDAP). |
 | `tls_mode` | `verify-full` | `verify-full`: certificate chain and host name. `verify-ca`: chain only. `require`: encrypted but the server is not verified. `disable`: clear text. Anything but `verify-full` is a warning in every check. Nothing falls back to a weaker mode. |
-| `tls_ca` | system roots | Path of a PEM file with the authority that signed the server certificate. |
+| `tls_ca` | system roots | PEM file with the authority that signed the server certificate, on the datactl server in a [directory set aside for such files](../secrets.md#files-folders-and-the-identity-of-the-server). |
 | `tls_cert`, `tls_key` | none | PEM client certificate and key. Set together. |
 | `read_preference` | `secondary-preferred` | `primary`, `primary-preferred`, `secondary`, `secondary-preferred` or `nearest`. See "Replica sets". |
 | `read_concern` | `local` | `available` or `majority`. `majority` reads only data that cannot be rolled back. |

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"testing"
@@ -69,5 +70,49 @@ func TestDialRefusesAndReports(t *testing.T) {
 	}
 	if _, err := p.DialContext(context.Background(), "tcp", net.JoinHostPort("localhost", u.Port())); !errors.Is(err, ErrNotAllowed) {
 		t.Fatalf("a different name for the same address must be refused, got %v", err)
+	}
+}
+
+func TestAShieldLooksAtTheAddressNotTheName(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	p := NewPolicy(Rule{Host: "localhost", Port: port}, Rule{Host: "127.0.0.1", Port: port}, Rule{Host: "::ffff:127.0.0.1", Port: port})
+	hosts := []string{"localhost", "127.0.0.1", "[::ffff:127.0.0.1]"}
+	client := &http.Client{Transport: p.Transport()}
+	for _, h := range hosts {
+		if resp, err := client.Get("http://" + h + ":" + u.Port()); err != nil {
+			t.Fatalf("%s without a shield: %v", h, err)
+		} else {
+			resp.Body.Close()
+		}
+	}
+	client.CloseIdleConnections()
+	p.Shield(OfTheHost)
+	hits = 0
+	for _, h := range hosts {
+		if resp, err := client.Get("http://" + h + ":" + u.Port()); !errors.Is(err, ErrNotAllowed) {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			t.Errorf("%s behind a shield: %v", h, err)
+		}
+	}
+	if hits != 0 {
+		t.Errorf("the server was reached %d times", hits)
+	}
+}
+
+func TestAddressesOfTheHost(t *testing.T) {
+	for a, want := range map[string]bool{
+		"127.0.0.1": true, "127.8.9.10": true, "::1": true, "0.0.0.0": true, "::": true, "::ffff:127.0.0.1": true,
+		"169.254.169.254": true, "169.254.170.2": true, "fe80::1%eth0": true, "fd00:ec2::254": true, "100.100.100.200": true,
+		"10.1.2.3": false, "192.168.1.10": false, "100.100.100.201": false, "fd12:3456::1": false, "203.0.113.7": false, "2001:db8::1": false,
+	} {
+		if got := OfTheHost(netip.MustParseAddr(a)); got != want {
+			t.Errorf("%s: %t", a, got)
+		}
 	}
 }

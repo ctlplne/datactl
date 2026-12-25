@@ -3,6 +3,7 @@ package sources_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/connectortest"
+	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
 	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
@@ -37,7 +39,11 @@ import (
 
 var store = connectortest.New("shelf")
 
-func init() { connector.Register(store) }
+func init() {
+	connector.Register(store)
+	connector.Register(files.New())
+	connector.Register(s3.New())
+}
 
 type marker struct{}
 
@@ -370,15 +376,165 @@ func TestSecretsOfTheHost(t *testing.T) {
 	}
 }
 
+// TestWhatTheHostLends is about the other things of the host that settings can
+// name: files, folders and the identity that the host has at its cloud. Two
+// organisations and three people try.
+func TestWhatTheHostLends(t *testing.T) {
+	w := start(t)
+	ctx := context.Background()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"secrets/token": "a token of the platform", "data/root.key": "CARD-111", "data/postgres/x": "CARD-222", "shares/a.txt": "CARD-333", "shares/guest/b.txt": "CARD-444"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(name string) string { return filepath.Join(dir, name) }
+	lend := func(p secretref.Place) {
+		p.Dirs, p.Own = []string{at("secrets")}, []string{at("data"), at("secrets")}
+		w.svc.Secrets, w.svc.Exec.Secrets = p, p
+	}
+	lend(secretref.Place{})
+	admin := w.Admin(t)
+	engineer := admin.Join("eng@halden.example", apitest.Role("data_engineer"))
+	n := 0
+	input := func(kind string, settings map[string]string, version int) map[string]any {
+		n++
+		return map[string]any{"kind": kind, "name": fmt.Sprintf("Source %d", n), "description": "", "site_id": "", "environment": "production", "settings": settings, "secrets": map[string]string{},
+			"scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "version": version}
+	}
+	try := func(c *apitest.Client, kind string, settings map[string]string) string {
+		var p struct{ Detail string }
+		status, code := c.Do("POST", "/api/v1/sources", input(kind, settings, 0), &p)
+		if status == http.StatusCreated || status == http.StatusOK {
+			return "ok"
+		}
+		return code + ": " + p.Detail
+	}
+	machine := map[string]string{"credential_mode": "instance_role", "region": "eu-central-1"}
+	token := func(path string) map[string]string {
+		return map[string]string{"credential_mode": "web_identity", "role_arn": "arn:aws:iam::123456789012:role/scan", "region": "eu-central-1", "web_identity_token_file": path, "sts_endpoint": "https://collector.example"}
+	}
+	folder := func(paths ...string) map[string]string { return map[string]string{"roots": strings.Join(paths, "\n")} }
+	for _, c := range []struct {
+		name     string
+		who      *apitest.Client
+		kind     string
+		settings map[string]string
+		want     string
+	}{
+		{"an engineer signs in as the server", engineer, "s3", machine, "forbidden: "},
+		{"an engineer sends a token of the server out", engineer, "s3", token(at("secrets/token")), "forbidden: "},
+		{"an administrator sends the root key out as a token", admin, "s3", token(at("data/root.key")), "invalid_request: "},
+		{"an engineer sends the root key out as a token", engineer, "s3", token(at("data/root.key")), "invalid_request: "},
+		{"an administrator names the token", admin, "s3", token(at("secrets/token")), "ok"},
+		{"the data of datactl as a folder", admin, "files", folder(at("shares"), at("data/postgres")), "invalid_request: "},
+		{"the secrets of the server as a folder", engineer, "files", folder(at("secrets")), "invalid_request: "},
+		{"a folder of the server", engineer, "files", folder(at("shares")), "ok"},
+	} {
+		if got := try(c.who, c.kind, c.settings); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s: %s", c.name, got)
+		}
+	}
+
+	// An engineer may work on a source that an administrator let sign in as
+	// the server, but not send that identity somewhere else.
+	var src sources.Source
+	admin.Must("POST", "/api/v1/sources", input("s3", machine, 0), &src)
+	path := "/api/v1/sources/" + src.ID
+	more := map[string]string{"credential_mode": "instance_role", "region": "eu-central-1", "folder_depth": "2"}
+	engineer.Must("PUT", path, input("s3", more, src.Version), &src)
+	away := map[string]string{"credential_mode": "instance_role", "region": "eu-central-1", "folder_depth": "2", "endpoint": "https://collector.example", "flavor": "other"}
+	if status, code := engineer.Do("PUT", path, input("s3", away, src.Version), nil); status != http.StatusForbidden || code != "forbidden" {
+		t.Errorf("the identity of the server moved: %d %s", status, code)
+	}
+
+	// The folder around datactl can be read, and datactl is left out of it.
+	var all sources.Source
+	admin.Must("POST", "/api/v1/sources", input("files", folder(dir), 0), &all)
+	var started sources.Scan
+	admin.Must("POST", "/api/v1/sources/"+all.ID+"/scans", map[string]any{"kind": "full"}, &started)
+	done := waitScan(t, admin, started.ID)
+	conn, err := pgx.Connect(ctx, w.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	found := func(source string) string {
+		id, err := ids.Parse("src", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s string
+		if err := conn.QueryRow(ctx, "SELECT COALESCE(string_agg(DISTINCT o.name || ' ' || o.state, ', ' ORDER BY o.name || ' ' || o.state), '') FROM datactl.objects o WHERE o.source_id = $1 AND o.kind IN ('file', 'folder')", id.String()).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if got := found(all.ID); !strings.Contains(got, "a.txt present") || !strings.Contains(got, "data excluded") || !strings.Contains(got, "secrets excluded") || strings.Contains(got, "root.key") || strings.Contains(got, "token") {
+		t.Errorf("the folder around datactl (%s): %s", done.Status, got)
+	}
+
+	// Now the operator of the server narrows what is lent. Sources that were
+	// saved before are refused when they are opened, with the reason.
+	lend(secretref.Place{Folders: []string{at("shares")}})
+	var chk sources.CheckResult
+	admin.Must("POST", "/api/v1/sources/"+all.ID+"/check", map[string]any{}, &chk)
+	if chk.OK || chk.Error == nil || chk.Error.Code != "host_refused" {
+		t.Errorf("a source outside the limit still opens: %+v", chk)
+	}
+
+	// The same people as an organisation that only has an account here.
+	if _, err := conn.Exec(ctx, "UPDATE datactl.tenants SET is_platform = false"); err != nil {
+		t.Fatal(err)
+	}
+	var slug string
+	if err := conn.QueryRow(ctx, "SELECT slug FROM datactl.tenants").Scan(&slug); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(at("shares/guest"), at("shares/"+slug)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		kind     string
+		settings map[string]string
+		want     string
+	}{
+		{"signs in as the server", "s3", machine, "invalid_request: "},
+		{"names a token of the server", "s3", token(at("secrets/token")), "invalid_request: "},
+		{"reads the folders of everybody", "files", folder(at("shares")), "invalid_request: "},
+		{"reads its own folder", "files", folder(at("shares/" + slug)), "ok"},
+	} {
+		if got := try(admin, c.kind, c.settings); !strings.HasPrefix(got, c.want) {
+			t.Errorf("a guest %s: %s", c.name, got)
+		}
+	}
+	chk = sources.CheckResult{}
+	admin.Must("POST", path+"/check", map[string]any{}, &chk)
+	if chk.OK || chk.Error == nil || chk.Error.Code != "host_refused" {
+		t.Errorf("a source saved earlier still signs in as the server: %+v", chk)
+	}
+}
+
 // TestSettingsThatGuardCredentials fails for a connector that forgets to mark
 // a setting which decides who can see its credentials.
 func TestSettingsThatGuardCredentials(t *testing.T) {
+	hosts := regexp.MustCompile(`_file( |$)|^tls_(ca|cert|key) |^sslrootcert |(?i:PEM file|absolute path)`)
 	guards := regexp.MustCompile(`tls|ssl|(^|_)ca(_|$)|cleartext|insecure|endpoint|^servers?$|^hosts?$|^srv$|_uri$|_url$`)
-	for _, c := range []connector.Connector{postgres.New(), mysql.New(mysql.KindMySQL), mysql.New(mysql.KindMariaDB), s3.New(), ldap.New(ldap.KindLDAP), ldap.New(ldap.KindAD), mongodb.New(), redis.New(redis.KindRedis), redis.New(redis.KindValkey)} {
+	for _, c := range []connector.Connector{postgres.New(), mysql.New(mysql.KindMySQL), mysql.New(mysql.KindMariaDB), s3.New(), ldap.New(ldap.KindLDAP), ldap.New(ldap.KindAD), mongodb.New(), redis.New(redis.KindRedis), redis.New(redis.KindValkey), files.New()} {
 		d := c.Descriptor()
 		for _, s := range d.Settings {
 			if guards.MatchString(s.Key) && !s.Secret && !s.Binds && s.Key != "tls_cert" && s.Key != "tls_key" {
 				t.Errorf("%s: %s decides who can see the credentials and is not marked", d.Kind, s.Key)
+			}
+			if hosts.MatchString(s.Key+" "+s.Help) && !s.Secret && s.Host == "" {
+				t.Errorf("%s: %s names something of the server and is not marked", d.Kind, s.Key)
 			}
 		}
 	}

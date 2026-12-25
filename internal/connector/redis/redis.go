@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,9 +65,9 @@ func descriptorFor(kind, title, versions string) connector.Descriptor {
 			{Key: "user", Title: "User", Help: "The ACL user. Empty authenticates the default user with the password only."},
 			{Key: "password", Title: "Password", Secret: true},
 			{Key: "tls_mode", Binds: true, Title: "TLS mode", Default: "verify-full", Options: []string{"verify-full", "verify-ca", "require", "disable"}, Help: "verify-full checks the chain and the host name, verify-ca the chain only, require encrypts without verifying, disable is clear text. Anything but verify-full is a warning in every check."},
-			{Key: "tls_ca", Binds: true, Title: "CA certificate file"},
-			{Key: "tls_cert", Title: "Client certificate file"},
-			{Key: "tls_key", Title: "Client key file"},
+			{Key: "tls_ca", Binds: true, Host: connector.HostFile, Title: "CA certificate file", Example: "/etc/datactl/secrets/valkey-ca.pem", Help: "PEM file on the server, in a directory set aside for such files. Empty uses the system roots."},
+			{Key: "tls_cert", Host: connector.HostFile, Title: "Client certificate file", Help: "PEM client certificate. Needs tls_key."},
+			{Key: "tls_key", Host: connector.HostCredential, Title: "Client key file", Help: "PEM private key of the client certificate."},
 			{Key: "key_delimiters", Title: "Key delimiters", Default: ":", Help: "Characters that split a key into segments when keys are grouped into patterns."},
 			{Key: "discovery_keys", Title: "Keys inspected per database for the key patterns", Default: "20000", Help: "SCAN returns keys in hash order, so the first keys are close to a random sample. 100 to 1000000."},
 			{Key: "value_bytes", Title: "Bytes read of one value", Default: "65536", Help: "A string longer than this is read up to this many bytes and counted as cut. 1024 to 8388608."},
@@ -236,7 +235,7 @@ func (st settings) tlsWarning() string {
 	return ""
 }
 
-func (st settings) tlsConfig() (*tls.Config, error) {
+func (st settings) tlsConfig(ctx context.Context, cfg connector.Config) (*tls.Config, error) {
 	if st.tlsMode == tlsDisable {
 		return nil, nil
 	}
@@ -244,18 +243,11 @@ func (st settings) tlsConfig() (*tls.Config, error) {
 	var pool *x509.CertPool
 	if st.tlsMode == tlsVerifyFull || st.tlsMode == tlsVerifyCA {
 		if st.caFile != "" {
-			pem, err := os.ReadFile(st.caFile)
+			own, err := cfg.Authorities(ctx, st.caFile)
 			if err != nil {
-				var pe *os.PathError
-				if errors.As(err, &pe) {
-					err = fmt.Errorf("%s: %w", pe.Path, pe.Err)
-				}
-				return nil, fmt.Errorf("redis: tls_ca could not be read: %w", err)
+				return nil, fmt.Errorf("redis: tls_ca %s: %w", st.caFile, err)
 			}
-			pool = x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return nil, errors.New("redis: tls_ca contains no PEM certificate")
-			}
+			pool = own
 		} else {
 			sys, err := x509.SystemCertPool()
 			if err != nil {
@@ -265,9 +257,9 @@ func (st settings) tlsConfig() (*tls.Config, error) {
 		}
 	}
 	if st.certFile != "" {
-		cert, err := tls.LoadX509KeyPair(st.certFile, st.keyFile)
+		cert, err := cfg.ClientCertificate(ctx, st.certFile, st.keyFile)
 		if err != nil {
-			return nil, errors.New("redis: the client certificate and key could not be loaded; check tls_cert and tls_key")
+			return nil, fmt.Errorf("redis: tls_cert and tls_key: %w", err)
 		}
 		c.Certificates = []tls.Certificate{cert}
 	}
@@ -322,7 +314,7 @@ func (s source) Open(ctx context.Context, cfg connector.Config) (connector.Sessi
 			return nil, errors.New("redis: the password could not be resolved")
 		}
 	}
-	tc, err := st.tlsConfig()
+	tc, err := st.tlsConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

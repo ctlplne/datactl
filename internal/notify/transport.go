@@ -23,6 +23,7 @@ type destination struct {
 	host         string
 	port         int
 	allowPrivate bool
+	guest        bool // of an organisation that does not run the server
 	purpose      string
 	caPEM        string
 }
@@ -85,7 +86,7 @@ func (s *Service) dial(ctx context.Context, d destination, network, address stri
 	last := errors.New("the name has no address")
 	tried := false
 	for _, a := range addrs {
-		if !d.allowPrivate && privateAddr(a) {
+		if !d.allowPrivate && privateAddr(a) || d.guest && netx.OfTheHost(a) {
 			continue
 		}
 		tried = true

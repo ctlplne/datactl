@@ -54,6 +54,9 @@ func (c driver) Open(ctx context.Context, cfg connector.Config) (connector.Sessi
 // open is Open with test hooks.
 func (c driver) open(ctx context.Context, cfg connector.Config, hooks *hooks) (*session, error) {
 	st, err := parseSettings(c.d, cfg)
+	if err == nil {
+		err = st.readAuthority(ctx, cfg)
+	}
 	if err != nil {
 		return nil, newErr(KindSettings, "open", "", 0, err.Error(), nil)
 	}

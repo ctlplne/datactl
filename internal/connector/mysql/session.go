@@ -57,7 +57,7 @@ func (d source) Open(ctx context.Context, cfg connector.Config) (connector.Sessi
 			return nil, errors.New("mysql: the password could not be resolved")
 		}
 	}
-	tlsBase, err := st.tlsConfig()
+	tlsBase, err := st.tlsConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (d source) Open(ctx context.Context, cfg connector.Config) (connector.Sessi
 // tlsConfig builds the client TLS configuration for the mode, or nil for
 // disable. Host name verification is left to the driver, which fills in the
 // server name per host.
-func (st settings) tlsConfig() (*tls.Config, error) {
+func (st settings) tlsConfig(ctx context.Context, cfg connector.Config) (*tls.Config, error) {
 	if st.tlsMode == tlsDisable {
 		return nil, nil
 	}
@@ -85,14 +85,11 @@ func (st settings) tlsConfig() (*tls.Config, error) {
 	var pool *x509.CertPool
 	if st.tlsMode == tlsVerifyFull || st.tlsMode == tlsVerifyCA {
 		if st.caFile != "" {
-			pem, err := os.ReadFile(st.caFile)
+			own, err := cfg.Authorities(ctx, st.caFile)
 			if err != nil {
-				return nil, fmt.Errorf("mysql: tls_ca could not be read: %w", pathError(err))
+				return nil, fmt.Errorf("mysql: tls_ca %s: %w", st.caFile, err)
 			}
-			pool = x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return nil, errors.New("mysql: tls_ca contains no PEM certificate")
-			}
+			pool = own
 		} else {
 			sys, err := x509.SystemCertPool()
 			if err != nil {
@@ -102,9 +99,9 @@ func (st settings) tlsConfig() (*tls.Config, error) {
 		}
 	}
 	if st.certFile != "" {
-		cert, err := tls.LoadX509KeyPair(st.certFile, st.keyFile)
+		cert, err := cfg.ClientCertificate(ctx, st.certFile, st.keyFile)
 		if err != nil {
-			return nil, errors.New("mysql: the client certificate and key could not be loaded; check tls_cert and tls_key")
+			return nil, fmt.Errorf("mysql: tls_cert and tls_key: %w", err)
 		}
 		c.Certificates = []tls.Certificate{cert}
 	}

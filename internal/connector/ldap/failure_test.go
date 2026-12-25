@@ -411,6 +411,9 @@ func TestTLSVerification(t *testing.T) {
 	if err := tlsSession(t, good, "ldaps", map[string]string{"ca_file": f}); err != nil {
 		t.Errorf("ca_file: %v", err)
 	}
+	if err := tlsSession(t, good, "ldaps", map[string]string{"ca_file": "/nonexistent/ca.pem"}); KindOf(err) != KindSettings || !strings.Contains(err.Error(), "/nonexistent/ca.pem") {
+		t.Errorf("a missing ca_file: %v", err)
+	}
 	// A server that is not speaking TLS on an ldaps port.
 	plain := newFakeServer(t)
 	addr := plain.start()
@@ -495,7 +498,6 @@ func TestSettingsValidation(t *testing.T) {
 		"bad attribute":       {"id_attribute": "x)(y"},
 		"bad member attr":     {"member_attributes": "member,a)b"},
 		"bad tls":             {"tls_mode": "ssl"},
-		"missing ca":          {"ca_file": "/nonexistent/ca.pem"},
 		"ca without cert":     {"ca_pem": "no certificate here"},
 		"bad cleartext flag":  {"allow_cleartext": "maybe"},
 		"bad timeout":         {"request_timeout_seconds": "1"},

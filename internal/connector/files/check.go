@@ -47,6 +47,12 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 		names, _, lerr := readSorted(fd, "", true, 1)
 		typ, ro, _ := fsTypeOf(fd)
 		st, _ := statFd(fd)
+		if err := s.allowed(fd, st); err != nil {
+			closeFD(fd)
+			rep.Missing = append(rep.Missing, fmt.Sprintf("root %s: %s", root, reasonOf(err)))
+			rep.Properties[prop] = "not read: " + reasonOf(err)
+			continue
+		}
 		closeFD(fd)
 		detail := "fs=" + typ
 		switch {

@@ -52,6 +52,12 @@ type Setting struct {
 	// as the TLS mode or the authority that signs the server. Changing it, or
 	// anything that changes the endpoints, needs the credentials again.
 	Binds bool `json:"binds,omitempty"`
+	// Host says that the value names something on the host that runs the
+	// connector: "file", "credential" or "folders". See HostUse.
+	Host string `json:"host,omitempty"`
+	// HostOptions are the options that sign in as that host itself, with the
+	// identity that its cloud provider gave it.
+	HostOptions []string `json:"host_options,omitempty"`
 }
 
 // Permission is one least-privilege requirement.
@@ -81,6 +87,11 @@ type Config struct {
 	Settings map[string]string
 	// Secrets resolves a secret setting by key at the moment of use.
 	Secrets func(ctx context.Context, key string) (string, error)
+	// ReadFile reads a file of the host that a setting names, from the places
+	// that its operator set aside for the organisation. Use File.
+	ReadFile func(ctx context.Context, path string) ([]byte, error)
+	// Own lists the files and folders of datactl itself. No source reads them.
+	Own []string
 	// Net is the egress policy already restricted to this source.
 	Net *netx.Policy
 	// Budget limits the load this source accepts.
