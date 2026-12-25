@@ -19,7 +19,7 @@ func TestEveryReasonIsExplained(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := regexp.MustCompile(`\b(?:degrade|Degrade|AddReason|fail)\((?:Status\w+, )?"([a-z_0-9]+)"`)
+	call := regexp.MustCompile(`\b(?:degrade|Degrade|AddReason|fail|warn)\((?:Status\w+, )?"([a-z_0-9]+)"`)
 	used := map[string]bool{}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {

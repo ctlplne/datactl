@@ -363,6 +363,46 @@ func TestASealedFileInAnArchive(t *testing.T) {
 	}
 }
 
+// TestFilesInsideAPDFAreRead: invoices carry their data as an attached file, and
+// portfolios are nothing but attachments.
+func TestFilesInsideAPDFAreRead(t *testing.T) {
+	stream := func(dict, data string) string {
+		return fmt.Sprintf("<< %s /Length %d >>\nstream\n%s\nendstream", dict, len(data), data)
+	}
+	book := string(zipOf(t, file{"list.csv", "name,city\nMara Lindqvist,Lund\nTom Berg,Oslo\n"}))
+	// One page is five objects: catalog, pages, font, content, page. The next is 6.
+	page := [][]string{{"See the attachment."}}
+	for _, tc := range []struct {
+		name   string
+		extra  []string
+		status Status
+		want   string
+		reason string
+	}{
+		{"in the list of files", []string{"<< /Names [(list.zip) 7 0 R] >>", "<< /Type /Filespec /F (list.zip) /EF << /F 8 0 R >> >>", stream("/Type /EmbeddedFile", book)}, StatusComplete, "Mara Lindqvist", ""},
+		{"behind a note", []string{"<< /Type /Annot /Subtype /FileAttachment /FS << /UF (list.zip) /EF << /UF 7 0 R /F 7 0 R >> >> >>", stream("", book)}, StatusComplete, "Mara Lindqvist", ""},
+		{"named by nothing", []string{"<< /Kind /Forgotten /Spec [<< /EF << /F 7 0 R >> >>] >>", stream("", "Call Mara Lindqvist.")}, StatusComplete, "Mara Lindqvist", ""},
+		{"sealed", []string{"<< /Type /Filespec /F (list.gpg) /EF << /F 7 0 R >> >>", stream("", string(pgpTo(300)))}, StatusPartial, "", "encrypted_entry"},
+		{"packed in an unknown way", []string{"<< /Type /Filespec /F (list.zip) /EF << /F 7 0 R >> >>", stream("/Filter /JBIG2Decode", "xyz")}, StatusPartial, "", "unsupported_filter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := parseBytes(t, "invoice.pdf", pdfOf(page, false, tc.extra...))
+			text := p.text()
+			if p.res.Status != tc.status || !strings.Contains(text, "See the attachment") || !strings.Contains(text, tc.want) || tc.reason != "" && !p.hasReason(tc.reason) {
+				t.Errorf("status %q reasons %v text %q", p.res.Status, p.res.Reasons, text)
+			}
+			if tc.want != "" && strings.Count(text, tc.want) != 1 {
+				t.Errorf("the file was read %d times", strings.Count(text, tc.want))
+			}
+		})
+	}
+	form := pdfOf(page, false, stream("", `<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><claim><holder>Mara Lindqvist</holder></claim></xfa:data></xfa:datasets>`))
+	form = bytes.Replace(form, []byte("/Type /Catalog"), []byte("/AcroForm << /XFA [(datasets) 6 0 R] >> /Type /Catalog"), 1)
+	if p := parseBytes(t, "claim.pdf", form); p.res.Status != StatusComplete || !strings.Contains(p.text(), "Mara Lindqvist") {
+		t.Errorf("form data: status %q reasons %v text %q", p.res.Status, p.res.Reasons, p.text())
+	}
+}
+
 func FuzzEnvelope(f *testing.F) {
 	f.Add(signed(f, []byte("Mara"), true))
 	f.Add(signed(f, []byte("Mara"), false))

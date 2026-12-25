@@ -1315,7 +1315,7 @@ func (r *run) parsePDF(br *bufio.Reader) error {
 			return err
 		}
 	}
-	return nil
+	return d.attached()
 }
 
 func (d *pdfDoc) emitInfo() error {
