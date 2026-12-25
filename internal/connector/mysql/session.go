@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -126,16 +125,6 @@ func (st settings) tlsConfig(ctx context.Context, cfg connector.Config) (*tls.Co
 		c.InsecureSkipVerify = true //nolint:gosec // the mode is chosen explicitly and reported as a warning by every check
 	}
 	return c, nil
-}
-
-// pathError keeps the operating system's reason but drops nothing sensitive:
-// only the file name the operator configured appears.
-func pathError(err error) error {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return fmt.Errorf("%s: %w", pe.Path, pe.Err)
-	}
-	return err
 }
 
 type session struct {

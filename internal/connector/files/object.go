@@ -73,7 +73,7 @@ func (s *session) OpenObject(ctx context.Context, ref connector.Ref, plan connec
 	}
 	if s.own[inoKey{st.dev, st.ino}] {
 		closeFD(fd)
-		return nil, zero, fmt.Errorf("files: %s: %w", refuseOwn, connector.ErrDenied)
+		return nil, zero, fmt.Errorf("files: %w: %w", refuseOwn, connector.ErrDenied)
 	}
 	if want, ok := idDevIno(ref.ID); ok && (want.dev != st.dev || want.ino != st.ino) {
 		closeFD(fd)
@@ -101,7 +101,7 @@ func (s *session) refused(fd int) error {
 		return mapErr("stat directory", err)
 	}
 	if err := s.allowed(fd, st); err != nil {
-		return fmt.Errorf("files: %s: %w", err, connector.ErrDenied)
+		return fmt.Errorf("files: %w: %w", err, connector.ErrDenied)
 	}
 	return nil
 }
