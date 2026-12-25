@@ -7,7 +7,42 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | Module | Licence | Used for |
 |---|---|---|
 | `github.com/jackc/pgx/v5` | MIT | PostgreSQL driver and pool, also used by the PostgreSQL connector. The standard library has no driver. |
-| `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Policy documents, configuration and ledgers. The standard library has no YAML parser. |
+| `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Policy documents, configuration, ledgers and YAML files in scanned sources. The standard library has no YAML parser. |
+| `github.com/danielgtaylor/huma/v2` | MIT | Typed API operations, request validation and the generated OpenAPI document. Keeps the published contract equal to the code. |
+| `golang.org/x/crypto` | BSD-3-Clause | Argon2id and scrypt through `internal/crypto`. Not in the standard library. |
+| `golang.org/x/net` | BSD-3-Clause | HTML tokenizer for scanned documents, and idle time handling for HTTP. |
+| `golang.org/x/text` | BSD-3-Clause | Decoding of legacy character sets and Unicode normalisation in scanned documents. |
+| `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits). |
+| `github.com/klauspost/compress` | BSD-3-Clause, Apache-2.0 and MIT | Zstandard and Snappy in scanned files. |
+| `github.com/ulikunitz/xz` | BSD-3-Clause | XZ in scanned files and the bundled PostgreSQL archive. |
+| `github.com/bodgit/sevenzip` | BSD-3-Clause | 7z archives in scanned files. Runs only inside the parser sandbox. |
+| `github.com/parquet-go/parquet-go` | Apache-2.0 | Parquet files in scanned object stores. Runs only inside the parser sandbox. |
+
+Pulled in by the modules above:
+
+| Module | Licence | Needed by |
+|---|---|---|
+| `github.com/andybalholm/brotli` | MIT | parquet-go, sevenzip |
+| `github.com/bodgit/plumbing` | BSD-3-Clause | sevenzip |
+| `github.com/bodgit/windows` | BSD-3-Clause | sevenzip |
+| `github.com/google/uuid` | BSD-3-Clause | parquet-go |
+| `github.com/hashicorp/golang-lru/v2` | MPL-2.0 | sevenzip |
+| `github.com/jackc/pgpassfile` | MIT | pgx |
+| `github.com/jackc/pgservicefile` | MIT | pgx |
+| `github.com/jackc/puddle/v2` | MIT | pgx |
+| `github.com/parquet-go/bitpack` | Apache-2.0 | parquet-go |
+| `github.com/parquet-go/jsonlite` | MIT | parquet-go |
+| `github.com/pierrec/lz4/v4` | BSD-3-Clause | parquet-go, sevenzip |
+| `github.com/spf13/afero` | Apache-2.0 | sevenzip |
+| `github.com/stangelandcl/ppmd` | MIT | sevenzip |
+| `github.com/twpayne/go-geom` | BSD-2-Clause | parquet-go |
+| `go4.org` | Apache-2.0 | sevenzip |
+| `golang.org/x/sync` | BSD-3-Clause | pgx |
+| `google.golang.org/protobuf` | BSD-3-Clause | parquet-go |
+
+Avro files are read by our own bounded reader in `internal/parse/avro.go`. The common library is no longer maintained and has open denial-of-service advisories (GO-2026-5046, GO-2026-5047, GO-2026-5048).
+
+`internal/archtest` fails when the product links a module that is missing here or has another licence.
 
 ## Console
 
