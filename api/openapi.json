@@ -5967,6 +5967,31 @@
         ],
         "type": "object"
       },
+      "GroupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "on_stale": {
+            "description": "What happens to requests when the policy of a gateway is older than the limit",
+            "enum": [
+              "deny",
+              "continue"
+            ],
+            "type": "string"
+          },
+          "stale_after_seconds": {
+            "description": "How old the policy of a gateway may get",
+            "format": "int64",
+            "maximum": 2592000,
+            "minimum": 300,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "on_stale",
+          "stale_after_seconds"
+        ],
+        "type": "object"
+      },
       "Identity": {
         "additionalProperties": false,
         "properties": {
@@ -6584,6 +6609,25 @@
           "name",
           "email",
           "time_zone"
+        ],
+        "type": "object"
+      },
+      "MoveGatewayRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "reason"
         ],
         "type": "object"
       },
@@ -9263,8 +9307,19 @@
           "kind": {
             "type": "string"
           },
+          "members": {
+            "description": "Set for a group or role whose members datactl cannot see; it then stands for all of them",
+            "enum": [
+              "unknown"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
+          },
+          "outside": {
+            "description": "Belongs to another organisation",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9345,6 +9400,10 @@
           "name": {
             "type": "string"
           },
+          "outside": {
+            "description": "Belongs to another organisation",
+            "type": "boolean"
+          },
           "source_id": {
             "type": "string"
           },
@@ -9397,8 +9456,19 @@
           "kind": {
             "type": "string"
           },
+          "members": {
+            "description": "Set for a group or role whose members datactl cannot see; it then stands for all of them",
+            "enum": [
+              "unknown"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
+          },
+          "outside": {
+            "description": "Belongs to another organisation",
+            "type": "boolean"
           },
           "source_id": {
             "type": "string"
@@ -18271,6 +18341,119 @@
         "x-datactl-permission": "policies.read"
       }
     },
+    "/api/v1/gateway-groups/{name}": {
+      "put": {
+        "operationId": "set-gateway-group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayGroup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a group of gateways, or change how its members behave when they are cut off",
+        "tags": [
+          "Enforcement"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "policies.deploy",
+        "x-datactl-step-up": true
+      }
+    },
     "/api/v1/gateway-groups/{name}/deploy": {
       "post": {
         "operationId": "deploy-policy",
@@ -19064,6 +19247,120 @@
           "Gateway"
         ],
         "x-datactl-access": "service"
+      }
+    },
+    "/api/v1/gateways/{id}/group": {
+      "put": {
+        "description": "It follows the policy of that group from its next look on, usually within a second.",
+        "operationId": "move-gateway",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveGatewayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayGroup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Put a gateway into another group",
+        "tags": [
+          "Enforcement"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "policies.deploy",
+        "x-datactl-step-up": true
       }
     },
     "/api/v1/grants": {

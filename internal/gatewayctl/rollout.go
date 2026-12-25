@@ -158,6 +158,121 @@ func (s *Service) Deploy(ctx context.Context, p *authn.Principal, group string, 
 	return out, err
 }
 
+// GroupInput says how the gateways of a group behave when they are cut off.
+type GroupInput struct {
+	OnStale    string `json:"on_stale" enum:"deny,continue" doc:"What happens to requests when the policy of a gateway is older than the limit"`
+	StaleAfter int64  `json:"stale_after_seconds" minimum:"300" maximum:"2592000" doc:"How old the policy of a gateway may get"`
+}
+
+// maxGroups bounds the work of one change: every group gets a bundle of its own.
+const maxGroups = 200
+
+// SetGroup creates a group of gateways, or changes how its members behave when
+// they are cut off from the control plane.
+func (s *Service) SetGroup(ctx context.Context, p *authn.Principal, group string, in GroupInput) (*Group, error) {
+	var out *Group
+	err := s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		tag, err := tx.Exec(ctx, "INSERT INTO gateway_groups (tenant_id, name) SELECT $1, $2 WHERE (SELECT count(*) FROM gateway_groups) < $3 ON CONFLICT DO NOTHING", p.Tenant.String(), group, maxGroups)
+		if err != nil {
+			return err
+		}
+		created := tag.RowsAffected() == 1
+		if tag, err = tx.Exec(ctx, "UPDATE gateway_groups SET on_stale = $1, stale_after = make_interval(secs => $2::double precision), updated_by = $3, updated_at = now() WHERE name = $4", in.OnStale, in.StaleAfter, p.ID.String(), group); err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: there are %d groups already; use one of them", ErrConflict, maxGroups)
+		}
+		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "gateway_group.set", Outcome: audit.Success, Target: audit.Target{Type: "gateway_group", ID: group},
+			Detail: map[string]any{"created": created, "on_stale": in.OnStale, "stale_after_seconds": in.StaleAfter}}); err != nil {
+			return err
+		}
+		if err := s.rebuild(ctx, tx, p.Tenant, group, "group.set"); err != nil {
+			return err
+		}
+		gs, err := listGroups(ctx, tx, group)
+		if err == nil && len(gs) == 1 {
+			out = &gs[0]
+		}
+		return err
+	})
+	return out, err
+}
+
+// MoveGateway puts a gateway into another group, so that it follows the policy
+// of that group from its next look on. A few gateways in a group of their own
+// try a policy before the others get it.
+func (s *Service) MoveGateway(ctx context.Context, p *authn.Principal, gateway ids.UUID, group, reason string) (*Group, error) {
+	var out *Group
+	err := s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		var kind, old string
+		err := tx.QueryRow(ctx, "SELECT s.kind, COALESCE(m.group_name, 'default') FROM service_identities s LEFT JOIN gateway_group_members m ON m.gateway_id = s.id WHERE s.id = $1 AND s.status <> 'revoked' FOR UPDATE OF s", gateway.String()).Scan(&kind, &old)
+		if db.IsNoRows(err) || err == nil && kind != "gateway" {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if old == group {
+			return fmt.Errorf("%w: the gateway is in this group already", ErrConflict)
+		}
+		// Both groups stay as they are while this looks at them. A gateway takes
+		// only a bundle with a higher number than the one it has, and every
+		// group counts for itself.
+		rows, err := tx.Query(ctx, "SELECT name, set_id IS NOT NULL, sequence FROM gateway_groups WHERE name IN ($1, $2) ORDER BY name FOR UPDATE", old, group)
+		if err != nil {
+			return err
+		}
+		known, ready, floor := false, false, int64(0)
+		for rows.Next() {
+			var name string
+			var policy bool
+			var seq int64
+			if err := rows.Scan(&name, &policy, &seq); err != nil {
+				rows.Close()
+				return err
+			}
+			if name == group {
+				known, ready = true, policy
+			}
+			floor = max(floor, seq)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		switch {
+		case !known:
+			return ErrNotFound
+		case !ready:
+			return fmt.Errorf("%w: this group has no policy yet, and a gateway without one refuses everything; deploy one to the group first", ErrConflict)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO gateway_group_members (tenant_id, gateway_id, group_name) VALUES ($1,$2,$3) ON CONFLICT (tenant_id, gateway_id) DO UPDATE SET group_name = EXCLUDED.group_name", p.Tenant.String(), gateway.String(), group); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE gateway_groups SET sequence = GREATEST(sequence, $1, (SELECT COALESCE(max(sequence), 0) FROM gateway_copies WHERE gateway_id = $2)) WHERE name = $3", floor, gateway.String(), group); err != nil {
+			return err
+		}
+		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "gateway.move", Outcome: audit.Success, Reason: reason, Target: audit.Target{Type: "gateway", ID: ids.Format("svc", gateway)},
+			Detail: map[string]any{"from": old, "to": group}}); err != nil {
+			return err
+		}
+		if err := s.rebuild(ctx, tx, p.Tenant, group, "gateway.move"); err != nil {
+			return err
+		}
+		// The gateway waits for news of its old group.
+		if _, err := tx.Exec(ctx, "SELECT pg_notify('datactl_bundle', $1)", p.Tenant.String()+"/"+old); err != nil {
+			return err
+		}
+		gs, err := listGroups(ctx, tx, group)
+		if err == nil && len(gs) == 1 {
+			out = &gs[0]
+		}
+		return err
+	})
+	return out, err
+}
+
 // offlineAfter is how long without a heartbeat before a gateway counts as
 // offline.
 const offlineAfter = 90 * time.Second

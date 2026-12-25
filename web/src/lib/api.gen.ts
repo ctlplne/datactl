@@ -946,6 +946,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateway-groups/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create a group of gateways, or change how its members behave when they are cut off */
+        put: operations["set-gateway-group"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gateway-groups/{name}/deploy": {
         parameters: {
             query?: never;
@@ -1062,6 +1079,26 @@ export interface paths {
         /** Keys that sign bundles for this tenant */
         get: operations["gateway-trust"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gateways/{id}/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put a gateway into another group
+         * @description It follows the policy of that group from its next look on, usually within a second.
+         */
+        put: operations["move-gateway"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4267,6 +4304,18 @@ export interface components {
             /** @description The agent sends this as Datactl-Grant. Shown only once. */
             token: string;
         };
+        GroupInput: {
+            /**
+             * @description What happens to requests when the policy of a gateway is older than the limit
+             * @enum {string}
+             */
+            on_stale: "deny" | "continue";
+            /**
+             * Format: int64
+             * @description How old the policy of a gateway may get
+             */
+            stale_after_seconds: number;
+        };
         Identity: {
             /** Format: int64 */
             accounts: number;
@@ -4436,6 +4485,10 @@ export interface components {
             id: string;
             name: string;
             time_zone: string;
+        };
+        MoveGatewayRequest: {
+            group: string;
+            reason: string;
         };
         NewCase: {
             /** @description Empty means that the escalation plan decides */
@@ -5209,7 +5262,14 @@ export interface components {
             /** @description The person, service or agent behind the account, when known */
             identity_id?: string;
             kind: string;
+            /**
+             * @description Set for a group or role whose members datactl cannot see; it then stands for all of them
+             * @enum {string}
+             */
+            members?: "unknown";
             name: string;
+            /** @description Belongs to another organisation */
+            outside?: boolean;
         };
         PrincipalDetail: {
             attributes: {
@@ -5239,6 +5299,8 @@ export interface components {
             /** Format: int64 */
             more_members?: number;
             name: string;
+            /** @description Belongs to another organisation */
+            outside?: boolean;
             source_id: string;
             source_name: string;
         };
@@ -5258,7 +5320,14 @@ export interface components {
             identity_id?: string;
             identity_name?: string;
             kind: string;
+            /**
+             * @description Set for a group or role whose members datactl cannot see; it then stands for all of them
+             * @enum {string}
+             */
+            members?: "unknown";
             name: string;
+            /** @description Belongs to another organisation */
+            outside?: boolean;
             source_id: string;
             source_name: string;
         };
@@ -10407,6 +10476,86 @@ export interface operations {
             };
         };
     };
+    "set-gateway-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayGroup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "deploy-policy": {
         parameters: {
             query?: never;
@@ -10980,6 +11129,86 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "move-gateway": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveGatewayRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayGroup"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -211,6 +211,39 @@ func (s *Service) registerRollout(a *api.API) {
 			})
 			return page(out), err
 		})
+	type groupIn struct {
+		GroupName string `path:"name" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
+		Body      GroupInput
+	}
+	api.Register(a, api.Op{ID: "set-gateway-group", Method: http.MethodPut, Path: "/api/v1/gateway-groups/{name}", Tag: tag, Permission: authz.PoliciesDeploy, StepUp: true,
+		Summary: "Create a group of gateways, or change how its members behave when they are cut off"},
+		func(ctx context.Context, p *authn.Principal, in *groupIn) (*body[Group], error) {
+			g, err := s.SetGroup(ctx, p, in.GroupName, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &body[Group]{*g}, nil
+		})
+	type moveIn struct {
+		ID   string `path:"id" maxLength:"40"`
+		Body struct {
+			Group  string `json:"group" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
+			Reason string `json:"reason" minLength:"3" maxLength:"500"`
+		}
+	}
+	api.Register(a, api.Op{ID: "move-gateway", Method: http.MethodPut, Path: "/api/v1/gateways/{id}/group", Tag: tag, Permission: authz.PoliciesDeploy, StepUp: true,
+		Summary: "Put a gateway into another group", Description: "It follows the policy of that group from its next look on, usually within a second."},
+		func(ctx context.Context, p *authn.Principal, in *moveIn) (*body[Group], error) {
+			id, err := ids.Parse("svc", in.ID)
+			if err != nil {
+				return nil, err
+			}
+			g, err := s.MoveGateway(ctx, p, id, in.Body.Group, in.Body.Reason)
+			if err != nil {
+				return nil, err
+			}
+			return &body[Group]{*g}, nil
+		})
 	type deployIn struct {
 		GroupName string `path:"name" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
 		Body      DeployInput
