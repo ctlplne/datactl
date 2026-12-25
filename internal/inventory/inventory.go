@@ -554,7 +554,10 @@ func RecordInspection(ctx context.Context, tx db.Tx, tenant, source, scan ids.UU
 // RefreshTier recomputes the most sensitive tier of an object from its active
 // findings.
 func RefreshTier(ctx context.Context, tx db.Tx, object ids.UUID) error {
-	rows, err := tx.Query(ctx, "SELECT DISTINCT tier FROM findings WHERE object_id = $1 AND status IN ('open','confirmed')", object.String())
+	// Masked, tokenised, anonymised and test values do not expose anybody. They
+	// make an object internal, not restricted.
+	rows, err := tx.Query(ctx, `SELECT DISTINCT CASE WHEN data_state IN ('masked','tokenized','anonymized','test') AND tier <> 'public' THEN 'internal' ELSE tier END
+		FROM findings WHERE object_id = $1 AND status IN ('open','confirmed')`, object.String())
 	if err != nil {
 		return err
 	}
@@ -575,6 +578,65 @@ func RefreshTier(ctx context.Context, tx db.Tx, object ids.UUID) error {
 	}
 	_, err = tx.Exec(ctx, "UPDATE objects SET max_tier = $1 WHERE id = $2 AND max_tier <> $1", string(best), object.String())
 	return err
+}
+
+// Totals is what one scan did, counted from the stored rows. A scan that was
+// interrupted and resumed counts the same as one that ran through, because
+// every row carries the start time of its scan.
+type Totals struct {
+	Listed     int64
+	New        int64
+	Unreadable map[string]int64 // listed objects with content that cannot be opened, by state
+	Inspected  map[string]int64 // inspected objects by result
+	Rows       int64
+	Bytes      int64
+	Findings   int64 // findings seen for the first time
+	// Open counts objects whose content somebody could still make readable:
+	// refused, throttled or failed, no matter which scan met them.
+	Open int64
+}
+
+// ScanTotals counts the rows of the scan that started at the given time.
+func ScanTotals(ctx context.Context, tx db.Tx, source ids.UUID, started time.Time) (Totals, error) {
+	t := Totals{Unreadable: map[string]int64{}, Inspected: map[string]int64{}}
+	rows, err := tx.Query(ctx, `
+		SELECT state, content_state, kind = ANY($3), last_seen_at = $2, first_seen_at = $2, content_at IS NOT DISTINCT FROM $2, count(*),
+			COALESCE(sum((content_detail ->> 'rows')::numeric) FILTER (WHERE content_at = $2), 0)::bigint,
+			COALESCE(sum((content_detail ->> 'bytes')::numeric) FILTER (WHERE content_at = $2), 0)::bigint
+		FROM objects WHERE source_id = $1 AND removed_at IS NULL GROUP BY 1, 2, 3, 4, 5, 6`, source.String(), started, ContentKinds)
+	if err != nil {
+		return t, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var state, content string
+		var has, listed, isNew, inspected bool
+		var n, read, size int64
+		if err := rows.Scan(&state, &content, &has, &listed, &isNew, &inspected, &n, &read, &size); err != nil {
+			return t, err
+		}
+		if listed {
+			t.Listed += n
+			if state != string(connector.StatePresent) && has {
+				t.Unreadable[state] += n
+			}
+		}
+		if isNew {
+			t.New += n
+		}
+		if inspected {
+			t.Inspected[content] += n
+		}
+		t.Rows += read
+		t.Bytes += size
+		if has && slices.Contains([]string{"denied", "throttled", "failed"}, content) {
+			t.Open += n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return t, err
+	}
+	return t, tx.QueryRow(ctx, "SELECT count(*) FROM findings WHERE source_id = $1 AND first_seen_at = $2", source.String(), started).Scan(&t.Findings)
 }
 
 // Pending is an object that needs inspection.
@@ -598,7 +660,7 @@ func NextContent(ctx context.Context, tx db.Tx, source ids.UUID, engine string, 
 		FROM objects
 		WHERE source_id = $1 AND removed_at IS NULL AND state = 'present' AND content_state NOT IN ('not_applicable','unsupported')
 		  AND (content_at IS NULL OR content_at < $3)
-		  AND (content_at IS NULL OR content_revision <> revision OR engine_version <> $2 OR content_state IN ('failed','throttled'))
+		  AND (content_at IS NULL OR content_revision <> revision OR engine_version <> $2 OR content_state IN ('failed','throttled','denied'))
 		ORDER BY (content_at IS NOT NULL), (content_revision = revision), path LIMIT $4`, source.String(), engine, started, limit)
 	if err != nil {
 		return nil, err

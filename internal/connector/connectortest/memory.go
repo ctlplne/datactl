@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -22,6 +23,18 @@ type Memory struct {
 	Denied map[string]bool
 	Tables map[string][][]string // the first column is Name, the second Card
 	Broken error
+	// Page makes listings checkpoint after this many objects; 0 checkpoints once
+	// at the end.
+	Page int
+	// Step, when set, runs before every object is listed, opened or read. Tests
+	// use it to interrupt a scan at any point.
+	Step func()
+}
+
+func (m *Memory) step() {
+	if m.Step != nil {
+		m.Step()
+	}
 }
 
 // New returns an empty store that registers under kind.
@@ -62,9 +75,24 @@ func (s *session) Estimate(context.Context, connector.Scope) (connector.Estimate
 }
 func (s *session) Close() error { return nil }
 
-func (s *session) Discover(ctx context.Context, scope connector.Scope, _ string, emit func(connector.Object) error, checkpoint func(string) error) error {
+func (s *session) Discover(_ context.Context, scope connector.Scope, cursor string, deliver func(connector.Object) error, checkpoint func(string) error) error {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
+	from, _ := strconv.Atoi(cursor)
+	at := 0
+	emit := func(o connector.Object) error {
+		if at++; at <= from {
+			return nil // listed before the checkpoint
+		}
+		s.m.step()
+		if err := deliver(o); err != nil {
+			return err
+		}
+		if s.m.Page > 0 && at%s.m.Page == 0 {
+			return checkpoint(strconv.Itoa(at))
+		}
+		return nil
+	}
 	if err := emit(connector.Object{Ref: connector.Ref{Namespace: "store", ID: "root", Path: ""}, Kind: "folder", Name: "store"}); err != nil {
 		return err
 	}
@@ -89,7 +117,7 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, _ string,
 			return err
 		}
 	}
-	return checkpoint("done")
+	return checkpoint(strconv.Itoa(max(at, from)))
 }
 
 func maps[V any](m map[string]V) func(func(string) bool) {
@@ -105,6 +133,7 @@ func maps[V any](m map[string]V) func(func(string) bool) {
 func (s *session) OpenObject(_ context.Context, ref connector.Ref, plan connector.ReadPlan) (io.ReadCloser, connector.ObjectVersion, error) {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
+	s.m.step()
 	body, ok := s.m.Files[ref.Path]
 	if !ok {
 		return nil, connector.ObjectVersion{}, connector.ErrNotFound
@@ -125,6 +154,7 @@ func (s *session) ReadTable(_ context.Context, ref connector.Ref, plan connector
 	defer s.m.mu.Unlock()
 	var st connector.ReadStats
 	for i, r := range s.m.Tables[ref.Path] {
+		s.m.step()
 		if plan.MaxRows > 0 && st.Rows >= plan.MaxRows {
 			return st, nil
 		}

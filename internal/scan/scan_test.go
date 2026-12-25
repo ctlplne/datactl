@@ -80,22 +80,43 @@ func (f *fixture) tx(t *testing.T, fn func(ctx context.Context, tx db.Tx) error)
 // happens one hour after the last.
 func (f *fixture) run(t *testing.T, kind string) (string, scan.Counts) {
 	t.Helper()
+	id := f.addScan(t, kind)
+	payload, _ := json.Marshal(scan.Payload{Scan: ids.Format("scn", id)})
+	_, err := f.x.Handle(context.Background(), &jobs.Job{Tenant: f.tenant, ID: ids.New(), Payload: payload, Attempt: 5, Max: 5})
+	if err != nil {
+		t.Logf("scan ended with: %v", err)
+	}
+	return f.result(t, id)
+}
+
+// newSource continues with an empty source of the same kind.
+func (f *fixture) newSource(t *testing.T) {
+	t.Helper()
+	f.source = ids.New()
+	f.tx(t, func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, "INSERT INTO sources (tenant_id, id, kind, name, status, read_mode) VALUES ($1,$2,'memory',$3,'active','full')", f.tenant.String(), f.source.String(), f.source.String())
+		return err
+	})
+}
+
+func (f *fixture) addScan(t *testing.T, kind string) ids.UUID {
+	t.Helper()
 	f.clock = f.clock.Add(time.Hour)
 	id := ids.New()
 	f.tx(t, func(ctx context.Context, tx db.Tx) error {
 		_, err := tx.Exec(ctx, "INSERT INTO scans (tenant_id, id, source_id, kind, trigger) VALUES ($1,$2,$3,$4,'manual')", f.tenant.String(), id.String(), f.source.String(), kind)
 		return err
 	})
-	payload, _ := json.Marshal(scan.Payload{Scan: ids.Format("scn", id)})
-	_, err := f.x.Handle(context.Background(), &jobs.Job{Tenant: f.tenant, ID: ids.New(), Payload: payload, Attempt: 5, Max: 5})
+	return id
+}
+
+func (f *fixture) result(t *testing.T, id ids.UUID) (string, scan.Counts) {
+	t.Helper()
 	var status string
 	var raw []byte
 	f.tx(t, func(ctx context.Context, tx db.Tx) error {
 		return tx.QueryRow(ctx, "SELECT status, counts FROM scans WHERE id = $1", id.String()).Scan(&status, &raw)
 	})
-	if err != nil {
-		t.Logf("scan ended with: %v", err)
-	}
 	var c scan.Counts
 	if err := json.Unmarshal(raw, &c); err != nil {
 		t.Fatal(err)
@@ -123,7 +144,7 @@ func reset() {
 		}
 		m.Denied = map[string]bool{"notes/locked.txt": true}
 		m.Tables = map[string][][]string{"customers": {{"Nora", "CARD-001"}, {"Odd", "CARD-002"}}}
-		m.Broken = nil
+		m.Broken, m.Page, m.Step = nil, 0, nil
 	})
 }
 
@@ -272,5 +293,58 @@ func TestCancelledScanStops(t *testing.T) {
 	})
 	if n != 0 {
 		t.Fatalf("a cancelled scan listed %d objects", n)
+	}
+}
+
+// TestInterruptedScanTellsTheSameStory stops a scan at every single step and
+// lets a new process finish it. The result must be the one an undisturbed scan
+// gives, down to the object that nobody may read.
+func TestInterruptedScanTellsTheSameStory(t *testing.T) {
+	reset()
+	f := newFixture(t, "full")
+	wantStatus, want := f.run(t, "full")
+	if wantStatus != "partial" || want.Unreadable["denied"] != 1 {
+		t.Fatalf("the undisturbed scan: %s %+v", wantStatus, want)
+	}
+	steps := 0
+	store.Set(func(m *connectortest.Memory) { m.Page = 2; m.Step = func() { steps++ } })
+	f.newSource(t)
+	f.run(t, "full")
+	if steps < 10 {
+		t.Fatalf("only %d steps", steps)
+	}
+	for stop := 1; stop <= steps; stop++ {
+		f.newSource(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		n := 0
+		store.Set(func(m *connectortest.Memory) {
+			m.Step = func() {
+				if n++; n == stop {
+					cancel()
+				}
+			}
+		})
+		id := f.addScan(t, "full")
+		payload, _ := json.Marshal(scan.Payload{Scan: ids.Format("scn", id)})
+		job := &jobs.Job{Tenant: f.tenant, ID: ids.New(), Payload: payload, Attempt: 1, Max: 5}
+		if _, err := f.x.Handle(ctx, job); err == nil {
+			t.Fatalf("step %d: the scan was not interrupted", stop)
+		}
+		cancel()
+		f.clock = f.clock.Add(10 * time.Minute) // the next process starts later
+		if _, err := f.x.Handle(context.Background(), job); err != nil {
+			t.Fatalf("step %d: %v", stop, err)
+		}
+		status, got := f.result(t, id)
+		if status != wantStatus || fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("interrupted at step %d: %s\n%+v\nwant %s\n%+v", stop, status, got, wantStatus, want)
+		}
+		f.tx(t, func(ctx context.Context, tx db.Tx) error {
+			var missing int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM objects WHERE source_id = $1 AND (missing_since IS NOT NULL OR removed_at IS NOT NULL)", f.source.String()).Scan(&missing); err != nil || missing > 0 {
+				t.Errorf("step %d: %d objects are thought to be gone: %v", stop, missing, err)
+			}
+			return nil
+		})
 	}
 }

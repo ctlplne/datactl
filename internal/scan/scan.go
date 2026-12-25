@@ -111,6 +111,12 @@ type run struct {
 	last   time.Time
 }
 
+// kept are the counts that the stored rows cannot give back. They are saved
+// with each checkpoint and continue from there after an interruption.
+type kept struct {
+	Changed int64 `json:"changed"`
+}
+
 // ErrCancelled means a person cancelled the scan.
 var ErrCancelled = errors.New("scan: cancelled")
 
@@ -124,7 +130,7 @@ func (x *Executor) Handle(ctx context.Context, j *jobs.Job) (any, error) {
 	if err != nil {
 		return nil, jobs.Permanent(err)
 	}
-	r := &run{x: x, tenant: j.Tenant, scan: scanID, start: x.now(), counts: Counts{Inspected: map[string]int64{}, Unreadable: map[string]int64{}}}
+	r := &run{x: x, tenant: j.Tenant, scan: scanID, start: x.stamp(), counts: Counts{Inspected: map[string]int64{}, Unreadable: map[string]int64{}}}
 	if err := r.begin(ctx); err != nil {
 		if errors.Is(err, ErrCancelled) {
 			return nil, nil
@@ -141,6 +147,10 @@ func (x *Executor) now() time.Time {
 	}
 	return time.Now().UTC()
 }
+
+// stamp is a time that PostgreSQL stores without rounding, so that rows can be
+// found by it.
+func (x *Executor) stamp() time.Time { return x.now().Truncate(time.Microsecond) }
 
 func (r *run) begin(ctx context.Context) error {
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
@@ -164,8 +174,19 @@ func (r *run) begin(ctx context.Context) error {
 		if r.lookup, err = r.x.Keys.Data(ctx, tx, r.tenant, keys.Lookup); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE scans SET status = 'running', started_at = COALESCE(started_at, $1), heartbeat_at = $1, worker = $2 WHERE id = $3", r.start, r.x.Worker, r.scan.String())
-		return err
+		// A resumed scan keeps its start time. Everything it stored before the
+		// interruption carries that time and stays part of this scan.
+		var counts []byte
+		if err := tx.QueryRow(ctx, `UPDATE scans SET status = 'running', started_at = COALESCE(started_at, $1), heartbeat_at = $1, worker = $2 WHERE id = $3
+			RETURNING started_at, counts`, r.start, r.x.Worker, r.scan.String()).Scan(&r.start, &counts); err != nil {
+			return err
+		}
+		var k kept
+		if err := json.Unmarshal(counts, &k); err != nil {
+			return err
+		}
+		r.counts.Changed = k.Changed
+		return nil
 	})
 }
 
@@ -311,9 +332,9 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 			}
 			r.counts.New += ch.New
 			r.counts.Changed += ch.Changed
+			r.counts.Listed += int64(len(batch))
 			return r.heartbeat(ctx, tx, cursor)
 		})
-		r.counts.Listed += int64(len(batch))
 		batch = batch[:0]
 		return err
 	}
@@ -323,11 +344,7 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 	}); err != nil {
 		return err
 	}
-	resumed := cursor != ""
 	err := s.Discover(ctx, r.src.Scope, cursor, func(o connector.Object) error {
-		if o.State != "" && o.State != connector.StatePresent && inventory.HasContent(o.Kind) {
-			r.counts.Unreadable[string(o.State)]++
-		}
 		batch = append(batch, o)
 		if len(batch) >= batchSize {
 			return flush("")
@@ -339,11 +356,6 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 	}
 	if err != nil {
 		return classifyError(err)
-	}
-	// A listing resumed from a checkpoint did not stamp its earlier part with
-	// this start time, so it cannot prove absence. The next full listing can.
-	if resumed {
-		return nil
 	}
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
 		d, err := inventory.FinishListing(ctx, tx, r.src.ID, r.start)
@@ -368,13 +380,18 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 	if !ok {
 		return nil
 	}
+	// Permissions are always collected from the beginning, with a time of their
+	// own. A grant that an interrupted attempt saw and that was revoked before
+	// this one must end here.
+	at := r.x.stamp()
+	r.counts.Dangling = 0
 	var batch []connector.AccessFact
 	flush := func() error {
 		if len(batch) == 0 {
 			return nil
 		}
 		err := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
-			n, err := inventory.UpsertAccess(ctx, tx, r.tenant, r.src.ID, r.start, batch)
+			n, err := inventory.UpsertAccess(ctx, tx, r.tenant, r.src.ID, at, batch)
 			if err != nil {
 				return err
 			}
@@ -406,10 +423,10 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 		return classifyError(err)
 	}
 	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
-		if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, r.start); err != nil {
+		if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, at); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE sources SET access_at = $1 WHERE id = $2", r.start, r.src.ID.String())
+		_, err := tx.Exec(ctx, "UPDATE sources SET access_at = $1 WHERE id = $2", at, r.src.ID.String())
 		return err
 	})
 }
@@ -695,10 +712,25 @@ func (r *run) heartbeat(ctx context.Context, tx db.Tx, cursor string) error {
 }
 
 func (r *run) finish(ctx context.Context, j *jobs.Job, runErr error) error {
+	// The rows decide what this scan covered. A counter in memory would forget
+	// what happened before an interruption.
+	var open int64
+	if err := r.x.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+		t, err := inventory.ScanTotals(ctx, tx, r.src.ID, r.start)
+		if err != nil {
+			return err
+		}
+		r.counts.Listed, r.counts.New, r.counts.Unreadable, r.counts.Inspected = t.Listed, t.New, t.Unreadable, t.Inspected
+		r.counts.RowsRead, r.counts.BytesRead, r.counts.FindingsAdded = t.Rows, t.Bytes, t.Findings
+		open = t.Open
+		return nil
+	}); err != nil {
+		return err
+	}
 	status, code, detail := "succeeded", "", ""
-	gaps := r.counts.Dangling + r.counts.Held + r.counts.Inspected["failed"] + r.counts.Inspected["denied"] + r.counts.Inspected["throttled"] +
-		r.counts.Unreadable["denied"] + r.counts.Unreadable["throttled"] + r.counts.Unreadable["encrypted"]
-	if runErr == nil && gaps > 0 {
+	// Files that are encrypted, damaged or of an unknown kind are a result, and
+	// the counts name them. What somebody can still open makes it partial.
+	if runErr == nil && r.counts.Dangling+r.counts.Held+open > 0 {
 		status, code = "partial", "incomplete_coverage"
 	}
 	retry := false
