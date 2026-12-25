@@ -262,6 +262,30 @@ func TestShortNumbersStandForThemselves(t *testing.T) {
 	}
 }
 
+// TestDatesAreFoundInOtherSpellingsAndNotByChance has a date of birth in every
+// spelling that shows it, and in texts that hold its digits only because
+// something else ends where the next number begins.
+func TestDatesAreFoundInOtherSpellingsAndNotByChance(t *testing.T) {
+	date := needle{label: "born", value: []byte("1961-03-12")}
+	for _, text := range []string{"1961-03-12", "born 19610312.", `{"born":"1961/03/12"}`, "1961 03 12", "1961.03.12", "1961-\n03-12", "born_1961_03_12", "(1961-03 12)"} {
+		if date.find(&haystack{views: views([]byte(text), 1)}) == "" {
+			t.Errorf("%q shows the date, and nobody noticed", text)
+		}
+	}
+	for _, text := range []string{"2026-12-25 19:57:46.196103\t12\t4", `{"at":"2026-12-25T23:27:40.196103+12:30"}`, "40.196103 12:30", "7.19610312", "196103 12", "id 44196103125", "a1961031277", "[19,61,3,12] 1961,03,12", "19 610 312", "sha256:9f19610312ab", "0.19610312Z"} {
+		if how := date.find(&haystack{views: views([]byte(text), 1)}); how != "" {
+			t.Errorf("%q holds the digits by chance, and was called a leak: %s", text, how)
+		}
+	}
+	// Longer numbers are written in any groups.
+	phone := needle{label: "phone", value: []byte("020 7946 095")}
+	for _, text := range []string{"0207946095", "02079-46095", "020.794.6095"} {
+		if phone.find(&haystack{views: views([]byte(text), 1)}) == "" {
+			t.Errorf("%q shows the number, and nobody noticed", text)
+		}
+	}
+}
+
 func TestVerifyAgainstDatasetAndOracle(t *testing.T) {
 	f := newFixture(t)
 	id := f.val("customer_id")

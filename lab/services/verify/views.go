@@ -449,6 +449,67 @@ func (n needle) contains(data, value []byte) bool {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
+func isAlnum(c byte) bool { return isDigit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func digitsOnly(b []byte) bool {
+	return !bytes.ContainsFunc(b, func(r rune) bool { return r < '0' || r > '9' })
+}
+
+// longNumber is how many digits no text holds by chance.
+const longNumber = 12
+
+// respelled reports whether a text holds a number with other separators than the
+// value has, or with none. The number stands for itself: no letter or digit
+// touches it, and it is no fraction of another number. What people put between
+// the digits of a number is a space, a dash, a slash, a dot or an underscore, and
+// a line may break there. In a date they put it wherever the value has a
+// separator, or nowhere.
+func (n needle) respelled(data, digits []byte) bool {
+	gap := make([]bool, len(digits)+1) // a separator may stand before this digit
+	for i, at := 0, 0; i < len(n.value); i++ {
+		if isDigit(n.value[i]) {
+			at++
+		} else {
+			gap[at] = true
+		}
+	}
+	groups := 0
+	for i := range gap {
+		if gap[i] {
+			groups++
+		}
+	}
+	free := len(digits) > 8
+	for from := 0; from < len(data); from++ {
+		i := bytes.IndexByte(data[from:], digits[0])
+		if i < 0 {
+			return false
+		}
+		from += i
+		if from > 0 && isAlnum(data[from-1]) || from > 1 && data[from-1] == '.' && isDigit(data[from-2]) {
+			continue
+		}
+		at, d, parted := from+1, 1, 0
+		for d < len(digits) {
+			skip := at
+			for skip < len(data) && skip-at < 3 && bytes.IndexByte([]byte(" -/._\r\n"), data[skip]) >= 0 {
+				skip++
+			}
+			if skip > at && !gap[d] && !free || skip >= len(data) || data[skip] != digits[d] {
+				break
+			}
+			if skip > at {
+				parted++
+			}
+			at, d = skip+1, d+1
+		}
+		if d == len(digits) && (free || parted == 0 || parted == groups) && (at == len(data) || !isAlnum(data[at])) {
+			return true
+		}
+	}
+	return false
+}
+
 // haystack is what one item shows, with the forms that every needle asks for.
 // They are made once: a search asks for thousands of values.
 type haystack struct {
@@ -566,7 +627,10 @@ func (n needle) find(h *haystack) string {
 	if len(sn) >= 8 {
 		bare := h.stripped()
 		for i := range bare {
-			if bare[i].holds(sn) {
+			// Without its separators, a date is eight digits in a row. Texts with
+			// many numbers hold any eight digits by chance once every separator is
+			// gone, so a short number is looked for in the text as it stands.
+			if bare[i].holds(sn) && (len(sn) >= longNumber || !digitsOnly(sn) || n.respelled(h.views[i].data, sn)) {
 				return bare[i].label + "/formatting-stripped"
 			}
 		}
