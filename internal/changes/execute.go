@@ -631,6 +631,9 @@ func (s *Service) observed(ctx context.Context, tx db.Tx, tenant ids.UUID, r *ro
 			return err
 		}
 	}
+	if err := s.ended(ctx, tx, tenant, r.source); err != nil {
+		return err
+	}
 	outcome := audit.Success
 	if state != "verified" && name != "observed" {
 		outcome = audit.Failed

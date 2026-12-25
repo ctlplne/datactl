@@ -58,6 +58,10 @@ A source is registered with a credential reference, a permission manifest, a sco
 
 A person names a permission that should go. datactl reads its live state, works out who loses what and who must keep access, and shows the exact statements. Another person approves that plan. A separate account at the provider carries it out step by step and touches nothing that changed since the review. Then the scanning account looks again and confirms the effect. A lost answer is looked up before anything is sent again. [Decision 0009](decisions/0009-change-contract.md) has the details.
 
+## Who deals with a problem
+
+People accept responsibility for sources, folders, agents and destinations, and only they can accept. Rules look at a source after every reading and open a case when something is wrong. The plan for its severity says who is asked, how long they have and who is next. Taking a case or calling it fixed does not close it. A fresh look at the source does. [Decision 0010](decisions/0010-cases.md) has the details.
+
 ## Trust boundaries
 
 | Boundary | Untrusted side | Protection |

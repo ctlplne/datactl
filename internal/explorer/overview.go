@@ -8,6 +8,7 @@ import (
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/authz"
 	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/inventory"
 )
 
 // Overview is the first screen: what needs a person, what is known and what
@@ -90,8 +91,7 @@ func (s *Service) Overview(ctx context.Context, p *authn.Principal) (*Overview, 
 		}
 		rows, err := tx.Query(ctx, `SELECT o.content_state, o.max_tier,
 			COALESCE(o.content_at IS NOT NULL AND (o.content_revision <> o.revision OR o.source_modified > o.content_at), false),
-			o.max_tier IN ('confidential','restricted') AND NOT EXISTS (SELECT 1 FROM stewardships w WHERE w.role = 'owner' AND w.status = 'accepted'
-				AND (w.target_type = 'object' AND w.target_id = o.id OR w.target_type = 'source' AND w.target_id = o.source_id)), count(*)
+			o.max_tier IN ('confidential','restricted') AND `+inventory.Unowned("o")+`, count(*)
 			FROM objects o WHERE `+fmt.Sprintf(visible, "o")+` AND o.removed_at IS NULL AND o.content_state <> 'not_applicable' GROUP BY 1,2,3,4`, args...)
 		if err != nil {
 			return err

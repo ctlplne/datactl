@@ -274,6 +274,84 @@ func (s *Service) Reaches(ctx context.Context, p *authn.Principal, id ids.UUID, 
 	return out, err
 }
 
+// Sum says how much sensitive data an identity can act on.
+type Sum struct {
+	Restricted   int
+	Confidential int
+	Examples     []Reached // the first few, most sensitive first
+	Complete     bool      // false when the source was too large to look at everything
+}
+
+const (
+	sumObjects  = 20000
+	sumExamples = 10
+)
+
+// SumOf counts the sensitive objects of a source that an identity can act on.
+func SumOf(ctx context.Context, tx db.Tx, g *Graph, who ids.UUID, action string) (*Sum, error) {
+	out := &Sum{Complete: true}
+	p := g.principals[who]
+	if p == nil {
+		return out, nil
+	}
+	for _, tier := range []string{"restricted", "confidential"} {
+		after := ""
+		for looked := 0; ; looked += reachBatch {
+			if looked >= sumObjects {
+				out.Complete = false
+				break
+			}
+			objs, _, err := loadBatch(ctx, tx, g.Source, []string{tier}, after, reachBatch)
+			if err != nil {
+				return nil, err
+			}
+			if len(objs) == 0 {
+				break
+			}
+			var list []ids.UUID
+			for _, o := range objs {
+				list = append(list, o.ID)
+				after = o.Path + "\x00" + o.ID.String()
+			}
+			evs, err := Evaluators(ctx, tx, g, list, action, time.Time{})
+			if err != nil {
+				return nil, err
+			}
+			for _, o := range objs {
+				e := evs[o.ID]
+				a := e.For(p)
+				if stateRank[a.State] < stateRank[Possible] {
+					continue
+				}
+				if tier == "restricted" {
+					out.Restricted++
+				} else {
+					out.Confidential++
+				}
+				if len(out.Examples) < sumExamples {
+					out.Examples = append(out.Examples, Reached{Object: ids.Format("obj", o.ID), Path: o.Path, Kind: o.Kind, Tier: tier, State: a.State, Summary: e.reader(a).Summary})
+				}
+			}
+			if len(objs) < reachBatch {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// Principals lists the identities of the graph that match, by name.
+func (g *Graph) Principals(match func(*Principal) bool) []*Principal {
+	var out []*Principal
+	for _, p := range g.principals {
+		if match(p) {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Principal) int { return strings.Compare(a.Name+a.ID.String(), b.Name+b.ID.String()) })
+	return out
+}
+
 // loadBatch reads the next objects with content, with the containers around
 // them.
 func loadBatch(ctx context.Context, tx db.Tx, source ids.UUID, tiers []string, after string, limit int) ([]*Object, []string, error) {

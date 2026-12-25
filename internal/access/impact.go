@@ -51,9 +51,13 @@ func ImpactOf(ctx context.Context, tx db.Tx, g *Graph, action string, rm Removal
 	holds := map[ids.UUID]bool{} // principals whose rights are affected
 	objects := map[string]bool{} // objects with affected grants
 	if len(rm.Memberships) > 0 {
+		going := make(map[ids.UUID]bool, len(rm.Memberships))
+		for _, id := range rm.Memberships {
+			going[id] = true
+		}
 		for _, es := range g.up {
 			for _, e := range es {
-				if !slices.Contains(rm.Memberships, e.ID) || g.gone[e.ID] {
+				if !going[e.ID] || g.gone[e.ID] {
 					continue
 				}
 				g.below(e.Member, who)

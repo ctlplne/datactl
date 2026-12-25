@@ -187,7 +187,11 @@ func (r *reader) ReadAccess(_ context.Context, _ connector.Scope, emit func(conn
 	r.e.mu.Lock()
 	var facts []connector.AccessFact
 	for _, p := range r.e.people {
-		facts = append(facts, connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{Namespace: "estate", ID: p}, Kind: "user", Name: p}})
+		kind := "user"
+		if p == "everyone" || p == "anonymous" {
+			kind = p // stands for people nobody listed
+		}
+		facts = append(facts, connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{Namespace: "estate", ID: p}, Kind: kind, Name: p}})
 	}
 	for _, g := range r.e.groups {
 		facts = append(facts, connector.AccessFact{Principal: &connector.Principal{Ref: connector.Ref{Namespace: "estate", ID: g}, Kind: "group", Name: g}})

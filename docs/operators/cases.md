@@ -1,0 +1,56 @@
+# Cases
+
+A case makes sure that somebody deals with a problem. It has a number, a named person and a deadline, and it stays until the problem is really gone.
+
+## What opens a case
+
+| Rule | Opens a case when | Closes when |
+|---|---|---|
+| Everybody can read sensitive data | Confidential or restricted data can be read by everybody at the source or by anybody on the network | Nobody unnamed can read it any more |
+| An AI agent can read restricted data | An account that belongs to an agent reads the source directly, past the gateway | The agent cannot read it any more |
+| More people can read restricted data | Permissions that appeared since the last look give somebody new access | A person says it was intended, or the access is gone and a person closes it |
+| Sensitive data has no owner | Nobody has accepted a source with sensitive data | Somebody accepts it |
+| datactl can no longer see a source | Reading fails, many objects vanished at once, or the source was not looked at for three times its schedule | It is read again |
+| A change did not end as planned | A change is partial, failed or unconfirmed | It is taken back, or somebody accepts what is left |
+| An agent keeps trying something that is blocked | The gateway refused the same agent for the same reason ten times within an hour | A person decides what it was |
+
+You can switch rules off and set their severity. Switching one off leaves its open cases open. People can open cases too, for example about one access that should end.
+
+## Who is asked
+
+The escalation plan for each severity says who is asked and how long they have. datactl brings one along:
+
+| Severity | First | Then | Then | Fixed within |
+|---|---|---|---|---|
+| Critical | Responder and owner, 30 minutes | Deputy, 30 minutes | Managers of the queue, every hour | 1 day |
+| High | Owner and responder, 4 hours | Deputy, 4 hours | Managers, every 8 hours | 3 days |
+| Medium | Owner and custodian, 2 days | Deputy, 2 days | Managers, every 2 days | 2 weeks |
+| Low | Owner and custodian, 7 days | Deputy and managers, every 7 days | | 30 days |
+
+If a role is not filled or the person is away, the next step starts at once. You can add working hours, a time zone and holidays, so that a deadline does not run at night. A plan that gives people less time starts a day after you save it, and they are told. Cases that are already open keep their plan.
+
+## Working on a case
+
+1. **Take it.** The escalation stops. The case still counts as open. If somebody else was faster, you see who.
+2. **Look at the evidence**: what was found, how somebody gets to the data, and the smallest removals that end it.
+3. **Repair it**, for example with a [reviewed change](changes.md). Link the change to the case.
+4. datactl looks at the source again and closes the case when the problem is gone. **Fixed** starts that look at once. If the problem is still there, the case comes back to you.
+
+You can hand a case to somebody else, who then has to take it. If you cannot fix it now, ask for an **exception** with a date and a reason. Somebody else who may approve changes to that data decides, and the case returns on that date.
+
+## What the states mean
+
+| State | Meaning |
+|---|---|
+| open | Nobody has taken it yet |
+| taken | Somebody promised to deal with it. The problem is still there. |
+| fixed | Somebody says it is fixed. Nobody has confirmed that yet. |
+| verified | A fresh look showed that the problem is gone |
+| accepted | An approved exception, until its date |
+| closed | A person judged it, with a reason |
+
+`present` says whether the problem was there at the last look, whatever the state is.
+
+## When messages do not arrive
+
+Every message and how far it got is listed in the case. If the only channel of a person fails for good, the next person is asked at once. Add a second channel for everybody who is on call: datactl tells the next person on a channel that the first one did not use.

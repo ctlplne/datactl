@@ -18,6 +18,7 @@ import (
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/cases"
 	"github.com/ctlplne/datactl/internal/changes"
 	"github.com/ctlplne/datactl/internal/classifiers"
 	"github.com/ctlplne/datactl/internal/classify/detect"
@@ -40,6 +41,7 @@ import (
 	"github.com/ctlplne/datactl/internal/policies"
 	"github.com/ctlplne/datactl/internal/scan"
 	"github.com/ctlplne/datactl/internal/sources"
+	"github.com/ctlplne/datactl/internal/stewards"
 	"github.com/ctlplne/datactl/internal/version"
 	"github.com/ctlplne/datactl/internal/webui"
 )
@@ -65,6 +67,8 @@ type App struct {
 	runner  *jobs.Runner
 	sources *sources.Service
 	changes *changes.Service
+	owners  *stewards.Service
+	cases   *cases.Service
 	gwctl   *gatewayctl.Service
 	bus     *gatewayctl.Bus
 	inst    string
@@ -96,17 +100,26 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
 			}
 		}}
-	exec.AfterAccess = func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
-		_, err := access.LinkByEmail(ctx, tx, tenant, source)
-		return err
+	// Whatever changes what is known about a source has its cases looked at.
+	look := func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+		return cases.Enqueue(ctx, tx, tenant, source, false)
 	}
+	exec.AfterAccess = func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+		if _, err := access.LinkByEmail(ctx, tx, tenant, source); err != nil {
+			return err
+		}
+		return look(ctx, tx, tenant, source)
+	}
+	exec.AfterScan = look
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec}
-	a.changes = &changes.Service{DB: d, Exec: exec, Log: log}
-	exp := &explorer.Service{DB: d, Classifiers: cls}
+	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
+	a.owners = &stewards.Service{DB: d, Changed: look}
+	a.cases = &cases.Service{DB: d, Exec: exec, Stewards: a.owners, Log: log}
+	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(),
-		Extensions: []api.Extension{a.sources, exp, &access.Service{DB: d}, a.changes, cls, &policies.Service{DB: d}, a.gwctl}})
+		Extensions: []api.Extension{a.sources, exp, &access.Service{DB: d}, a.changes, a.owners, a.cases, cls, &policies.Service{DB: d}, a.gwctl}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -127,6 +140,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	for kind, h := range a.changes.Handlers() {
 		a.runner.Handle(kind, h)
 	}
+	a.runner.Handle(cases.JobEvaluate, a.cases.Handle)
 	inst, err := a.auth.Installation(ctx)
 	if err != nil {
 		d.Close()
@@ -292,6 +306,12 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.changes.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("changes could not be tidied", "error", err)
+			}
+			if _, err := a.owners.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("ownership could not be tidied", "error", err)
+			}
+			if _, err := a.cases.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Error("cases could not be moved on; deadlines are not being watched", "error", err)
 			}
 			if signing {
 				if err := a.checkpoint(ctx, tenant); err != nil && ctx.Err() == nil {

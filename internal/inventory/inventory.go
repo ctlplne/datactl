@@ -251,7 +251,36 @@ func FinishListing(ctx context.Context, tx db.Tx, source ids.UUID, started time.
 		return d, err
 	}
 	d.Missing = tag.RowsAffected()
+	if err := SpreadOwners(ctx, tx, source); err != nil { // to what is new
+		return d, err
+	}
 	return d, resolveRemoved(ctx, tx, source)
+}
+
+// Unowned is the condition for an object of the given alias that nobody has
+// accepted responsibility for, neither itself nor through a container or its
+// source.
+func Unowned(alias string) string {
+	return alias + `.owner_steward IS NULL AND NOT EXISTS (SELECT 1 FROM stewardships w WHERE w.target_type = 'source' AND w.target_id = ` + alias + `.source_id AND w.role = 'owner' AND w.status = 'accepted')`
+}
+
+// SpreadOwners writes the accepted owners of objects down to everything inside
+// them. The nearest one counts. Owners of a whole source are looked up when
+// they are needed, so accepting one does not touch every object.
+func SpreadOwners(ctx context.Context, tx db.Tx, source ids.UUID) error {
+	_, err := tx.Exec(ctx, `
+		WITH RECURSIVE own AS (
+			SELECT w.target_id AS id, w.id AS steward FROM stewardships w JOIN objects o ON o.id = w.target_id
+			WHERE o.source_id = $1 AND w.target_type = 'object' AND w.role = 'owner' AND w.status = 'accepted'
+		), down AS (
+			SELECT id, steward FROM own
+			UNION
+			SELECT c.id, d.steward FROM objects c JOIN down d ON c.parent_id = d.id WHERE NOT EXISTS (SELECT 1 FROM own WHERE own.id = c.id)
+		), want AS (
+			SELECT o.id, d.steward FROM objects o LEFT JOIN down d ON d.id = o.id WHERE o.source_id = $1 AND (d.id IS NOT NULL OR o.owner_steward IS NOT NULL)
+		)
+		UPDATE objects o SET owner_steward = w.steward FROM want w WHERE o.id = w.id AND o.owner_steward IS DISTINCT FROM w.steward`, source.String())
+	return err
 }
 
 // RemoveObject records a deletion that the provider reported.

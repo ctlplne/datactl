@@ -193,8 +193,8 @@ const objectColumns = `o.id::text, o.source_id::text, s.name, o.kind, o.name, o.
 	(SELECT COALESCE(jsonb_agg(jsonb_build_object('class', f.class_id, 'tier', f.tier, 'confidence', f.confidence, 'occurrences', f.occurrences, 'status', f.status) ORDER BY f.confidence DESC), '[]')
 		FROM (SELECT DISTINCT ON (class_id) class_id, tier, confidence, occurrences, status FROM findings WHERE object_id = o.id AND status IN ('open','confirmed') ORDER BY class_id, confidence DESC LIMIT 20) f),
 	(SELECT jsonb_build_object('user', w.user_id, 'name', u.display_name, 'status', w.status, 'via', w.target_type) FROM stewardships w JOIN users u ON u.id = w.user_id
-		WHERE w.role = 'owner' AND w.status IN ('proposed','accepted') AND (w.target_type = 'object' AND w.target_id = o.id OR w.target_type = 'source' AND w.target_id = o.source_id)
-		ORDER BY (w.target_type = 'object') DESC LIMIT 1)`
+		WHERE w.role = 'owner' AND (w.id = o.owner_steward OR w.status IN ('proposed','accepted') AND (w.target_type = 'object' AND w.target_id = o.id OR w.target_type = 'source' AND w.target_id = o.source_id))
+		ORDER BY (w.status = 'accepted') DESC, (w.target_type = 'object') DESC LIMIT 1)`
 
 func scanObject(row interface{ Scan(...any) error }) (*Object, error) {
 	var o Object
@@ -246,8 +246,7 @@ func (s *Service) Objects(ctx context.Context, p *authn.Principal, f ObjectFilte
 			AND ($7 = '' OR o.max_tier = $7 OR $7 = 'sensitive' AND o.max_tier IN ('confidential','restricted'))
 			AND ($8 = '' OR EXISTS (SELECT 1 FROM findings x WHERE x.object_id = o.id AND x.status IN ('open','confirmed') AND (x.class_id = $8 OR starts_with(x.class_id, $9))))
 			AND ($10 = '' OR o.content_state = $10)
-			AND (NOT $11 OR o.max_tier IN ('confidential','restricted') AND NOT EXISTS (SELECT 1 FROM stewardships w WHERE w.role = 'owner' AND w.status = 'accepted'
-				AND (w.target_type = 'object' AND w.target_id = o.id OR w.target_type = 'source' AND w.target_id = o.source_id)))
+			AND (NOT $11 OR o.max_tier IN ('confidential','restricted') AND `+inventory.Unowned("o")+`)
 			AND (NOT $12 OR o.content_at IS NOT NULL AND (o.content_revision <> o.revision OR o.source_modified > o.content_at))
 			AND ($13 OR o.removed_at IS NULL) AND ($14 = '' OR lower(o.path) LIKE $14)
 			AND ($15::uuid IS NULL OR o.id < $15)

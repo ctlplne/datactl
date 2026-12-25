@@ -503,8 +503,7 @@ func countObjects(ctx context.Context, tx db.Tx, sources []string) (map[string]*
 	rows, err := tx.Query(ctx, `
 		SELECT o.source_id::text, o.content_state, o.max_tier, o.missing_since IS NOT NULL,
 		       COALESCE(o.content_at IS NOT NULL AND (o.content_revision <> o.revision OR o.source_modified > o.content_at), false),
-		       o.max_tier = 'restricted' AND NOT EXISTS (SELECT 1 FROM stewardships w WHERE w.role = 'owner' AND w.status = 'accepted'
-		         AND (w.target_type = 'object' AND w.target_id = o.id OR w.target_type = 'source' AND w.target_id = o.source_id)),
+		       o.max_tier = 'restricted' AND `+inventory.Unowned("o")+`,
 		       count(*)
 		FROM objects o WHERE o.source_id = ANY($1::uuid[]) AND o.removed_at IS NULL GROUP BY 1,2,3,4,5,6`, sources)
 	if err != nil {

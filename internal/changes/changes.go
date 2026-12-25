@@ -71,6 +71,16 @@ type Service struct {
 	Exec *scan.Executor
 	Log  *slog.Logger
 	Now  func() time.Time
+	// Ended hears about every change that has ended, well or not, and about
+	// every later decision to accept what is left.
+	Ended func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
+}
+
+func (s *Service) ended(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+	if s.Ended == nil {
+		return nil
+	}
+	return s.Ended(ctx, tx, tenant, source)
 }
 
 func (s *Service) now() time.Time {
@@ -774,6 +784,11 @@ func (s *Service) close(ctx context.Context, tx db.Tx, tenant ids.UUID, r *row, 
 			return err
 		}
 	}
+	if state != "applied" {
+		if err := s.ended(ctx, tx, tenant, r.source); err != nil {
+			return err
+		}
+	}
 	return audit.Append(ctx, tx, tenant, audit.Event{Actor: audit.System, Action: "change." + state, Outcome: outcome, Reason: state, Target: target(r.id)})
 }
 
@@ -792,6 +807,9 @@ func (s *Service) Accept(ctx context.Context, p *authn.Principal, id ids.UUID, n
 			return fmt.Errorf("%w: the change is closed already", ErrState)
 		}
 		if err := event(ctx, tx, p.Tenant, id, p.ID, "closed", note); err != nil {
+			return err
+		}
+		if err := s.ended(ctx, tx, p.Tenant, r.source); err != nil {
 			return err
 		}
 		return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "change.close", Outcome: audit.Success, Reason: r.state, Target: target(id)})

@@ -135,6 +135,7 @@ CREATE TABLE datactl.objects (
   content_revision text NOT NULL DEFAULT '',
   engine_version   text NOT NULL DEFAULT '',
   max_tier         text NOT NULL DEFAULT '',
+  owner_steward    uuid,   -- accepted owner of this object or of the nearest container that has one
   first_seen_at    timestamptz NOT NULL DEFAULT now(),
   last_seen_at     timestamptz NOT NULL DEFAULT now(),
   missing_since    timestamptz,
@@ -262,11 +263,14 @@ CREATE TABLE datactl.stewardships (
   attest_by     timestamptz,
   attested_at   timestamptz,
   ended_at      timestamptz,
+  ended_by      uuid,
+  end_reason    text NOT NULL DEFAULT '' CHECK (end_reason IN ('','resigned','replaced','withdrawn','departed')),
   note          text NOT NULL DEFAULT '',
   PRIMARY KEY (tenant_id, id),
   FOREIGN KEY (tenant_id, user_id) REFERENCES datactl.users
 );
-CREATE UNIQUE INDEX stewardships_current ON datactl.stewardships (tenant_id, target_type, target_id, role) WHERE status IN ('proposed','accepted');
+-- While somebody new has not answered yet, the present person stays in charge.
+CREATE UNIQUE INDEX stewardships_current ON datactl.stewardships (tenant_id, target_type, target_id, role, status) WHERE status IN ('proposed','accepted');
 CREATE INDEX stewardships_user ON datactl.stewardships (tenant_id, user_id) WHERE status IN ('proposed','accepted');
 CALL datactl.protect('datactl.stewardships');
 

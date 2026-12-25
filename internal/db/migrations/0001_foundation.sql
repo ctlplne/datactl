@@ -90,6 +90,7 @@ CREATE TABLE datactl.users (
   external_id          text,
   source               text NOT NULL DEFAULT 'local' CHECK (source IN ('local','oidc','saml','scim')),
   time_zone            text NOT NULL DEFAULT 'UTC',
+  away_until           timestamptz,           -- set by the person; deputies answer until then
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now(),
   last_sign_in_at      timestamptz,

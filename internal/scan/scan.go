@@ -58,6 +58,9 @@ type Executor struct {
 	// AfterAccess runs in the transaction that completes a permission
 	// collection, for example to link accounts with people.
 	AfterAccess func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
+	// AfterScan runs in the transaction that finishes a scan, whatever its
+	// outcome was.
+	AfterScan func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
 	// Now allows tests to control time.
 	Now func() time.Time
 }
@@ -884,6 +887,11 @@ func (r *run) finish(ctx context.Context, j *jobs.Job, runErr error) error {
 			}
 		} else if runErr == nil && r.counts.Held == 0 {
 			if _, err := tx.Exec(ctx, "UPDATE sources SET alert = '', alert_detail = '' WHERE id = $1 AND alert IN ('scan_failed','access_lost')", r.src.ID.String()); err != nil {
+				return err
+			}
+		}
+		if r.x.AfterScan != nil {
+			if err := r.x.AfterScan(ctx, tx, r.tenant, r.src.ID); err != nil {
 				return err
 			}
 		}
