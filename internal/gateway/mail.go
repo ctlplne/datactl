@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/mail"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,6 +73,14 @@ type mailRelay struct {
 type bucket struct {
 	start time.Time
 	n     int
+}
+
+// CheckMailQueue says whether the mail relay could serve the queue that is on
+// disk, without changing it. A gateway command checks this before it reports
+// that it is up.
+func (g *Gateway) CheckMailQueue() error {
+	q := &mailQueue{dir: filepath.Join(g.cfg.StateDir, "mail"), key: g.sealKey().Derive("mail-queue")}
+	return q.readable()
 }
 
 // ServeMail accepts mail on ln until ctx ends and delivers it to the next hop

@@ -9384,6 +9384,10 @@
             "description": "The running copy of the gateway that has the message",
             "type": "string"
           },
+          "copy_gone": {
+            "description": "The copy of the gateway that has the message has not reported for an hour: nobody is there to carry out a decision",
+            "type": "boolean"
+          },
           "decided_at": {
             "format": "date-time",
             "type": "string"
@@ -9462,6 +9466,7 @@
           "gateway",
           "copy",
           "round",
+          "copy_gone",
           "route",
           "message_id",
           "sender",

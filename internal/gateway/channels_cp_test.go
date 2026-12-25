@@ -15,6 +15,7 @@ import (
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/ids"
+	"github.com/ctlplne/datactl/internal/notify"
 )
 
 // gatewayCall calls the control plane as the gateway does.
@@ -283,5 +284,156 @@ func TestMailHoldsAreForgottenAfterTheirRetention(t *testing.T) {
 	ago(91)
 	if _, err := svc.Tidy(context.Background(), tenant); err != nil || len(w.holds("")) != 1 {
 		t.Fatalf("still kept after 90 days: %v %d", err, len(w.holds("")))
+	}
+}
+
+// inbox is what a signed-in person was told about held mail.
+func inbox(t *testing.T, c *apitest.Client) []notify.InboxItem {
+	t.Helper()
+	var out struct{ Page api.Page[notify.InboxItem] }
+	c.Must("GET", "/api/v1/notify/inbox?limit=100", nil, &out)
+	var mail []notify.InboxItem
+	for _, it := range out.Page.Items {
+		if it.Ref.Type == "mail_hold" {
+			mail = append(mail, it)
+		}
+	}
+	return mail
+}
+
+func held(id string, round int, needsOther bool) gatewayctl.MailHoldReport {
+	r := heldReport(id, round, "approval_required")
+	r.NeedsOther = needsOther
+	r.Sender = "Nora@Corp.example"
+	r.Classes = []string{"personal.address"}
+	return r
+}
+
+// Held mail is worth nothing unless somebody who may decide hears of it in
+// time, and only they.
+func TestReviewersAreAskedAboutHeldMailOnce(t *testing.T) {
+	w := start(t)
+	analyst := w.admin.Join("analyst@halden.example", apitest.Role("security_analyst"))
+	approver := w.admin.Join("approver6@halden.example", apitest.Role("approver"))
+	auditor := w.admin.Join("auditor@halden.example", apitest.Role("auditor"))
+	sender := w.admin.Join("nora@corp.example", apitest.Role("security_analyst"))
+	developer := w.admin.Join("developer2@halden.example", apitest.Role("ai_developer"))
+
+	const id = "msg_eeeeeeeeeeeeeeeeeeeeeeee"
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 1, true)}, nil)
+	hold := w.holds("held")[0]
+	for name, c := range map[string]*apitest.Client{"the analyst": analyst, "the approver": approver} {
+		got := inbox(t, c)
+		if len(got) != 1 {
+			t.Fatalf("%s got %d messages", name, len(got))
+		}
+		if got[0].Link != "/mail/"+hold.ID || got[0].Ref.ID != hold.ID || got[0].ExpiresAt == nil {
+			t.Errorf("%s: %+v", name, got[0])
+		}
+		text := got[0].Subject + " " + got[0].Text
+		for _, leak := range []string{"nora", "kim@", "partner.example", "corp.example"} {
+			if strings.Contains(strings.ToLower(text), leak) {
+				t.Errorf("the notification names a person: %q", text)
+			}
+		}
+	}
+	// Who may not decide is not asked, and neither is the sender when somebody
+	// else has to decide.
+	for name, c := range map[string]*apitest.Client{"an auditor": auditor, "a developer": developer, "the administrator, who may only read": w.admin, "the sender": sender} {
+		if n := len(inbox(t, c)); n != 0 {
+			t.Errorf("%s got %d messages", name, n)
+		}
+	}
+	// A restarted gateway reports again; another copy that holds the same
+	// message reports it too. Nobody is asked a second time.
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 1, true)}, nil)
+	w.mailSync(copyB, []gatewayctl.MailHoldReport{held(id, 1, true)}, nil)
+	if n := len(inbox(t, approver)); n != 1 {
+		t.Fatalf("asked %d times about one hold", n)
+	}
+	// A new round asks again.
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 2, true)}, nil)
+	if n := len(inbox(t, approver)); n != 2 {
+		t.Fatalf("a new round: %d", n)
+	}
+	// When the rule does not ask for somebody else, the sender who may release
+	// is asked like anybody.
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held("msg_ffffffffffffffffffffffff", 1, false)}, nil)
+	if n := len(inbox(t, sender)); n != 1 {
+		t.Errorf("the sender got %d messages", n)
+	}
+}
+
+// What became of held mail goes into the audit trail, and to nobody's inbox.
+func TestTheOutcomeOfHeldMailIsOnlyAudited(t *testing.T) {
+	w := start(t)
+	approver := w.admin.Join("approver7@halden.example", apitest.Role("approver"))
+	const id = "msg_abababababababababababab"
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{held(id, 1, true)}, nil)
+	h := w.holds("held")[0]
+	approver.Must("POST", "/api/v1/mail-holds/"+h.ID+"/release", map[string]any{"note": "ok"}, nil)
+	before := len(inbox(t, approver))
+	w.mailSync(copyA, nil, []gatewayctl.MailApplied{{Round: 1, MessageID: id, Outcome: "released"}})
+	w.mailSync(copyA, nil, []gatewayctl.MailApplied{{Round: 1, MessageID: id, Outcome: "delivered"}})
+	w.mailSync(copyA, nil, []gatewayctl.MailApplied{{Round: 1, MessageID: id, Outcome: "delivered"}})
+	if n := len(inbox(t, approver)); n != before {
+		t.Errorf("the outcome went to an inbox: %d messages", n-before)
+	}
+	if n := w.auditCount("mail.outcome"); n != 2 {
+		t.Errorf("%d outcomes in the trail, want released and delivered", n)
+	}
+}
+
+func (w *world) auditCount(action string) int {
+	w.t.Helper()
+	var session api.SessionBody
+	w.admin.Must("GET", "/api/v1/session", nil, &session)
+	tenant, err := ids.Parse("ten", session.Tenant.ID)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var n int
+	if err := w.DB.ReadTenant(context.Background(), tenant, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action = $1", action).Scan(&n)
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	return n
+}
+
+// A copy of a gateway that stopped reporting still shows its held mail, and
+// says that nobody is there to carry out a decision.
+func TestHeldMailOfACopyThatIsGoneSaysSo(t *testing.T) {
+	w := start(t)
+	w.mailSync(copyA, []gatewayctl.MailHoldReport{heldReport("msg_cdcdcdcdcdcdcdcdcdcdcdcd", 1, "approval_required")}, nil)
+	if h := w.holds("held")[0]; h.CopyGone {
+		t.Fatalf("a hold that was just reported: %+v", h)
+	}
+	var session api.SessionBody
+	w.admin.Must("GET", "/api/v1/session", nil, &session)
+	tenant, err := ids.Parse("ten", session.Tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	age := func(sql string) {
+		if err := w.DB.InTenant(context.Background(), tenant, func(ctx context.Context, tx db.Tx) error {
+			_, err := tx.Exec(ctx, sql)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age("UPDATE mail_holds SET held_at = now() - interval '2 hours'")
+	if h := w.holds("held")[0]; !h.CopyGone {
+		t.Fatalf("no copy has reported for two hours: %+v", h)
+	}
+	// The copy comes back, for example with its queue on another host.
+	w.gatewayCall("/api/v1/gateway/heartbeat", gatewayctl.Heartbeat{Copy: copyA, Sequence: 1, Version: "test"}, nil)
+	if h := w.holds("held")[0]; h.CopyGone {
+		t.Fatalf("the copy reports again: %+v", h)
+	}
+	age("UPDATE gateway_copies SET heartbeat_at = now() - interval '2 hours'")
+	if h := w.holds("held")[0]; !h.CopyGone {
+		t.Fatalf("the copy fell silent: %+v", h)
 	}
 }

@@ -55,6 +55,8 @@ type Service struct {
 	// MailRetention is how long the metadata of held mail stays after its
 	// decision; DefaultMailRetention when zero.
 	MailRetention time.Duration
+	// Messenger asks reviewers about held mail; nil asks nobody.
+	Messenger MailMessenger
 }
 
 // Destination is a registered place data may go.

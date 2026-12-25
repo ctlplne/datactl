@@ -109,6 +109,10 @@ func openMailQueue(g *Gateway, opt MailOptions) (*mailQueue, error) {
 	if err := os.MkdirAll(q.dir, 0o700); err != nil {
 		return nil, err
 	}
+	// Before anything in the directory is touched.
+	if err := q.readable(); err != nil {
+		return nil, err
+	}
 	ents, err := os.ReadDir(q.dir)
 	if err != nil {
 		return nil, err
@@ -164,6 +168,33 @@ func openMailQueue(g *Gateway, opt MailOptions) (*mailQueue, error) {
 		}
 	}
 	return q, nil
+}
+
+// readable refuses a queue that this gateway cannot open whole. A message
+// that cannot be read is accepted mail that somebody has to know about: the
+// relay does not start beside it.
+func (q *mailQueue) readable() error {
+	ents, err := os.ReadDir(q.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var bad []string
+	total := 0
+	for _, e := range ents {
+		if id, ok := strings.CutSuffix(e.Name(), ".state"); ok {
+			total++
+			if _, err := q.load(id); err != nil {
+				bad = append(bad, id)
+			}
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return fmt.Errorf("gateway: %d of %d messages in the mail queue %s cannot be opened (the first is %s): the queue was written by another gateway identity or token, or files are damaged. Nothing was changed. Start the gateway that wrote it, or move those files aside and tell the senders", len(bad), total, q.dir, bad[0])
 }
 
 func (q *mailQueue) file(id, ext string) string { return filepath.Join(q.dir, id+"."+ext) }

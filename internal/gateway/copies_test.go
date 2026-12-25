@@ -116,8 +116,10 @@ func TestCopiesOfAGatewayKeepTheirRecords(t *testing.T) {
 	w.eventually("the records of the first copy", func() bool { return w.refusals() == 5 })
 	w.refused(url, 4)
 	w.eventually("the records of the second copy", func() bool { return w.refusals() == 9 })
-	g := w.shown()
-	if len(g.Copies) != 2 || g.Protection != "active" || g.RecordGap {
+	// A copy reports what it applied a moment after it works.
+	both := func() bool { g := w.shown(); return len(g.Copies) == 2 && g.Protection == "active" }
+	w.eventually("two copies with the newest policy", both)
+	if g := w.shown(); g.RecordGap {
 		t.Fatalf("two copies: %+v", g)
 	}
 
@@ -127,7 +129,8 @@ func TestCopiesOfAGatewayKeepTheirRecords(t *testing.T) {
 	url, _, _ = w.another(t.TempDir())
 	w.refused(url, 3)
 	w.eventually("the records of the new copy", func() bool { return w.refusals() == 12 })
-	if g := w.shown(); g.Protection != "active" || g.RecordGap || len(g.Copies) != 2 {
+	w.eventually("the new copy with the newest policy", both)
+	if g := w.shown(); g.RecordGap {
 		t.Errorf("after the replacement: %+v", g)
 	}
 }

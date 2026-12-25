@@ -16,6 +16,9 @@ import (
 
 // SMTPOptions configure the mail server.
 type SMTPOptions struct {
+	// Host is the address to listen on; 127.0.0.1 when empty. It is one
+	// address, never all of them.
+	Host string
 	// Mode is plain, starttls or tls (implicit).
 	Mode string
 	TLS  *tls.Config
@@ -66,7 +69,13 @@ func NewSMTP(opt SMTPOptions) (*SMTP, error) {
 	if opt.Mode == "" {
 		opt.Mode = "plain"
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if opt.Host == "" {
+		opt.Host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(opt.Host); ip == nil || ip.IsUnspecified() {
+		return nil, fmt.Errorf("listen on one address, not %q", opt.Host)
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(opt.Host, "0"))
 	if err != nil {
 		return nil, err
 	}
@@ -317,4 +326,4 @@ func angle(arg string) string {
 }
 
 // Address returns host:port for configuration.
-func (s *SMTP) Address() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port())) }
+func (s *SMTP) Address() string { return net.JoinHostPort(s.opt.Host, strconv.Itoa(s.Port())) }

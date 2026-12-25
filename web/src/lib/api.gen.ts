@@ -551,6 +551,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit/keys/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace a signing key
+         * @description Publishes a new key that starts to sign later. What the old key signed stays valid. Returns the keys of the purpose.
+         */
+        post: operations["rotate-signing-key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/keys/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a signing key that somebody else may have
+         * @description Nothing that the key signed is to be trusted any more: evidence and checkpoints from it have to be made again, gateways get new policy, and tasks that it signed end. When it was the active key, the next one starts at once. Returns the keys of the purpose.
+         */
+        post: operations["revoke-signing-key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit/verify": {
         parameters: {
             query?: never;
@@ -6536,6 +6576,8 @@ export interface components {
             code: string;
             /** @description The running copy of the gateway that has the message */
             copy: string;
+            /** @description The copy of the gateway that has the message has not reported for an hour: nobody is there to carry out a decision */
+            copy_gone: boolean;
             /** Format: date-time */
             decided_at?: string;
             decided_by?: string;
@@ -7524,10 +7566,25 @@ export interface components {
             id: string;
             public_key: string;
             purpose: string;
-            /** Format: date-time */
+            /** @description Why it was replaced or revoked */
+            reason?: string;
+            /**
+             * Format: date-time
+             * @description It signs until then
+             */
             retired_at?: string;
             /** Format: date-time */
             revoked_at?: string;
+            /**
+             * Format: date-time
+             * @description It signs from then on
+             */
+            starts_at: string;
+            /**
+             * @description active signs now; next is published and starts later; retired signed until a time, and what it signed stays valid; nothing that a revoked key signed is to be trusted
+             * @enum {string}
+             */
+            state: "active" | "next" | "retired" | "revoked";
         };
         Pushed: {
             /**
@@ -7606,6 +7663,9 @@ export interface components {
         RevokeGrantRequest: {
             reason: string;
         };
+        RevokeSigningKeyRequest: {
+            reason: string;
+        };
         Role: {
             description: string;
             id: string;
@@ -7667,6 +7727,16 @@ export interface components {
         RotateNotifySecretRequest: {
             /** @description The new signing secret. Leave out to have datactl make one */
             secret?: string;
+        };
+        RotateSigningKeyRequest: {
+            /** @enum {string} */
+            purpose: "audit-checkpoint" | "evidence-manifest" | "policy-bundle" | "task-grant";
+            reason: string;
+            /**
+             * Format: int64
+             * @description How long the new key is only published before it signs. Gateways learn it in this time, so it is at least 1 for policy-bundle and task-grant. Give auditors and gateways with fixed keys the new key before it starts
+             */
+            starts_in_hours: number;
         };
         RouteInput: {
             /** @description env:DATACTL_SECRET_NAME or file:/path on the gateway host; empty when the upstream needs none */
@@ -11386,6 +11456,164 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "rotate-signing-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateSigningKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagePublicKey"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "revoke-signing-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeSigningKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagePublicKey"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

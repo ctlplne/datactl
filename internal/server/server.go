@@ -175,6 +175,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	post := messenger.New(a.notify)
 	a.cases = &cases.Service{DB: d, Exec: exec, Stewards: a.owners, Messenger: post, Log: log}
 	a.owners.Notify = post.Owner
+	a.gwctl.Messenger = post
 	a.notify.OnResult = post.Result(a.cases)
 	reconsider := func(ctx context.Context, tx db.Tx, tenant ids.UUID) error { return cases.EnqueueAI(ctx, tx, tenant) }
 	a.ai = &ai.Service{DB: d, Exec: exec, Log: log, Secrets: cfg.Place(), Engine: loader.Engine, Published: a.gwctl.DefinitionsChanged, Reconsider: reconsider,

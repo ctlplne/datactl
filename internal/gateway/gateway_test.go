@@ -32,6 +32,8 @@ import (
 	"github.com/ctlplne/datactl/internal/gateway"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/ids"
+	"github.com/ctlplne/datactl/internal/messenger"
+	"github.com/ctlplne/datactl/internal/notify"
 	"github.com/ctlplne/datactl/internal/policies"
 	"github.com/ctlplne/datactl/internal/policy"
 	"github.com/ctlplne/datactl/internal/secretref"
@@ -202,8 +204,11 @@ func start(t *testing.T) *world {
 		e.Authn.OnAccessEnded(ctl.PersonGone)
 		e.KeysChanged = ctl.KeysChanged
 		w.ctl = ctl
+		// People are told about held mail through the ordinary notifications.
+		told := &notify.Service{DB: e.DB, Keys: e.Keys, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		ctl.Messenger = messenger.New(told)
 		w.ai = &ai.Service{DB: e.DB, Published: ctl.DefinitionsChanged}
-		return []api.Extension{ctl, cls, &policies.Service{DB: e.DB}, w.ai}
+		return []api.Extension{ctl, cls, told, &policies.Service{DB: e.DB}, w.ai}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup

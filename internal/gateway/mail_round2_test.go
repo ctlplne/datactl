@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/datactl/internal/bundle"
+	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/decision"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 )
@@ -363,5 +365,119 @@ func TestMailThatCannotBeDecodedIsNotRecordedAsRead(t *testing.T) {
 	}
 	if v := viewMail([]byte("From: a@corp.example\r\nContent-Type: text/plain\r\n\r\n" + long)); v.partial == "" {
 		t.Error("text beyond what is joined is not said to be missing")
+	}
+}
+
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// queuedAndHeld leaves one message waiting for a next hop that is down and one
+// held for a reviewer, and stops the relay.
+func queuedAndHeld(t *testing.T) *relay {
+	r := newRelay(t, MailOptions{}, own)
+	_ = r.sink.ln.Close()
+	if code, a := r.dial().send("nora@corp.example", []string{"kim@corp.example"}, msg("queued", "Waits for the next hop.")); code != 250 {
+		t.Fatalf("%d %s", code, a)
+	}
+	if code, a := r.dial().send("nora@corp.example", []string{"kim@partner.example"}, msg("held", "Post it to Nora Lindqvist, Lindenstrasse 14, 10969 Berlin, Germany.")); code != 250 {
+		t.Fatalf("%d %s", code, a)
+	}
+	r.stop()
+	return r
+}
+
+// The queue moves with the state directory to another place or host, with the
+// same token: everything in it is carried on, under the same copy.
+func TestAMovedQueueIsTakenOver(t *testing.T) {
+	r := queuedAndHeld(t)
+	before := r.g.spool.identity()
+	moved := filepath.Join(t.TempDir(), "state")
+	copyTree(t, r.g.cfg.StateDir, moved)
+	r.g.cfg.StateDir = moved
+	r.listenAgain()
+	r.restart()
+	r.waitMails(1)
+	if r.g.spool.identity() != before {
+		t.Error("the moved queue is another copy: its holds would be asked again and earlier decisions lost")
+	}
+	held := 0
+	r.g.mail.q.mu.Lock()
+	for _, m := range r.g.mail.q.msgs {
+		for _, rc := range m.Recipients {
+			if rc.State == rHeld {
+				held++
+			}
+		}
+	}
+	r.g.mail.q.mu.Unlock()
+	if held != 1 {
+		t.Errorf("%d held recipients after the move", held)
+	}
+}
+
+// Another gateway identity cannot open the queue. It refuses to run the relay
+// and says why; it neither drops the messages nor serves beside them.
+func TestAQueueOfAnotherGatewayIsRefusedWithAReason(t *testing.T) {
+	r := queuedAndHeld(t)
+	other := r.g.cfg
+	other.Token, other.StateDir = crypto.NewToken("svc"), t.TempDir()
+	copyTree(t, filepath.Join(r.g.cfg.StateDir, "mail"), filepath.Join(other.StateDir, "mail"))
+	g, err := New(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = g.spool.close() })
+	before, _ := filepath.Glob(filepath.Join(other.StateDir, "mail", "*"))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	// A relay that could serve would run until the deadline and return nil.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for name, got := range map[string]error{"check": g.CheckMailQueue(), "serve": g.ServeMail(ctx, ln, MailOptions{})} {
+		if got == nil || !strings.Contains(got.Error(), "another gateway identity or token") || !strings.Contains(got.Error(), "messages") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	after, _ := filepath.Glob(filepath.Join(other.StateDir, "mail", "*"))
+	if len(before) == 0 || len(after) != len(before) {
+		t.Fatalf("the queue was changed: %d files before, %d after", len(before), len(after))
+	}
+	// The whole state directory under another token is refused at the start.
+	whole := r.g.cfg
+	whole.Token = crypto.NewToken("svc")
+	if err := os.WriteFile(filepath.Join(whole.StateDir, "bundle.sealed"), []byte("sealed by the first token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(whole); err == nil || !strings.Contains(err.Error(), "token") {
+		t.Errorf("another token started over the state: %v", err)
+	}
+}
+
+// A decision that arrives after the hold has ended does not send old mail,
+// whichever the gateway notices first after a long absence.
+func TestADecisionAfterTheHoldEndedDoesNothing(t *testing.T) {
+	r := newRelay(t, MailOptions{}, own)
+	code, a := r.dial().send("nora@corp.example", []string{"kim@partner.example"}, msg("held", "Post it to Nora Lindqvist, Lindenstrasse 14, 10969 Berlin, Germany."))
+	if code != 250 {
+		t.Fatalf("%d %s", code, a)
+	}
+	id := queuedID(a)
+	r.waitMails(1)
+	r.g.mail.q.mu.Lock()
+	r.g.mail.q.msgs[id].Hold.Expires = r.clock.Now().Add(-time.Minute)
+	r.g.mail.q.mu.Unlock()
+	r.g.mail.q.apply(gatewayctl.MailCommand{MessageID: id, Round: 1, Action: "release", By: "usr_1"})
+	time.Sleep(time.Second)
+	for _, m := range r.sink.got() {
+		if len(m.to) > 0 && m.to[0] == "kim@partner.example" {
+			t.Fatal("mail was delivered after its hold had ended")
+		}
 	}
 }

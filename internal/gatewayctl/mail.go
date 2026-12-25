@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +25,22 @@ import (
 // DefaultMailRetention is how long the metadata of held mail stays after it
 // was decided.
 const DefaultMailRetention = 90 * 24 * time.Hour
+
+// MailAsk is what a reviewer is told about held mail. It names no person and
+// holds no content.
+type MailAsk struct {
+	Hold      ids.UUID
+	Key       string // the same key tells a person once
+	Subject   string
+	Text      string
+	Link      string
+	ExpiresAt time.Time
+}
+
+// MailMessenger tells one person on the ways that reach them.
+type MailMessenger interface {
+	AskAboutMail(ctx context.Context, tx db.Tx, tenant, user ids.UUID, ask MailAsk) error
+}
 
 // MailHoldReport is what a gateway tells the control plane about held mail.
 type MailHoldReport struct {
@@ -84,6 +102,7 @@ type MailHold struct {
 	Gateway    string          `json:"gateway"`
 	Copy       string          `json:"copy" doc:"The running copy of the gateway that has the message"`
 	Round      int             `json:"round" doc:"More than 1 when the reviewer is asked again"`
+	CopyGone   bool            `json:"copy_gone" doc:"The copy of the gateway that has the message has not reported for an hour: nobody is there to carry out a decision"`
 	Route      string          `json:"route"`
 	MessageID  string          `json:"message_id"`
 	Sender     string          `json:"sender"`
@@ -109,13 +128,15 @@ type MailDecision struct {
 	Note string `json:"note" maxLength:"500" doc:"Why; shown to other reviewers, never sent to the sender"`
 }
 
-const mailCols = `m.id::text, m.gateway_id::text, m.copy_id::text, m.round, m.route, m.message_id, m.sender, m.recipients, m.classes, m.max_tier, m.code, m.rule_id, m.decision_id, m.bytes, m.needs_other, m.state, m.held_at, m.expires_at, COALESCE(m.decided_by::text,''), m.decided_at, m.note, m.outcome`
+const mailCols = `m.id::text, m.gateway_id::text, m.copy_id::text, m.round, m.route, m.message_id, m.sender, m.recipients, m.classes, m.max_tier, m.code, m.rule_id, m.decision_id, m.bytes, m.needs_other, m.state, m.held_at, m.expires_at, COALESCE(m.decided_by::text,''), m.decided_at, m.note, m.outcome,
+	(m.state = 'held' OR m.state IN ('released','refused') AND m.applied_at IS NULL)
+	AND COALESCE((SELECT c.heartbeat_at < now() - interval '1 hour' FROM gateway_copies c WHERE c.gateway_id = m.gateway_id AND c.id = m.copy_id), m.held_at < now() - interval '1 hour')`
 
 func scanHold(row interface{ Scan(...any) error }) (*MailHold, error) {
 	var h MailHold
 	var id, gw, cp, by string
 	var rcpts []byte
-	if err := row.Scan(&id, &gw, &cp, &h.Round, &h.Route, &h.MessageID, &h.Sender, &rcpts, &h.Classes, &h.MaxTier, &h.Code, &h.RuleID, &h.DecisionID, &h.Bytes, &h.NeedsOther, &h.State, &h.HeldAt, &h.ExpiresAt, &by, &h.DecidedAt, &h.Note, &h.Outcome); err != nil {
+	if err := row.Scan(&id, &gw, &cp, &h.Round, &h.Route, &h.MessageID, &h.Sender, &rcpts, &h.Classes, &h.MaxTier, &h.Code, &h.RuleID, &h.DecisionID, &h.Bytes, &h.NeedsOther, &h.State, &h.HeldAt, &h.ExpiresAt, &by, &h.DecidedAt, &h.Note, &h.Outcome, &h.CopyGone); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(rcpts, &h.Recipients); err != nil {
@@ -137,6 +158,67 @@ func scanHold(row interface{ Scan(...any) error }) (*MailHold, error) {
 	return &h, nil
 }
 
+// askAboutMail tells everybody who may decide, once for each hold and round.
+// The key names the gateway and the message, not the copy or the row, so that
+// a restarted or second copy that reports the same message asks nobody again.
+func (s *Service) askAboutMail(ctx context.Context, tx db.Tx, p *authn.Principal, hold string, h MailHoldReport) error {
+	if s.Messenger == nil {
+		return nil
+	}
+	id, err := ids.ParseUUID(hold)
+	if err != nil {
+		return err
+	}
+	var roles []string
+	for _, r := range authz.Roles() {
+		if slices.Contains(r.Permissions, authz.MailRelease) {
+			roles = append(roles, r.ID)
+		}
+	}
+	// Somebody other than the sender, when the rule wants that: the sender is
+	// not even asked.
+	rows, err := tx.Query(ctx, `SELECT u.id::text FROM users u WHERE u.status = 'active' AND ($2 = false OR u.email_norm <> lower($3))
+		AND EXISTS (SELECT 1 FROM role_bindings b WHERE b.role = ANY($1) AND b.scope_type = 'tenant' AND (b.expires_at IS NULL OR b.expires_at > now())
+			AND (b.principal_type = 'user' AND b.principal_id = u.id
+				OR b.principal_type = 'group' AND b.principal_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id)))
+		ORDER BY u.id LIMIT 500`, roles, h.NeedsOther, strings.TrimSpace(h.Sender))
+	if err != nil {
+		return err
+	}
+	var people []ids.UUID
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
+			return err
+		}
+		u, err := ids.ParseUUID(raw)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		people = append(people, u)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// No name, address, subject or content: a notification leaves datactl.
+	ask := MailAsk{Hold: id, Key: "mail/" + p.ID.String() + "/" + h.MessageID + "/" + strconv.Itoa(max(h.Round, 1)),
+		Subject: "Mail is held until somebody decides", ExpiresAt: h.ExpiresAt, Link: "/mail/" + ids.Format("mhd", id),
+		Text: fmt.Sprintf("A message on the mail route %s is held (%s). Release or refuse it before %s UTC, or it is not delivered.", h.Route, h.Code, h.ExpiresAt.UTC().Format("2006-01-02 15:04"))}
+	if h.Code == "delivery_unknown" {
+		ask.Subject = "It is not known whether a message was delivered"
+		ask.Text = fmt.Sprintf("The mail route %s did not see the next server's answer for a message. Decide before %s UTC whether to send it again.", h.Route, h.ExpiresAt.UTC().Format("2006-01-02 15:04"))
+	}
+	for _, u := range people {
+		if err := s.Messenger.AskAboutMail(ctx, tx, p.Tenant, u, ask); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SyncMail notes what a copy of a gateway did with earlier decisions, stores
 // the holds it reports and returns the decisions it has not carried out yet.
 // Holds and decisions belong to the copy that has the message.
@@ -152,10 +234,27 @@ func (s *Service) SyncMail(ctx context.Context, p *authn.Principal, in MailSync)
 		// exchange may follow with a new one.
 		for _, a := range in.Applied {
 			// The gateway ended the hold by itself, for example by expiry; a
-			// person's decision stays what it is.
-			if _, err := tx.Exec(ctx, `UPDATE mail_holds SET outcome = $1, applied_at = COALESCE(applied_at, now()),
+			// person's decision stays what it is. A repeated report changes
+			// nothing and is not written down again.
+			var held string
+			err := tx.QueryRow(ctx, `UPDATE mail_holds SET outcome = $1, applied_at = COALESCE(applied_at, now()),
 					state = CASE WHEN state = 'held' AND $1 IN ('expired','unknown') THEN 'expired' ELSE state END
-				WHERE gateway_id = $2 AND copy_id = $3 AND message_id = $4 AND round = $5`, a.Outcome, p.ID.String(), copyID.String(), a.MessageID, a.Round); err != nil {
+				WHERE gateway_id = $2 AND copy_id = $3 AND message_id = $4 AND round = $5 AND outcome <> $1 RETURNING id::text`,
+				a.Outcome, p.ID.String(), copyID.String(), a.MessageID, a.Round).Scan(&held)
+			if db.IsNoRows(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			u, err := ids.ParseUUID(held)
+			if err != nil {
+				return err
+			}
+			// What became of held mail is for the audit trail, not for anybody's
+			// inbox.
+			if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "mail.outcome", Outcome: audit.Success, Target: audit.Target{Type: "mail_hold", ID: ids.Format("mhd", u)},
+				Detail: map[string]any{"outcome": a.Outcome, "round": a.Round}}); err != nil {
 				return err
 			}
 		}
@@ -173,12 +272,21 @@ func (s *Service) SyncMail(ctx context.Context, p *authn.Principal, in MailSync)
 			}
 			// A repeated report changes nothing that was decided. A later
 			// round, after an outcome that nobody knows, asks again.
-			if _, err := tx.Exec(ctx, `INSERT INTO mail_holds AS m (tenant_id, id, gateway_id, copy_id, round, route, message_id, sender, recipients, classes, max_tier, code, rule_id, decision_id, bytes, needs_other, held_at, expires_at)
+			var held string
+			err = tx.QueryRow(ctx, `INSERT INTO mail_holds AS m (tenant_id, id, gateway_id, copy_id, round, route, message_id, sender, recipients, classes, max_tier, code, rule_id, decision_id, bytes, needs_other, held_at, expires_at)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 				ON CONFLICT (tenant_id, gateway_id, copy_id, message_id) DO UPDATE SET round = EXCLUDED.round, recipients = EXCLUDED.recipients, expires_at = EXCLUDED.expires_at,
 					held_at = EXCLUDED.held_at, code = EXCLUDED.code, needs_other = EXCLUDED.needs_other, state = 'held', decided_by = NULL, decided_at = NULL, note = '', applied_at = NULL, outcome = ''
-				WHERE EXCLUDED.round > m.round OR EXCLUDED.round = m.round AND m.state = 'held'`,
-				p.Tenant.String(), ids.New().String(), p.ID.String(), copyID.String(), max(h.Round, 1), h.Route, h.MessageID, h.Sender, rc, classes, h.MaxTier, h.Code, h.RuleID, h.DecisionID, h.Bytes, h.NeedsOther, h.HeldAt.UTC(), h.ExpiresAt.UTC()); err != nil {
+				WHERE EXCLUDED.round > m.round OR EXCLUDED.round = m.round AND m.state = 'held'
+				RETURNING id::text`,
+				p.Tenant.String(), ids.New().String(), p.ID.String(), copyID.String(), max(h.Round, 1), h.Route, h.MessageID, h.Sender, rc, classes, h.MaxTier, h.Code, h.RuleID, h.DecisionID, h.Bytes, h.NeedsOther, h.HeldAt.UTC(), h.ExpiresAt.UTC()).Scan(&held)
+			if db.IsNoRows(err) {
+				continue // decided already: nobody is asked again
+			}
+			if err != nil {
+				return err
+			}
+			if err := s.askAboutMail(ctx, tx, p, held, h); err != nil {
 				return err
 			}
 		}

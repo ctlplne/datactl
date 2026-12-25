@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -61,10 +62,10 @@ func image(t *testing.T) string {
 	return name
 }
 
-func startContainer(t *testing.T, args ...string) (name string) {
+func startContainer(t *testing.T, host hostSide, args ...string) (name string) {
 	t.Helper()
 	name = hexName()
-	docker(t, append([]string{"run", "-d", "--name", name}, args...)...)
+	docker(t, slices.Concat([]string{"run", "-d", "--name", name}, host.run, args)...)
 	t.Cleanup(func() {
 		if t.Failed() {
 			out, _ := exec.Command("docker", "logs", "--tail", "40", name).CombinedOutput()
@@ -109,6 +110,7 @@ func sum(b []byte) string { return datactl.Digest(b) }
 
 func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 	img := image(t)
+	host := findHostSide(t)
 	store, err := capture.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -118,10 +120,7 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 	origin := func() (string, *capture.Store) {
 		st, _ := capture.Open(t.TempDir())
 		t.Cleanup(func() { _ = st.Close() })
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		ln := host.listenForContainers(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
@@ -135,7 +134,7 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 	strangerAddr, stranger := origin()
 	_, pport := hostPort(partnerAddr)
 	var offered atomic.Value
-	files := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	files := httptest.NewUnstartedServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		offered.Store(r.Header.Get("Accept-Encoding"))
 		rw.Header().Set("Content-Type", "text/csv")
 		if r.URL.Path == "/customers.csv" {
@@ -144,6 +143,9 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 		}
 		_, _ = io.WriteString(rw, "sku,qty\nTT-2,14\n")
 	}))
+	_ = files.Listener.Close()
+	files.Listener = host.listenForContainers(t)
+	files.Start()
 	t.Cleanup(files.Close)
 	_, fport := hostPort(files.Listener.Addr().String())
 
@@ -151,13 +153,10 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 		p := w.destination("Partner", "partner", "approved_external", "external", map[string]any{"host": "host.docker.internal", "port": pport}, map[string]any{"host": "host.docker.internal", "port": fport})
 		web := w.destination("Other web", "application", "unapproved", "external")
 		_ = p
-		w.route("web-upload", "icap", "icap", "icap://127.0.0.1:1344", web, map[string]any{"channel": map[string]any{"trusted_proxies": []string{"127.0.0.1"}}})
+		w.route("web-upload", "icap", "icap", "icap://127.0.0.1:1344", web, map[string]any{"channel": map[string]any{"trusted_proxies": host.trusted}})
 	})
 	w.waitRoute("web-upload")
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ln := host.listenForContainers(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = w.g.ServeICAP(ctx, ln, gateway.ICAPOptions{}) }()
@@ -168,7 +167,7 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 	dir := t.TempDir()
 	confPath := filepath.Join(dir, "squid.conf")
 	_ = os.WriteFile(confPath, bytes.ReplaceAll(conf, []byte("@GATEWAY@"), []byte(fmt.Sprintf("host.docker.internal:%d", iport))), 0o644)
-	name := startContainer(t, "-p", "127.0.0.1::3128", "-v", confPath+":/etc/squid/test.conf:ro", img, "squid", "-N", "-d1", "-f", "/etc/squid/test.conf")
+	name := startContainer(t, host, "-p", "127.0.0.1::3128", "-v", confPath+":/etc/squid/test.conf:ro", img, "squid", "-N", "-d1", "-f", "/etc/squid/test.conf")
 	proxy := mapped(t, name, "3128")
 	waitLog(t, name, "Accepting HTTP Socket connections")
 	waitTCP(t, proxy)
@@ -281,15 +280,13 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 
 func TestPostfixHandsMailToTheGateway(t *testing.T) {
 	img := image(t)
-	next, err := receivers.NewSMTP(receivers.SMTPOptions{})
+	host := findHostSide(t)
+	next, err := receivers.NewSMTP(receivers.SMTPOptions{Host: host.listen})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(next.Close)
-	mln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mln := host.listenForContainers(t)
 	_, fport := hostPort(mln.Addr().String())
 
 	script, _ := os.ReadFile("testdata/postfix.sh")
@@ -297,7 +294,7 @@ func TestPostfixHandsMailToTheGateway(t *testing.T) {
 	script = bytes.ReplaceAll(script, []byte("@RELAY_PORT@"), []byte(fmt.Sprint(next.Port())))
 	sp := filepath.Join(t.TempDir(), "postfix.sh")
 	_ = os.WriteFile(sp, script, 0o755)
-	name := startContainer(t, "-p", "127.0.0.1::25", "-p", "127.0.0.1::10026", "-v", sp+":/run.sh:ro", img, "sh", "/run.sh")
+	name := startContainer(t, host, "-p", "127.0.0.1::25", "-p", "127.0.0.1::10026", "-v", sp+":/run.sh:ro", img, "sh", "/run.sh")
 	submit := mapped(t, name, "25")
 	reinject := mapped(t, name, "10026")
 	waitTCP(t, submit)
@@ -308,7 +305,7 @@ func TestPostfixHandsMailToTheGateway(t *testing.T) {
 		w.destination("Company", "person", "approved", "local", map[string]any{"host": "corp.example", "port": 25})
 		w.destination("Partner mail", "partner", "approved_external", "external", map[string]any{"host": "partner.example", "port": 25})
 		hop := w.destination("Postfix reinjection", "application", "approved", "local", map[string]any{"host": "127.0.0.1", "port": rport})
-		w.route("outbound-mail", "mail", "smtp", fmt.Sprintf("smtp://127.0.0.1:%d", rport), hop, map[string]any{"channel": map[string]any{"networks": []string{"127.0.0.1"}, "own_domains": []string{"corp.example"}, "hold_hours": 1}})
+		w.route("outbound-mail", "mail", "smtp", fmt.Sprintf("smtp://127.0.0.1:%d", rport), hop, map[string]any{"channel": map[string]any{"networks": host.trusted, "own_domains": []string{"corp.example"}, "hold_hours": 1}})
 	})
 	w.waitRoute("outbound-mail")
 	ctx, cancel := context.WithCancel(context.Background())

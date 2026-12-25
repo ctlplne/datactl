@@ -1292,3 +1292,25 @@ func TestMailClientCertificateAdmits(t *testing.T) {
 	}
 	r.waitMails(1)
 }
+
+// listenAgain brings the next hop back on its old address.
+func (r *relay) listenAgain() {
+	r.t.Helper()
+	ln, err := net.Listen("tcp", r.sink.ln.Addr().String())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.sink.ln = ln
+	r.sink.wg.Add(1)
+	go func() {
+		defer r.sink.wg.Done()
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			r.sink.wg.Add(1)
+			go func() { defer r.sink.wg.Done(); r.sink.serve(c) }()
+		}
+	}()
+}

@@ -387,6 +387,9 @@ func runGateway(ctx context.Context, args []string) error {
 		if opt.ServerTLS, opt.ClientTLS, err = mailTLS(place, *mailCert, *mailKey, *mailClientCA, *mailNextCA); err != nil {
 			return err
 		}
+		if err := g.CheckMailQueue(); err != nil {
+			return err
+		}
 		ln, err := net.Listen("tcp", *mailListen)
 		if err != nil {
 			return err

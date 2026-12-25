@@ -379,7 +379,7 @@ func (s *Service) Tidy(ctx context.Context, tenant ids.UUID) (int, error) {
 	n := 0
 	err := s.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
 		n = 0
-		rows, err := tx.Query(ctx, "UPDATE gateway_copies SET lost_at = now() WHERE stopped_at IS NULL AND lost_at IS NULL AND heartbeat_at < now() - make_interval(secs => $1) RETURNING gateway_id::text, id::text, heartbeat_at, waiting, last_record", silentFor.Seconds())
+		rows, err := tx.Query(ctx, "UPDATE gateway_copies SET lost_at = now() WHERE stopped_at IS NULL AND lost_at IS NULL AND heartbeat_at < now() - make_interval(secs => $1) RETURNING gateway_id::text, id::text, heartbeat_at, waiting, last_record, (SELECT count(*) FROM mail_holds m WHERE m.gateway_id = gateway_copies.gateway_id AND m.copy_id = gateway_copies.id AND m.state = 'held')", silentFor.Seconds())
 		if err != nil {
 			return err
 		}
@@ -387,8 +387,8 @@ func (s *Service) Tidy(ctx context.Context, tenant ids.UUID) (int, error) {
 		for rows.Next() {
 			var gateway, id string
 			var at time.Time
-			var waiting, last int64
-			if err := rows.Scan(&gateway, &id, &at, &waiting, &last); err != nil {
+			var waiting, last, held int64
+			if err := rows.Scan(&gateway, &id, &at, &waiting, &last, &held); err != nil {
 				rows.Close()
 				return err
 			}
@@ -399,7 +399,7 @@ func (s *Service) Tidy(ctx context.Context, tenant ids.UUID) (int, error) {
 				return err
 			}
 			lost = append(lost, audit.Event{Actor: audit.System, Action: "gateway.copy_silent", Outcome: audit.Failed, Target: audit.Target{Type: "gateway", ID: ids.Format("svc", g)},
-				Detail: map[string]any{"copy": ids.Format("cpy", c), "last_report": at.UTC().Format(time.RFC3339), "records_waiting": waiting, "last_record": last}})
+				Detail: map[string]any{"copy": ids.Format("cpy", c), "last_report": at.UTC().Format(time.RFC3339), "records_waiting": waiting, "last_record": last, "held_mail": held}})
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {

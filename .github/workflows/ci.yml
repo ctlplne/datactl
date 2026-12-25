@@ -218,6 +218,38 @@ jobs:
           export PATH="$pgbin:$PATH"
           make test-sign-on
 
+  channels:
+    name: Client libraries, web proxy and mail against a real Squid and Postfix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: go1.27.5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Put the PostgreSQL of the runner on PATH
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          echo "$pgbin" >> "$GITHUB_PATH"
+      - name: Client libraries for Go and TypeScript
+        run: make test-sdk
+      - name: Build the test image and say what is in it
+        # The base image is pinned by digest; the Debian packages installed on
+        # it are not, so that a change of version is written down here. The
+        # tests build the same image again from the cached layers.
+        run: |
+          docker build --quiet -t datactl-chan-versions lab/channels/testdata
+          docker run --rm datactl-chan-versions sh -c 'squid -v | head -n 1; postconf mail_version'
+      - name: Squid and Postfix send their traffic through a real gateway
+        run: make test-channels
+
   lint:
     name: Static analysis
     runs-on: ubuntu-24.04

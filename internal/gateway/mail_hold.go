@@ -136,7 +136,9 @@ func (q *mailQueue) apply(c gatewayctl.MailCommand) {
 	defer q.mu.Unlock()
 	m := q.msgs[c.MessageID]
 	// A decision holds for the round it was made about, no other.
-	if m == nil || m.Staged || m.Hold == nil || c.Round != m.Hold.Round {
+	// Nor after the hold has ended: a gateway that was away a long time must
+	// not send old mail on a decision that waited for it.
+	if m == nil || m.Staged || m.Hold == nil || c.Round != m.Hold.Round || !g.now().Before(m.Hold.Expires) {
 		return
 	}
 	var refused []mailRecipient
