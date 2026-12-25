@@ -591,7 +591,8 @@ func (s *Service) List(ctx context.Context, p *authn.Principal, f ListFilter) ([
 
 // CheckResult is the outcome of a preflight check.
 type CheckResult struct {
-	OK          bool                   `json:"ok"`
+	OK          bool                   `json:"ok" doc:"The connection works and a test read succeeded"`
+	Limited     bool                   `json:"limited" doc:"Something in the source cannot be read; the report names it under missing"`
 	Report      *connector.CheckReport `json:"report,omitempty"`
 	Estimate    *connector.Estimate    `json:"estimate,omitempty"`
 	Error       *Alert                 `json:"error,omitempty"`
@@ -661,7 +662,8 @@ func (s *Service) Check(ctx context.Context, p *authn.Principal, id ids.UUID) (*
 		res.Error = &Alert{Code: code, Detail: clip(text, 300)}
 	} else {
 		res.Report, res.Estimate = report, est
-		res.OK = report.Reachable && len(report.Missing) == 0
+		res.OK = report.Reachable && report.ReadProof != ""
+		res.Limited = res.OK && len(report.Missing) > 0
 	}
 	err = s.DB.InTenant(context.WithoutCancel(ctx), p.Tenant, func(ctx context.Context, tx db.Tx) error {
 		var doc []byte
