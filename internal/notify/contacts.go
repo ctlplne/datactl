@@ -45,6 +45,31 @@ type Contact struct {
 
 const contactColumns = `k.id::text, k.channel_id::text, c.name, k.address, k.verified_at, CASE WHEN k.verified_at IS NULL THEN k.code_expires_at END, k.last_code_at, k.code_attempts, k.created_at`
 
+// PersonGone stops messages to somebody who may not sign in any more. What waits
+// to be sent to their own addresses is not sent, because it tells about cases
+// and data. The addresses go when the person left.
+func (s *Service) PersonGone(ctx context.Context, tx db.Tx, _, user ids.UUID, departed bool) (map[string]any, error) {
+	detail := map[string]any{}
+	tag, err := tx.Exec(ctx, `UPDATE notify_deliveries d SET state = 'expired', expired_at = $2, next_attempt_at = NULL, pending = NULL, error_code = 'recipient_inactive', error_text = 'the person may not sign in any more'
+		FROM notify_channels c WHERE c.id = d.channel_id AND c.scope = 'personal' AND d.recipient_id = $1 AND d.state = 'queued'`, user.String(), s.now())
+	if err != nil {
+		return nil, err
+	}
+	if n := tag.RowsAffected(); n > 0 {
+		detail["messages_stopped"] = n
+	}
+	if !departed {
+		return detail, nil
+	}
+	if tag, err = tx.Exec(ctx, "DELETE FROM notify_contacts WHERE user_id = $1", user.String()); err != nil {
+		return nil, err
+	}
+	if n := tag.RowsAffected(); n > 0 {
+		detail["addresses_deleted"] = n
+	}
+	return detail, nil
+}
+
 func (s *Service) scanContact(r interface{ Scan(...any) error }) (Contact, error) {
 	var c Contact
 	var id, ch string

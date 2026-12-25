@@ -552,3 +552,50 @@ func (m *mailWorld) assertNoTrace(t *testing.T, code string) {
 		t.Fatal("the code is in the server log")
 	}
 }
+
+// TestNobodyWritesToSomebodyWhoLeft: messages tell about cases and data. One
+// that waits when a person is suspended is not sent any more, and the private
+// address goes when they leave.
+func TestNobodyWritesToSomebodyWhoLeft(t *testing.T) {
+	w := newWorld(t)
+	w.Authn.OnAccessEnded(w.svc.PersonGone)
+	m := w.mailWorld(t, &sink{starttls: true})
+	ch := m.channel("Personal mail", "personal", "starttls")
+	ana := w.admin.Join("ana@halden.example", apitest.Role("viewer"))
+	anaID := w.userID("ana@halden.example")
+	var c notify.Contact
+	ana.Must("POST", "/api/v1/notify/contacts", map[string]any{"channel_id": ids.Format("ntc", ch), "address": "ana.private@elsewhere.example"}, &c)
+	w.work()
+	code := codeRe.FindStringSubmatch(parseMail(t, m.sink.messages()[0]).text)[1]
+	ana.Must("POST", "/api/v1/notify/contacts/"+c.ID+"/verify", map[string]any{"code": code}, &c)
+	status := func(to string) {
+		t.Helper()
+		w.admin.Must("POST", "/api/v1/users/"+ids.Format("usr", anaID)+"/status", map[string]any{"status": to, "reason": "test"}, nil)
+	}
+
+	waiting := w.enqueue(notify.Message{Channel: ch, Recipient: anaID, Key: "k1", Subject: "Payroll is readable by everybody", Text: "Please look", Severity: "high"})
+	status("suspended")
+	w.work()
+	if d := w.delivery(waiting); d.State != notify.Expired || d.ErrorCode != "recipient_inactive" || len(m.sink.messages()) != 1 {
+		t.Fatalf("a message that waited: %+v, %d mails arrived", d, len(m.sink.messages()))
+	}
+	later := w.enqueue(notify.Message{Channel: ch, Recipient: anaID, Key: "k2", Subject: "Again", Text: "x", Severity: "high"})
+	w.work()
+	if d := w.delivery(later); d.State != notify.Failed || d.ErrorCode != "recipient_inactive" || len(m.sink.messages()) != 1 {
+		t.Fatalf("a message after the suspension: %+v, %d mails arrived", d, len(m.sink.messages()))
+	}
+	// Back again: the address is still known.
+	status("active")
+	back := w.enqueue(notify.Message{Channel: ch, Recipient: anaID, Key: "k3", Subject: "Welcome back", Text: "x", Severity: "low"})
+	w.work()
+	if d := w.delivery(back); d.State != notify.Accepted || len(m.sink.messages()) != 2 {
+		t.Fatalf("after the return: %+v", d)
+	}
+	status("departed")
+	var left int
+	if err := w.DB.InTenant(context.Background(), w.tenant, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, "SELECT count(*) FROM notify_contacts WHERE user_id = $1", anaID.String()).Scan(&left)
+	}); err != nil || left != 0 {
+		t.Errorf("%d private addresses of somebody who left are kept: %v", left, err)
+	}
+}

@@ -121,6 +121,10 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.bus = gatewayctl.NewBus()
 	a.gwctl = &gatewayctl.Service{DB: d, Keys: km, Loader: loader, Bus: a.bus, MailRetention: cfg.MailHolds.Retention}
 	a.auth.OnServiceChange(a.gwctl.ServiceChanged)
+	a.auth.OnAccessEnded(a.gwctl.PersonGone)
+	a.auth.OnAccessEnded(func(ctx context.Context, tx db.Tx, tenant, user ids.UUID, departed bool) (map[string]any, error) {
+		return a.notify.PersonGone(ctx, tx, tenant, user, departed)
+	})
 	host, _ := os.Hostname()
 	exec := &scan.Executor{DB: d, Keys: km, Log: log, Engine: loader.Engine, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Worker: host, Secrets: cfg.Place(),
 		Observe: func(at netx.Attempt) {

@@ -26,6 +26,7 @@ Open a source or an object and choose **Ask an owner**. datactl suggests people 
 - Every responsibility has to be confirmed twice a year.
 - Set **Away until** in your profile before a holiday. Your deputy is asked during that time.
 - When somebody is marked as departed, their responsibilities end and the data appears in the list of unowned data with the reason.
+- When somebody is suspended or departed, what acts or speaks for them ends in the same moment: sessions, tokens, the tasks that agents do in their name, and messages that wait to be sent to their own addresses. The addresses are deleted when they departed. Nothing of this comes back by itself when a person is active again.
 
 ## Data without an owner
 

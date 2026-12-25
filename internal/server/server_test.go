@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/api/apitest"
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db/dbtest"
@@ -284,5 +285,43 @@ func TestEverySourceCanBeLeft(t *testing.T) {
 		if _, ok := c.(connector.Leaver); !ok {
 			t.Errorf("%s: implement connector.Leaver", d.Kind)
 		}
+	}
+}
+
+// TestTheProductEndsWhatActsForAPerson: the parts that act or speak for a
+// person are connected to the end of their access in the assembled product.
+func TestTheProductEndsWhatActsForAPerson(t *testing.T) {
+	e := dbtest.New(t)
+	root, _ := crypto.GenerateKey()
+	_, app := serverOn(t, e.AppDSN, root)
+	admin := app.Admin(t)
+	dev := admin.Join("dev@halden.example", apitest.Role("ai_developer"))
+	devID := userOf(t, admin, "dev@halden.example")
+	var orders, agent, grant struct{ ID string }
+	admin.Must("POST", "/api/v1/destinations", map[string]any{"name": "orders", "kind": "tool", "trust": "approved", "locality": "local", "provider": "", "account": "", "account_type": "business", "region": "",
+		"hosts": []any{map[string]any{"host": "orders.halden.example", "port": 443}}, "notes": ""}, &orders)
+	admin.Must("POST", "/api/v1/agents", map[string]any{"name": "Support assistant", "kind": "agent", "purpose": "order_support", "description": "", "routes": []string{}, "owner_id": devID}, &agent)
+	dev.Must("POST", "/api/v1/grants", map[string]any{"agent_id": agent.ID, "purpose": "order_support", "resource_type": "order", "resource_id": "HO-1001", "case_ref": "",
+		"actions": []string{"tool.call"}, "destinations": []string{orders.ID}, "minutes": 30}, &grant)
+	admin.Must("POST", "/api/v1/users/"+devID+"/status", map[string]any{"status": "departed", "reason": "Left the company."}, nil)
+	var page struct {
+		Items []struct {
+			ID           string
+			RevokedAt    *time.Time `json:"revoked_at"`
+			RevokeReason string     `json:"revoke_reason"`
+		}
+	}
+	admin.Must("GET", "/api/v1/grants", nil, &page)
+	if len(page.Items) != 1 || page.Items[0].RevokedAt == nil || page.Items[0].RevokeReason != "The person left." {
+		t.Errorf("the task goes on: %+v", page.Items)
+	}
+	var log struct {
+		Items []struct {
+			Detail map[string]any
+		}
+	}
+	admin.Must("GET", "/api/v1/audit/events?action=user.status", nil, &log)
+	if len(log.Items) != 1 || log.Items[0].Detail["grants_revoked"] != float64(1) {
+		t.Errorf("the record does not say what ended: %+v", log.Items)
 	}
 }

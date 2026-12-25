@@ -198,6 +198,7 @@ func start(t *testing.T) *world {
 		ctl = &gatewayctl.Service{DB: e.DB, Keys: e.Keys, Loader: loader, Bus: bus}
 		cls := &classifiers.Service{DB: e.DB, Keys: e.Keys, Loader: loader, OnChange: ctl.RulesChanged}
 		e.Authn.OnServiceChange(ctl.ServiceChanged)
+		e.Authn.OnAccessEnded(ctl.PersonGone)
 		w.ctl = ctl
 		w.ai = &ai.Service{DB: e.DB, Published: ctl.DefinitionsChanged}
 		return []api.Extension{ctl, cls, &policies.Service{DB: e.DB}, w.ai}
@@ -604,6 +605,36 @@ func TestRevocationReachesTheGateway(t *testing.T) {
 		t.Errorf("revocation took %s", d)
 	} else {
 		t.Logf("revocation took effect after %s", d)
+	}
+}
+
+// TestAnAgentStopsWithThePersonBehindIt: a task is done in somebody's name. When
+// that person is suspended, no agent goes on in their name, also not after they
+// came back.
+func TestAnAgentStopsWithThePersonBehindIt(t *testing.T) {
+	w := start(t)
+	ask := func() answer {
+		return w.post("/model/local-model/v1/chat/completions", chat("Order HO-1001 status please"), "application/json")
+	}
+	if a := ask(); a.status != http.StatusOK {
+		t.Fatalf("before: %d %s", a.status, a.body)
+	}
+	var me api.SessionBody
+	w.dev.Must("GET", "/api/v1/session", nil, &me)
+	w.admin.Must("POST", "/api/v1/users/"+me.User.ID+"/status", map[string]any{"status": "suspended", "reason": "The laptop was stolen."}, nil)
+	w.eventually("the task stops", func() bool { return ask().code == "delegation_revoked" })
+	asked := w.model.count()
+	if a := ask(); a.code != "delegation_revoked" || w.model.count() != asked {
+		t.Errorf("after the suspension: %d %s, the model was asked %d times", a.status, a.code, w.model.count()-asked)
+	}
+	w.admin.Must("POST", "/api/v1/users/"+me.User.ID+"/status", map[string]any{"status": "active", "reason": "Found again."}, nil)
+	var grants api.Page[gatewayctl.Grant]
+	w.admin.Must("GET", "/api/v1/grants", nil, &grants)
+	if len(grants.Items) != 1 || grants.Items[0].RevokedAt == nil {
+		t.Fatalf("the grants after the person came back: %+v", grants.Items)
+	}
+	if a := ask(); a.code != "delegation_revoked" {
+		t.Errorf("the old task goes on after the person came back: %d %s", a.status, a.code)
 	}
 }
 

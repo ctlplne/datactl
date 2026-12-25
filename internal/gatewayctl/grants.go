@@ -190,6 +190,21 @@ func (s *Service) RevokeGrant(ctx context.Context, p *authn.Principal, id ids.UU
 	return out, err
 }
 
+// PersonGone ends the tasks that somebody delegated, or that were delegated in
+// their name, when that person may not sign in any more. An agent must not go
+// on working for somebody who was suspended or left.
+func (s *Service) PersonGone(ctx context.Context, tx db.Tx, tenant, user ids.UUID, departed bool) (map[string]any, error) {
+	why := "The person was suspended."
+	if departed {
+		why = "The person left."
+	}
+	tag, err := tx.Exec(ctx, "UPDATE task_grants SET revoked_at = now(), revoke_reason = $2 WHERE (on_behalf_of = $1 OR issued_by = $1) AND revoked_at IS NULL AND expires_at > now()", user.String(), why)
+	if err != nil || tag.RowsAffected() == 0 {
+		return nil, err
+	}
+	return map[string]any{"grants_revoked": tag.RowsAffected()}, s.rebuildAll(ctx, tx, tenant, "grant.revoke")
+}
+
 func listGrants(ctx context.Context, tx db.Tx, one, agent string, limit int) ([]Grant, error) {
 	rows, err := tx.Query(ctx, `SELECT g.id::text, g.agent_id::text, s.name, g.on_behalf_of::text, u.display_name, g.purpose, g.resource_type, g.resource_id, g.case_ref, g.actions,
 		ARRAY(SELECT x::text FROM unnest(g.destinations) x), g.issued_at, g.expires_at, g.revoked_at, g.revoke_reason, now()

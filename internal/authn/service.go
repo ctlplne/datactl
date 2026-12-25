@@ -49,7 +49,16 @@ type Service struct {
 	// so that dependent state such as gateway bundles commits with it.
 	serviceChanged func(ctx context.Context, tx db.Tx, tenant ids.UUID, kind string) error
 	emergency      func(ctx context.Context, tx db.Tx, tenant, admin ids.UUID, subject, text string) error
+	ended          []AccessEnded
 }
+
+// AccessEnded runs in the transaction that suspends a person or records that
+// they left. What acts or speaks for the person ends with it. It returns what it
+// ended, for the audit record.
+type AccessEnded func(ctx context.Context, tx db.Tx, tenant, user ids.UUID, departed bool) (map[string]any, error)
+
+// OnAccessEnded adds a hook for the end of a person's access.
+func (s *Service) OnAccessEnded(fn AccessEnded) { s.ended = append(s.ended, fn) }
 
 // OnServiceChange installs the hook that runs when a service identity is
 // suspended, revoked or given a new token.

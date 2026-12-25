@@ -3,6 +3,7 @@ package authn
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -154,9 +155,10 @@ func (s *Service) SetEmergencyAccess(ctx context.Context, p *Principal, user ids
 	return out, err
 }
 
-// EndAccess ends the access of a person at once: sessions, tokens and, for
-// departure, roles and groups, and it starts the departure path for what the
-// person owns. It returns facts for the audit record.
+// EndAccess ends the access of a person at once: sessions, tokens, what agents
+// do in their name and, for departure, roles and groups. What the person owned
+// is given to others by the modules for ownership and cases, which look at the
+// state of the account. It returns facts for the audit record.
 func (s *Service) EndAccess(ctx context.Context, tx db.Tx, tenant, user ids.UUID, status string) (map[string]any, error) {
 	detail := map[string]any{}
 	if status == "active" {
@@ -171,6 +173,13 @@ func (s *Service) EndAccess(ctx context.Context, tx db.Tx, tenant, user ids.UUID
 		return nil, err
 	}
 	detail["sessions_ended"], detail["tokens_revoked"] = n, tag.RowsAffected()
+	for _, fn := range s.ended {
+		more, err := fn(ctx, tx, tenant, user, status == "departed")
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(detail, more)
+	}
 	if status != "departed" {
 		return detail, nil
 	}
@@ -183,12 +192,6 @@ func (s *Service) EndAccess(ctx context.Context, tx db.Tx, tenant, user ids.UUID
 		if _, err := tx.Exec(ctx, q, user.String()); err != nil {
 			return nil, err
 		}
-	}
-	// Work owned by the person is reported for reassignment by the ownership
-	// module, which listens to this event.
-	if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, id, topic, subject, payload) VALUES ($1,$2,'user.departed',$3,'{}')`,
-		tenant.String(), ids.New().String(), ids.Format("usr", user)); err != nil {
-		return nil, err
 	}
 	return detail, nil
 }

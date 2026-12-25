@@ -457,10 +457,15 @@ func (s *Service) Enqueue(ctx context.Context, tx db.Tx, tenant ids.UUID, m Mess
 		n.state, n.code, n.text = Failed, "channel_disabled", "the channel is disabled"
 	case ch.Scope == "personal":
 		var have int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM notify_contacts WHERE user_id = $1 AND channel_id = $2 AND verified_at IS NOT NULL", m.Recipient.String(), m.Channel.String()).Scan(&have); err != nil {
+		var active bool
+		if err := tx.QueryRow(ctx, `SELECT count(*), EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active') FROM notify_contacts WHERE user_id = $1 AND channel_id = $2 AND verified_at IS NOT NULL`,
+			m.Recipient.String(), m.Channel.String()).Scan(&have, &active); err != nil {
 			return ids.Nil, err
 		}
-		if have == 0 {
+		switch {
+		case !active:
+			n.state, n.code, n.text = Failed, "recipient_inactive", "the person may not sign in any more"
+		case have == 0:
 			n.state, n.code, n.text = Failed, "no_verified_contact", "the person has no verified address on this channel"
 		}
 	}
