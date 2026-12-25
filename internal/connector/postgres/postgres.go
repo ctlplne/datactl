@@ -47,6 +47,15 @@ var descriptor = connector.Descriptor{
 		{Key: "sslrootcert", Title: "CA certificate file", Example: "/etc/datactl/pg-ca.pem", Help: "PEM file with the authority that signed the server certificate. Empty uses the system roots."},
 		{Key: "application_name", Title: "Application name", Default: "datactl", Help: "Shown in pg_stat_activity and server logs."},
 		{Key: "target_session_attrs", Title: "Preferred server", Default: "any", Options: []string{"any", "read-write", "read-only", "primary", "standby", "prefer-standby"}},
+		{Key: "change_user", Title: "Account for changes", Group: "changes", Example: "datactl_change",
+			Help: "A second account that makes approved changes. Leave it empty to keep this source read-only. It must not be the account that scans."},
+		{Key: "change_password", Title: "Password of the account for changes", Group: "changes", Secret: true},
+	},
+	Changes: []connector.ChangeKind{
+		{ID: "remove_membership", Title: "Remove a role from a group role", Grant: "The helper script, with a row in datactl_change.allowed for each group role that datactl may change", Script: changeHelper,
+			Why: "PostgreSQL 16 lets only the grantor or a superuser end a membership. The helper does it for listed roles, so the account itself needs no rights beyond calling it. It can put back only what it removed."},
+		{ID: "remove_grant", Title: "Remove a privilege on a table, column or schema", Grant: "The helper script, with a row in datactl_change.allowed for each schema that datactl may change", Script: changeHelper,
+			Why: "Only the owner can take a grant back. The helper does it for listed schemas without giving the account the owner's other rights."},
 	},
 	Permissions: []connector.Permission{
 		{Operation: "discover", Grant: "CREATE ROLE datactl_scan LOGIN PASSWORD '<secret>' NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT CONNECT ON DATABASE <db> TO datactl_scan; GRANT USAGE ON SCHEMA <schema> TO datactl_scan;",

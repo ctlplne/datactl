@@ -264,3 +264,23 @@ func validEmail(v string) (string, error) {
 	}
 	return v, nil
 }
+
+// AccessOf returns the present authority of an active user, or ErrUnauthorized
+// when the account is no longer active. Work that somebody approved earlier
+// asks again before it acts.
+func AccessOf(ctx context.Context, tx db.Tx, user ids.UUID, now time.Time) (*authz.Access, error) {
+	var status string
+	var platform bool
+	err := tx.QueryRow(ctx, "SELECT u.status, t.is_platform FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1", user.String()).Scan(&status, &platform)
+	if db.IsNoRows(err) || err == nil && status != "active" {
+		return nil, ErrUnauthorized
+	}
+	if err != nil {
+		return nil, err
+	}
+	bindings, err := bindingsFor(ctx, tx, "user", user)
+	if err != nil {
+		return nil, err
+	}
+	return authz.Resolve(bindings, platform, now), nil
+}

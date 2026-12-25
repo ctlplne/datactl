@@ -226,3 +226,8 @@ func (c *Client) Join(email string, roles ...authn.RoleGrant) *Client {
 
 // Role is shorthand for a tenant-wide role.
 func Role(id string) authn.RoleGrant { return authn.RoleGrant{Role: id, ScopeType: "tenant"} }
+
+// RoleOn is shorthand for a role on one source.
+func RoleOn(id, source string) authn.RoleGrant {
+	return authn.RoleGrant{Role: id, ScopeType: "source", ScopeID: source}
+}

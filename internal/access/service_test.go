@@ -153,7 +153,11 @@ func TestAgentReadsPayrollThroughNestedGroups(t *testing.T) {
 		for _, o := range f.Others {
 			lost = append(lost, name(o))
 		}
-		others[strings.ReplaceAll(f.Text, c.tg.prefix+"_", "")] = fmt.Sprintf("%v %d", lost, f.Impact.Total)
+		var steps []string
+		for _, s := range f.Steps {
+			steps = append(steps, strings.ReplaceAll(s.Text, c.tg.prefix+"_", ""))
+		}
+		others[strings.Join(steps, " and ")] = fmt.Sprintf("%v %d", lost, f.Impact.Total)
 	}
 	want := map[string]string{
 		"Remove ai_agent from g_support":          "[] 3",                           // it also loses its orders
@@ -191,6 +195,32 @@ func TestAgentReadsPayrollThroughNestedGroups(t *testing.T) {
 	}
 	if status, _ := c.admin.Do("GET", "/api/v1/principals/"+c.who["ai_agent"]+"/objects?after=xyz", nil, nil); status != http.StatusBadRequest {
 		t.Errorf("a broken page marker got %d", status)
+	}
+}
+
+// TestTwoWaysNeedTwoRemovals covers the common case that no single removal
+// helps, because somebody also gave the agent a direct grant.
+func TestTwoWaysNeedTwoRemovals(t *testing.T) {
+	c := newCompany(t)
+	n := func(role string) string { return q(c.tg.prefix + "_" + role) }
+	c.exec(t, "GRANT SELECT ON payroll TO "+n("ai_agent"))
+	c.scan(t)
+	var x access.Explanation
+	c.admin.Must("GET", "/api/v1/objects/"+c.object["payroll"]+"/access/"+c.who["ai_agent"], nil, &x)
+	if len(x.Paths) != 2 || len(x.Fixes) != 4 {
+		t.Fatalf("explanation: %+v", x)
+	}
+	for i, f := range x.Fixes {
+		var steps []string
+		for _, s := range f.Steps {
+			steps = append(steps, strings.ReplaceAll(s.Text, c.tg.prefix+"_", ""))
+		}
+		if len(steps) != 2 || !slices.Contains(steps, "Remove SELECT on payroll from ai_agent") {
+			t.Errorf("proposal %v does not close both ways", steps)
+		}
+		if i == 0 && (len(f.Others) != 0 || !slices.Contains(steps, "Remove ai_agent from g_support")) {
+			t.Errorf("the first proposal should touch nobody else: %v %+v", steps, f.Others)
+		}
 	}
 }
 

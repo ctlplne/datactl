@@ -33,7 +33,8 @@ type Descriptor struct {
 	Settings    []Setting    `json:"settings"`
 	Permissions []Permission `json:"permissions"`
 	Operations  []Operation  `json:"operations"`
-	Notes       []string     `json:"notes,omitempty"` // provider limits an operator must know
+	Changes     []ChangeKind `json:"changes,omitempty"` // reviewed changes it can make, with an identity of their own
+	Notes       []string     `json:"notes,omitempty"`   // provider limits an operator must know
 }
 
 // Setting is one configuration field.
@@ -46,6 +47,7 @@ type Setting struct {
 	Default  string   `json:"default,omitempty"`
 	Options  []string `json:"options,omitempty"`
 	Example  string   `json:"example,omitempty"`
+	Group    string   `json:"group,omitempty"` // "changes" for the account that makes reviewed changes; empty for scanning
 }
 
 // Permission is one least-privilege requirement.

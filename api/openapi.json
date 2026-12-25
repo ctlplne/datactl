@@ -435,19 +435,179 @@
       "Change": {
         "additionalProperties": false,
         "properties": {
+          "applied_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "close_note": {
+            "type": "string"
+          },
+          "closed_at": {
+            "description": "Nothing is left to do",
+            "format": "date-time",
+            "type": "string"
+          },
+          "closed_by": {
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "decision_note": {
+            "type": "string"
+          },
+          "digest": {
+            "description": "Send this with a decision; it proves which plan was read",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "execute_by": {
+            "description": "The approval ends then",
+            "format": "date-time",
+            "type": "string"
+          },
+          "executed_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "kind": {
+            "enum": [
+              "remove_access",
+              "restore_access"
+            ],
             "type": "string"
           },
-          "rule_id": {
+          "observed": {
+            "$ref": "#/components/schemas/Observation"
+          },
+          "outcome": {
             "type": "string"
           },
-          "text": {
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "proposed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposed_by": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reversed_by": {
+            "type": "string"
+          },
+          "reverses": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "planning",
+              "proposed",
+              "approved",
+              "refused",
+              "cancelled",
+              "expired",
+              "executing",
+              "paused",
+              "applied",
+              "partial",
+              "failed",
+              "verified",
+              "unverified",
+              "reversed"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "steps_done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verified_at": {
+            "format": "date-time",
             "type": "string"
           }
         },
         "required": [
+          "id",
+          "source_id",
+          "source_name",
           "kind",
-          "text"
+          "title",
+          "reason",
+          "state",
+          "proposed_by",
+          "proposed_at",
+          "steps",
+          "steps_done"
+        ],
+        "type": "object"
+      },
+      "ChangeKind": {
+        "additionalProperties": false,
+        "properties": {
+          "grant": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "grant",
+          "why"
         ],
         "type": "object"
       },
@@ -834,7 +994,7 @@
         "properties": {
           "changes": {
             "items": {
-              "$ref": "#/components/schemas/Change"
+              "$ref": "#/components/schemas/PolicyChange"
             },
             "type": [
               "array",
@@ -870,6 +1030,40 @@
           "operation",
           "grant",
           "why"
+        ],
+        "type": "object"
+      },
+      "ConnectorTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "detail": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied"
         ],
         "type": "object"
       },
@@ -1295,6 +1489,30 @@
       "Decision": {
         "additionalProperties": false,
         "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "digest": {
+            "description": "The digest of the plan you read",
+            "maxLength": 100,
+            "minLength": 10,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "approve",
+          "digest",
+          "note"
+        ],
+        "type": "object"
+      },
+      "DecisionDecision": {
+        "additionalProperties": false,
+        "properties": {
           "alternative": {
             "type": "string"
           },
@@ -1593,6 +1811,15 @@
       "Descriptor": {
         "additionalProperties": false,
         "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeKind"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "family": {
             "type": "string"
           },
@@ -1878,6 +2105,29 @@
           "bytes",
           "bytes_known",
           "requests"
+        ],
+        "type": "object"
+      },
+      "Event": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "event"
         ],
         "type": "object"
       },
@@ -2206,25 +2456,14 @@
       "Fix": {
         "additionalProperties": false,
         "properties": {
-          "id": {
-            "description": "The membership or grant to remove",
-            "type": "string"
-          },
           "impact": {
             "$ref": "#/components/schemas/AccessImpact",
-            "description": "Everything else the removal changes in this source"
+            "description": "Everything else the removals change in this source"
           },
           "keeps": {
             "description": "Identities that keep their access to this object",
             "format": "int64",
             "type": "integer"
-          },
-          "kind": {
-            "enum": [
-              "membership",
-              "grant"
-            ],
-            "type": "string"
           },
           "others": {
             "description": "Other identities that would also lose access to this object",
@@ -2235,6 +2474,42 @@
               "array",
               "null"
             ]
+          },
+          "possible": {
+            "description": "datactl knows how to make every step",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/FixStep"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "steps",
+          "others",
+          "keeps",
+          "possible"
+        ],
+        "type": "object"
+      },
+      "FixStep": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The membership or grant to remove",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "membership",
+              "grant"
+            ],
+            "type": "string"
           },
           "possible": {
             "description": "datactl knows how to make exactly this change",
@@ -2248,8 +2523,6 @@
           "kind",
           "id",
           "text",
-          "others",
-          "keeps",
           "possible"
         ],
         "type": "object"
@@ -2390,7 +2663,7 @@
             "type": "string"
           },
           "decision": {
-            "$ref": "#/components/schemas/Decision"
+            "$ref": "#/components/schemas/DecisionDecision"
           },
           "digest": {
             "type": "string"
@@ -2417,6 +2690,37 @@
           "request",
           "decision",
           "release"
+        ],
+        "type": "object"
+      },
+      "Goal": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "write",
+              "delete",
+              "admin",
+              "share",
+              "list",
+              ""
+            ],
+            "type": "string"
+          },
+          "object_id": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "principal_id": {
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "object_id",
+          "action"
         ],
         "type": "object"
       },
@@ -3059,6 +3363,109 @@
           "status",
           "issued_at",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "before": {
+            "$ref": "#/components/schemas/ConnectorTarget",
+            "description": "Its live state when the plan was made. The step runs only while it is still the same."
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "observed": {
+            "description": "What a fresh look at the source showed",
+            "enum": [
+              "confirmed",
+              "contradicted",
+              ""
+            ],
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "sent",
+              "done",
+              "already",
+              "conflict",
+              "refused",
+              "failed",
+              "uncertain",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "statement": {
+            "description": "What will be sent to the provider",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "membership",
+              "grant"
+            ],
+            "type": "string"
+          },
+          "undo": {
+            "description": "What would take it back",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "attempts",
+          "type",
+          "id",
+          "text",
+          "statement",
+          "undo",
+          "before"
+        ],
+        "type": "object"
+      },
+      "Keeper": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/PrincipalBrief"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal",
+          "object_id",
+          "path",
+          "state"
         ],
         "type": "object"
       },
@@ -3762,6 +4169,57 @@
         ],
         "type": "object"
       },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ended": {
+            "description": "Accesses that ended as predicted",
+            "format": "int64",
+            "type": "integer"
+          },
+          "goal_state": {
+            "description": "State of the access that should have ended",
+            "type": "string"
+          },
+          "kept": {
+            "description": "Accesses that were to remain and do",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lost": {
+            "description": "What should have remained and did not",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "still_there": {
+            "description": "What should have ended and did not",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "ended",
+          "kept",
+          "still_there",
+          "lost"
+        ],
+        "type": "object"
+      },
       "Observed": {
         "additionalProperties": false,
         "properties": {
@@ -3871,6 +4329,28 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/Agent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "Pass as after to get the next page; absent on the last page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageChange": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
             },
             "type": [
               "array",
@@ -4528,6 +5008,151 @@
         ],
         "type": "object"
       },
+      "Plan": {
+        "additionalProperties": false,
+        "properties": {
+          "canary": {
+            "description": "Stop after this many steps and check their effect; 0 runs all of them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "collected_at": {
+            "description": "Age of the permissions that the impact rests on",
+            "format": "date-time",
+            "type": "string"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/Goal"
+          },
+          "identity": {
+            "description": "The account that will make the change",
+            "type": "string"
+          },
+          "impact": {
+            "$ref": "#/components/schemas/AccessImpact",
+            "description": "Every access that a removal ends or narrows, or that a restoration brings back"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keeps": {
+            "description": "Accesses to the same data that must remain; the result is checked against them",
+            "items": {
+              "$ref": "#/components/schemas/Keeper"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "remove_access",
+              "restore_access"
+            ],
+            "type": "string"
+          },
+          "recovery": {
+            "type": "string"
+          },
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "settings": {
+            "description": "Digest of the connection settings; the plan is for this server only",
+            "type": "string"
+          },
+          "simulated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "source_id",
+          "source_name",
+          "settings",
+          "kind",
+          "identity",
+          "items",
+          "canary",
+          "keeps",
+          "simulated_at",
+          "recovery"
+        ],
+        "type": "object"
+      },
+      "PlanItem": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/ConnectorTarget",
+            "description": "Its live state when the plan was made. The step runs only while it is still the same."
+          },
+          "id": {
+            "type": "string"
+          },
+          "statement": {
+            "description": "What will be sent to the provider",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "membership",
+              "grant"
+            ],
+            "type": "string"
+          },
+          "undo": {
+            "description": "What would take it back",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "text",
+          "statement",
+          "undo",
+          "before"
+        ],
+        "type": "object"
+      },
+      "PolicyChange": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "type": "object"
+      },
       "PolicyFinding": {
         "additionalProperties": false,
         "properties": {
@@ -4839,6 +5464,82 @@
         ],
         "type": "object"
       },
+      "Progress": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "next_at": {
+            "description": "When it is tried again",
+            "format": "date-time",
+            "type": "string"
+          },
+          "of": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "problem": {
+            "description": "Why the last attempt did not finish",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "of"
+        ],
+        "type": "object"
+      },
+      "Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "canary": {
+            "description": "Stop after this many steps and check their effect; 0 runs all of them",
+            "format": "int64",
+            "maximum": 200,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/Goal",
+            "description": "The access that should end; the plan and the result are checked against it"
+          },
+          "grants": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "memberships": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why this access should end; the approver reads it",
+            "maxLength": 2000,
+            "minLength": 10,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "reason",
+          "memberships",
+          "grants",
+          "canary"
+        ],
+        "type": "object"
+      },
       "PublicKey": {
         "additionalProperties": false,
         "properties": {
@@ -5072,6 +5773,41 @@
         ],
         "type": "object"
       },
+      "Readiness": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "identity": {
+            "type": "string"
+          },
+          "kinds": {
+            "description": "What this connector can change, with the script that sets up an account for it",
+            "items": {
+              "$ref": "#/components/schemas/ChangeKind"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "possible": {
+            "description": "The account for changes answers",
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "possible",
+          "kinds",
+          "checked_at"
+        ],
+        "type": "object"
+      },
       "Reason": {
         "additionalProperties": false,
         "properties": {
@@ -5100,6 +5836,20 @@
         "required": [
           "code",
           "message"
+        ],
+        "type": "object"
+      },
+      "ReasonInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -6564,6 +7314,9 @@
             "type": "string"
           },
           "example": {
+            "type": "string"
+          },
+          "group": {
             "type": "string"
           },
           "help": {
@@ -8260,6 +9013,1031 @@
         ],
         "x-datactl-access": "permission",
         "x-datactl-permission": "audit.read"
+      }
+    },
+    "/api/v1/changes": {
+      "get": {
+        "operationId": "list-changes",
+        "parameters": [
+          {
+            "description": "Page size",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "Page size",
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "open means that something is still to be done",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "open means that something is still to be done",
+              "enum": [
+                "open",
+                "planning",
+                "proposed",
+                "approved",
+                "refused",
+                "cancelled",
+                "expired",
+                "executing",
+                "paused",
+                "applied",
+                "partial",
+                "failed",
+                "verified",
+                "unverified",
+                "reversed",
+                ""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageChange"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List changes at providers",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.read"
+      },
+      "post": {
+        "description": "Stores the wish and makes the plan in the background: datactl reads the live state of each permission and works out everything the removal ends. Nothing is changed. Another person has to approve the plan.",
+        "operationId": "propose-change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Propose to remove permissions",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.propose"
+      }
+    },
+    "/api/v1/changes/{id}": {
+      "get": {
+        "operationId": "get-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a change with its plan, progress and history",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.read"
+      }
+    },
+    "/api/v1/changes/{id}/cancel": {
+      "post": {
+        "description": "Steps that were done stay done. Take them back with a reversal if that is wanted.",
+        "operationId": "cancel-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Withdraw what has not been done yet",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.propose"
+      }
+    },
+    "/api/v1/changes/{id}/close": {
+      "post": {
+        "description": "Partial, failed and unverified changes stay open until a person takes responsibility for what is left.",
+        "operationId": "close-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Accept a change that did not end as planned",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.approve"
+      }
+    },
+    "/api/v1/changes/{id}/decision": {
+      "post": {
+        "description": "The person who proposed a change cannot decide about it. An approval holds for 72 hours and only for the plan with this digest. It is refused when the change would end more by now than the plan says.",
+        "operationId": "decide-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Approve or refuse a change",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.approve",
+        "x-datactl-step-up": true
+      }
+    },
+    "/api/v1/changes/{id}/execute": {
+      "post": {
+        "description": "Checks the approval again, compares every permission with the plan and changes nothing that differs. The effect is observed afterwards with the account that scans.",
+        "operationId": "execute-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Carry out an approved change or continue a paused one",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.execute",
+        "x-datactl-step-up": true
+      }
+    },
+    "/api/v1/changes/{id}/pause": {
+      "post": {
+        "description": "A step that has been sent is finished first.",
+        "operationId": "pause-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Stop a running change before its next step",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.execute"
+      }
+    },
+    "/api/v1/changes/{id}/reverse": {
+      "post": {
+        "description": "Creates a change of its own that another person approves. It puts back only what datactl removed, and only where nobody decided something newer.",
+        "operationId": "reverse-change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Propose to put back what a change removed",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.propose"
       }
     },
     "/api/v1/classes": {
@@ -16437,6 +18215,109 @@
         ],
         "x-datactl-access": "permission",
         "x-datactl-permission": "sources.manage"
+      }
+    },
+    "/api/v1/sources/{id}/change-account": {
+      "get": {
+        "description": "Signs in and changes nothing. Also returns the script that sets up an account with the least privileges.",
+        "operationId": "check-change-account",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Test the account that makes changes at a source",
+        "tags": [
+          "Changes"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "changes.read"
       }
     },
     "/api/v1/sources/{id}/check": {

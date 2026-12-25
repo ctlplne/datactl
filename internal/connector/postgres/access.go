@@ -170,32 +170,37 @@ func (s *session) readRoles(ctx context.Context, tx pgx.Tx, sys string, version 
 	}
 	// Memberships. PostgreSQL 16 stores inherit and set options per grant; before
 	// that the member's own INHERIT attribute decides.
-	q := `SELECT m.roleid, m.member, m.grantor, g.rolname::text, mm.rolname::text, coalesce(gr.rolname::text, ''), m.admin_option, mm.rolinherit, true, true
-		FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid JOIN pg_catalog.pg_roles mm ON mm.oid = m.member
-		LEFT JOIN pg_catalog.pg_roles gr ON gr.oid = m.grantor ORDER BY m.roleid, m.member, m.grantor`
-	if version >= 160000 {
-		q = `SELECT m.roleid, m.member, m.grantor, g.rolname::text, mm.rolname::text, coalesce(gr.rolname::text, ''), m.admin_option, m.inherit_option, m.set_option, true
-		FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid JOIN pg_catalog.pg_roles mm ON mm.oid = m.member
-		LEFT JOIN pg_catalog.pg_roles gr ON gr.oid = m.grantor ORDER BY m.roleid, m.member, m.grantor`
+	// Several roles can give the same membership. The member then has whatever
+	// any of them allows, and it ends only when all of them are taken back.
+	inherits, sets := "m.inherit_option", "m.set_option"
+	if version < 160000 {
+		inherits, sets = "mm.rolinherit", "true"
 	}
-	mrows, err := tx.Query(ctx, q)
+	mrows, err := tx.Query(ctx, `SELECT m.roleid, m.member, g.rolname::text, mm.rolname::text, bool_or(m.admin_option), bool_or(`+inherits+`), bool_or(`+sets+`),
+			array_agg(coalesce(gr.rolname::text, m.grantor::text) ORDER BY gr.rolname, m.grantor)
+		FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid JOIN pg_catalog.pg_roles mm ON mm.oid = m.member
+		LEFT JOIN pg_catalog.pg_roles gr ON gr.oid = m.grantor GROUP BY m.roleid, m.member, g.rolname, mm.rolname ORDER BY m.roleid, m.member`)
 	if err != nil {
 		return nil, wrapQuery(err)
 	}
 	defer mrows.Close()
 	for mrows.Next() {
-		var group, member, grantor uint32
-		var gn, mn, grn string
-		var admin, inherit, set, _x bool
-		if err := mrows.Scan(&group, &member, &grantor, &gn, &mn, &grn, &admin, &inherit, &set, &_x); err != nil {
+		var group, member uint32
+		var gn, mn string
+		var admin, inherit, set bool
+		var by []string
+		if err := mrows.Scan(&group, &member, &gn, &mn, &admin, &inherit, &set, &by); err != nil {
 			return nil, err
 		}
-		ref, _ := json.Marshal(map[string]any{"v": 1, "op": "revoke_membership", "role": gn, "member": mn, "grantor": grn})
+		ref, err := json.Marshal(map[string]any{"v": 1, "op": "revoke_membership", "role": gn, "member": mn})
+		if err != nil {
+			return nil, err
+		}
 		m := connector.Membership{Member: roleID(sys, member), Group: roleID(sys, group), Inherits: inherit,
-			Condition: fmt.Sprintf("inherit=%t set=%t admin=%t grantor=%s", inherit, set, admin, grn),
+			Condition: fmt.Sprintf("inherit=%t set=%t admin=%t granted by %s", inherit, set, admin, strings.Join(by, ", ")),
 			ChangeRef: string(ref),
 			Attributes: map[string]string{"inherit_option": strconv.FormatBool(inherit), "set_option": strconv.FormatBool(set), "admin_option": strconv.FormatBool(admin),
-				"grantor": roleID(sys, grantor)}}
+				"granted_by": strings.Join(by, ",")}}
 		if version < 160000 {
 			m.Attributes["inherit_source"] = "member role INHERIT attribute (before PostgreSQL 16)"
 		}

@@ -54,6 +54,10 @@ Observation, coaching and enforcement are recorded as different things. An obser
 
 A source is registered with a credential reference, a permission manifest, a scope and a load budget. The scheduler creates jobs. A worker leases a job, reads metadata first, then only the content the scope allows, parses it in a restricted child process, classifies locally and reports findings with counts, confidence, coverage and safe explanations. Matched values never leave the worker. Coverage states keep absent, empty, denied, excluded, unsupported, encrypted, throttled, partial, sampled and stale apart.
 
+## The path of a change
+
+A person names a permission that should go. datactl reads its live state, works out who loses what and who must keep access, and shows the exact statements. Another person approves that plan. A separate account at the provider carries it out step by step and touches nothing that changed since the review. Then the scanning account looks again and confirms the effect. A lost answer is looked up before anything is sent again. [Decision 0009](decisions/0009-change-contract.md) has the details.
+
 ## Trust boundaries
 
 | Boundary | Untrusted side | Protection |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/url"
@@ -384,6 +385,141 @@ func TestAnswersMatchPostgreSQL(t *testing.T) {
 			t.Errorf("the worlds produce %d cases of %s; the comparison proves little", seen[s], s)
 		}
 	}
+}
+
+// TestProposedFixesWorkInPostgreSQL carries out proposals on a real server.
+// The access has to end, everybody else has to end up exactly as predicted, and
+// taking the change back has to restore what was there.
+func TestProposedFixesWorkInPostgreSQL(t *testing.T) {
+	e := dbtest.New(t)
+	tenant := e.NewTenant(t, "fixes")
+	ctx := context.Background()
+	want := 40
+	if testing.Short() {
+		want = 8
+	}
+	tried, combined, skipped := 0, 0, 0
+	for n := 0; tried < want && n < 60; n++ {
+		tg := newTarget(t)
+		rng := rand.New(rand.NewPCG(uint64(n+1), 0xF1C5)) //nolint:gosec // reproducible worlds
+		tg.build(rng, n)
+		fixer := tg.prefix + "_fixer"
+		if !tg.try("CREATE ROLE %s LOGIN SUPERUSER", q(fixer)) {
+			t.Fatal("no account for changes")
+		}
+		source := collect(t, e, tenant, tg)
+		changer := openChanger(t, tg, fixer)
+		// What everybody can do, by asking the server.
+		look := func() map[string]string {
+			out := map[string]string{}
+			for _, r := range tg.roles {
+				l := tg.login(r)
+				for _, table := range tg.tables {
+					st, cols := access.None, []string(nil)
+					if l != nil {
+						st, cols = l.state(table)
+					}
+					out[r+" on "+table] = fmt.Sprintf("%s %v", st, cols)
+				}
+				if l != nil {
+					_ = l.conn.Close(ctx)
+				}
+			}
+			return out
+		}
+		before := look()
+		for _, table := range tg.tables {
+			ev := evaluator(t, e, tenant, source, table)
+			readers := ev.All()
+			slices.SortFunc(readers, func(a, b access.Access) int { return strings.Compare(a.Principal.Name, b.Principal.Name) })
+			for _, a := range readers {
+				if !slices.Contains(tg.roles, a.Principal.Name) || a.State != access.Allowed && a.State != access.Limited || tried == want || rng.IntN(4) > 0 {
+					continue
+				}
+				fixes := ev.Fixes(a.Principal)
+				i := slices.IndexFunc(fixes, func(f access.Fix) bool { return f.Possible })
+				if i < 0 {
+					skipped++ // a superuser or an owner, for example
+					continue
+				}
+				fix := fixes[i]
+				tried++
+				if len(fix.Steps) > 1 {
+					combined++
+				}
+				refs := ev.Refs(fix)
+				var was []connector.Target
+				for _, ref := range refs {
+					st, err := changer.Inspect(ctx, ref)
+					if err != nil || st.Applied {
+						t.Fatalf("world %d: %s: %+v %v", n, ref, st, err)
+					}
+					if err := changer.Apply(ctx, ref, st); err != nil {
+						t.Fatalf("world %d: %s: %v", n, st.Statement, err)
+					}
+					was = append(was, st)
+				}
+				after := look()
+				for _, other := range tg.tables {
+					oe := evaluator(t, e, tenant, source, other).After(fix.Removal())
+					answers := map[string]access.Access{}
+					for _, x := range oe.All() {
+						answers[x.Principal.Name] = x
+					}
+					for _, r := range tg.roles {
+						got := answers[r]
+						state, cols := got.State, []string(nil)
+						if state == "" || state == access.Blocked {
+							state = access.None
+						}
+						if state == access.Limited {
+							cols = got.Columns
+						}
+						if s := fmt.Sprintf("%s %v", state, cols); s != after[r+" on "+other] {
+							t.Errorf("world %d, after %v: %s on %s was predicted as %s and is %s", n, fix.Steps, r, other, s, after[r+" on "+other])
+						}
+					}
+				}
+				if s := after[a.Principal.Name+" on "+table]; s != "none []" {
+					t.Errorf("world %d: %s still reads %s after %v: %s", n, a.Principal.Name, table, fix.Steps, s)
+				}
+				for i := len(refs) - 1; i >= 0; i-- {
+					if err := changer.Revert(ctx, refs[i], was[i]); err != nil {
+						t.Fatalf("world %d: %s: %v", n, was[i].Undo, err)
+					}
+				}
+				if again := look(); !maps.Equal(again, before) {
+					t.Errorf("world %d: taking back %v did not restore what was there", n, fix.Steps)
+				}
+				if t.Failed() {
+					t.FailNow()
+				}
+			}
+		}
+		_ = changer.Close()
+		tg.try("DROP ROLE %s", q(fixer))
+	}
+	t.Logf("%d proposals carried out and taken back, %d of them with several steps; %d accesses rest on rights that cannot be taken away", tried, combined, skipped)
+	if !testing.Short() && (tried < want || combined < 3) {
+		t.Errorf("only %d proposals and %d with several steps; the test proves little", tried, combined)
+	}
+}
+
+func openChanger(t *testing.T, tg *target, user string) connector.Changer {
+	t.Helper()
+	cfg := connector.Config{SourceID: "src_test", Settings: map[string]string{"hosts": tg.addr, "database": tg.name, "user": tg.super.Config().User, "change_user": user, "sslmode": "disable"}, Net: netx.NewPolicy(),
+		Secrets: func(context.Context, string) (string, error) { return "", nil }}
+	c := postgres.New()
+	rules, err := c.Endpoints(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Net.Set(rules)
+	ch, err := c.(connector.ChangeOpener).OpenChanger(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch
 }
 
 func describe(a access.Access) string {

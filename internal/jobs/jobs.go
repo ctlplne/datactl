@@ -31,6 +31,21 @@ type Job struct {
 // Last reports whether a failure of this attempt is final.
 func (j *Job) Last() bool { return j.Attempt >= j.Max }
 
+// ErrLeaseLost means that another worker has taken the job over.
+var ErrLeaseLost = errors.New("jobs: another worker has taken this job over")
+
+// Hold proves inside the caller's transaction that this worker still owns the
+// job and keeps it so until the transaction ends. A handler whose steps must
+// not be written twice calls it before it writes one down.
+func (j *Job) Hold(ctx context.Context, tx db.Tx) error {
+	var one int
+	err := tx.QueryRow(ctx, "SELECT 1 FROM jobs WHERE id = $1 AND fence = $2 AND state = 'leased' FOR NO KEY UPDATE", j.ID.String(), j.Fence).Scan(&one)
+	if db.IsNoRows(err) {
+		return ErrLeaseLost
+	}
+	return err
+}
+
 // Spec describes work to enqueue.
 type Spec struct {
 	Kind        string
@@ -96,6 +111,12 @@ func (p permanent) Unwrap() error { return p.err }
 
 // Permanent marks an error that a retry cannot fix.
 func Permanent(err error) error { return permanent{err} }
+
+// IsPermanent reports whether an error was marked as one a retry cannot fix.
+func IsPermanent(err error) bool {
+	var p permanent
+	return errors.As(err, &p)
+}
 
 // Coded is an error with a stable code for the job record. Its text must be
 // safe to store.
@@ -288,12 +309,12 @@ func (r *Runner) execute(ctx context.Context, j *Job) {
 				ok, err := r.renew(work, j)
 				switch {
 				case err == nil && !ok:
-					cancel(errLeaseLost)
+					cancel(ErrLeaseLost)
 					return
 				case err != nil:
 					// Stop before the lease can expire under another worker.
 					if misses++; misses >= 2 {
-						cancel(errLeaseLost)
+						cancel(ErrLeaseLost)
 						return
 					}
 				default:
@@ -303,7 +324,7 @@ func (r *Runner) execute(ctx context.Context, j *Job) {
 		}
 	}()
 	result, err := safely(work, h, j)
-	lost := errors.Is(context.Cause(work), errLeaseLost)
+	lost := errors.Is(context.Cause(work), ErrLeaseLost)
 	cancel(nil)
 	<-done
 	if lost {
@@ -317,8 +338,6 @@ func (r *Runner) execute(ctx context.Context, j *Job) {
 	}
 	r.finish(context.WithoutCancel(ctx), j, result, err, log)
 }
-
-var errLeaseLost = errors.New("jobs: lease lost")
 
 func safely(ctx context.Context, h Handler, j *Job) (result any, err error) {
 	defer func() {
@@ -386,14 +405,14 @@ func (r *Runner) finish(ctx context.Context, j *Job, result any, runErr error, l
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return errLeaseLost
+			return ErrLeaseLost
 		}
 		if (state == "dead" || state == "failed") && r.onDead != nil {
 			return r.onDead(ctx, tx, j, code, detail)
 		}
 		return nil
 	})
-	if errors.Is(err, errLeaseLost) {
+	if errors.Is(err, ErrLeaseLost) {
 		log.WarnContext(ctx, "the job finished after its lease moved; the result is discarded")
 		return
 	}

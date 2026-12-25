@@ -1,0 +1,6 @@
+# Findings in published history that were checked by a person. Each line names one
+# commit, file, rule and line. Nothing else is excluded.
+
+# A test for key detection spelled out the frame of a private key around a
+# repeated, meaningless body. The test now builds it at run time.
+9dd99f04d3620af75a9e6f724e8b09d31cfb2c15:internal/classify/detect/columns_test.go:private-key:99

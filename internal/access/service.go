@@ -371,15 +371,22 @@ type Explanation struct {
 	Limits    []string       `json:"limits"`
 }
 
-// Fix is one removal that would end an unwanted access.
+// FixStep is one removal in a fix.
+type FixStep struct {
+	Kind     string `json:"kind" enum:"membership,grant"`
+	ID       string `json:"id" doc:"The membership or grant to remove"`
+	Text     string `json:"text"`
+	Possible bool   `json:"possible" doc:"datactl knows how to make exactly this change"`
+}
+
+// Fix is a set of removals that ends an access. None of its steps can be left
+// out.
 type Fix struct {
-	Kind     string           `json:"kind" enum:"membership,grant"`
-	ID       string           `json:"id" doc:"The membership or grant to remove"`
-	Text     string           `json:"text"`
+	Steps    []FixStep        `json:"steps"`
 	Others   []PrincipalBrief `json:"others" doc:"Other identities that would also lose access to this object"`
 	Keeps    int              `json:"keeps" doc:"Identities that keep their access to this object"`
-	Impact   *Impact          `json:"impact,omitempty" doc:"Everything else the removal changes in this source"`
-	Possible bool             `json:"possible" doc:"datactl knows how to make exactly this change"`
+	Impact   *Impact          `json:"impact,omitempty" doc:"Everything else the removals change in this source"`
+	Possible bool             `json:"possible" doc:"datactl knows how to make every step"`
 
 	removal Removal
 }
@@ -437,20 +444,17 @@ func (s *Service) Explain(ctx context.Context, p *authn.Principal, object, princ
 		if stateRank[a.State] < stateRank[Possible] || !at.IsZero() {
 			return nil
 		}
-		out.Fixes = e.fixes(who)
+		var more bool
+		if out.Fixes, more = e.fixes(who); more {
+			out.Limits = append(out.Limits, "There are more ways to end this access than are shown.")
+		}
 		for i := range out.Fixes {
 			if out.Fixes[i].Impact, err = ImpactOf(ctx, tx, e.g, action, out.Fixes[i].removal); err != nil {
 				return err
 			}
 		}
 		slices.SortStableFunc(out.Fixes, func(a, b Fix) int {
-			if a.Possible != b.Possible {
-				if a.Possible {
-					return -1
-				}
-				return 1
-			}
-			if c := cmp.Compare(len(a.Others), len(b.Others)); c != 0 {
+			if c := a.order(b); c != 0 {
 				return c
 			}
 			return cmp.Compare(a.Impact.Total, b.Impact.Total)
@@ -460,57 +464,138 @@ func (s *Service) Explain(ctx context.Context, p *authn.Principal, object, princ
 	return out, err
 }
 
-// fixes tries every single removal on the ways of an identity and keeps those
-// that end its access. Nobody has to guess what else a removal does: each one
-// is evaluated for everybody who can reach the object.
-func (e *Evaluator) fixes(who *Principal) []Fix {
+func (f Fix) order(o Fix) int {
+	if f.Possible != o.Possible {
+		if f.Possible {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(cmp.Compare(len(f.Others), len(o.Others)), cmp.Compare(len(f.Steps), len(o.Steps)))
+}
+
+const (
+	fixSteps = 4   // removals that one proposal combines
+	fixTries = 300 // evaluations for one question
+	fixShown = 6   // proposals whose full side effects are worked out
+)
+
+type closing struct {
+	kind     string
+	id       ids.UUID
+	text     string
+	possible bool
+}
+
+func removalOf(set []closing) Removal {
+	var rm Removal
+	for _, c := range set {
+		if c.kind == "membership" {
+			rm.Memberships = append(rm.Memberships, c.id)
+		} else {
+			rm.Grants = append(rm.Grants, c.id)
+		}
+	}
+	return rm
+}
+
+// cuts lists what could be removed to close the best way that is still open.
+func (e *Evaluator) cuts(who *Principal, after *Evaluator) []closing {
+	for _, pa := range after.For(who).Paths {
+		if stateRank[pa.State] < stateRank[Possible] {
+			continue
+		}
+		var out []closing
+		for _, s := range pa.Steps {
+			out = append(out, closing{"membership", s.ID, "Remove " + e.g.principals[s.Member].Name + " from " + e.g.principals[s.Group].Name, s.ChangeRef != ""})
+		}
+		return append(out, closing{"grant", pa.Grant.ID, "Remove " + pa.Grant.Native + " on " + pa.On.Name + " from " + e.g.principals[pa.Grant.Principal].Name, pa.Grant.ChangeRef != ""})
+	}
+	return nil
+}
+
+// fixes finds the smallest sets of removals that end an access. Any set that
+// works has to close the best way that is still open, so only its steps are
+// tried, smaller sets first. Every result is evaluated for everybody who can
+// reach the object. The second value tells that more would exist.
+func (e *Evaluator) fixes(who *Principal) (out []Fix, more bool) {
+	var found [][]closing
+	covers := func(set []closing) bool {
+		return slices.ContainsFunc(found, func(f []closing) bool {
+			return !slices.ContainsFunc(f, func(c closing) bool { return !slices.Contains(set, c) })
+		})
+	}
+	queue, seen := [][]closing{nil}, map[string]bool{}
+	for tries := 0; len(queue) > 0; tries++ {
+		if tries == fixTries {
+			more = true
+			break
+		}
+		set := queue[0]
+		queue = queue[1:]
+		if covers(set) {
+			continue
+		}
+		next := e.cuts(who, e.After(removalOf(set)))
+		if len(next) == 0 {
+			found = append(found, set)
+			continue
+		}
+		if len(set) == fixSteps {
+			more = true
+			continue
+		}
+		for _, c := range next {
+			with := append(slices.Clone(set), c)
+			keys := make([]string, len(with))
+			for i, x := range with {
+				keys[i] = x.id.String()
+			}
+			slices.Sort(keys)
+			if k := strings.Join(keys, " "); !seen[k] {
+				seen[k] = true
+				queue = append(queue, with)
+			}
+		}
+	}
+	if len(found) == 0 {
+		// Many separate ways. Closing each one at the identity itself always
+		// works and touches nobody else.
+		var set []closing
+		for next := e.cuts(who, e); len(next) > 0 && len(set) < 200; next = e.cuts(who, e.After(removalOf(set))) {
+			set = append(set, next[0])
+		}
+		found = append(found, set)
+	}
 	before := map[ids.UUID]State{}
 	for _, a := range e.All() {
 		before[a.Principal.ID] = a.State
 	}
-	tried := map[ids.UUID]bool{}
-	var out []Fix
-	try := func(id ids.UUID, kind, text string, possible bool, after *Evaluator) {
-		if tried[id] {
-			return
-		}
-		tried[id] = true
-		if stateRank[after.For(who).State] >= stateRank[Possible] {
-			return // another way remains
-		}
-		f := Fix{Kind: kind, Text: text, Others: []PrincipalBrief{}, Possible: possible}
-		if kind == "membership" {
-			f.ID, f.removal.Memberships = ids.Format("mem", id), []ids.UUID{id}
-		} else {
-			f.ID, f.removal.Grants = ids.Format("agr", id), []ids.UUID{id}
+	for _, set := range found {
+		f := Fix{Others: []PrincipalBrief{}, Possible: true, removal: removalOf(set)}
+		for _, c := range set {
+			f.Steps = append(f.Steps, FixStep{Kind: c.kind, ID: ids.Format(map[string]string{"membership": "mem", "grant": "agr"}[c.kind], c.id), Text: c.text, Possible: c.possible})
+			f.Possible = f.Possible && c.possible
 		}
 		still := map[ids.UUID]State{}
-		for _, a := range after.All() {
+		for _, a := range e.After(f.removal).All() {
 			still[a.Principal.ID] = a.State
 		}
 		for pid, was := range before {
-			if pid == who.ID || stateRank[was] < stateRank[Possible] {
-				continue
-			}
-			if stateRank[still[pid]] < stateRank[was] {
+			switch {
+			case pid == who.ID || stateRank[was] < stateRank[Possible]:
+			case stateRank[still[pid]] < stateRank[was]:
 				f.Others = append(f.Others, brief(e.g.principals[pid]))
-			} else {
+			default:
 				f.Keeps++
 			}
 		}
 		slices.SortFunc(f.Others, func(a, b PrincipalBrief) int { return strings.Compare(a.Name, b.Name) })
 		out = append(out, f)
 	}
-	for _, pa := range e.For(who).Paths {
-		if stateRank[pa.State] < stateRank[Possible] {
-			continue
-		}
-		for _, s := range pa.Steps {
-			m, g := e.g.principals[s.Member], e.g.principals[s.Group]
-			try(s.ID, "membership", "Remove "+m.Name+" from "+g.Name, s.ChangeRef != "", e.WithGraph(e.g.Without(s.ID)))
-		}
-		h := e.g.principals[pa.Grant.Principal]
-		try(pa.Grant.ID, "grant", "Remove "+pa.Grant.Native+" on "+pa.On.Name+" from "+h.Name, pa.Grant.ChangeRef != "", e.WithoutGrants(pa.Grant.ID))
+	slices.SortStableFunc(out, Fix.order)
+	if len(out) > fixShown {
+		out, more = out[:fixShown], true
 	}
-	return out
+	return out, more
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ctlplne/datactl/internal/db"
@@ -22,13 +23,26 @@ var ErrTooLarge = errors.New("access: the source has too many principals and mem
 // ErrNotFound means the object or principal does not exist in this tenant.
 var ErrNotFound = errors.New("access: not found")
 
+// valid is the condition for facts that hold at a time. The zero time means
+// now: then only the end counts, because the clock that stamped a fact and the
+// one of this process may differ.
+func valid(at time.Time, arg string) string {
+	if at.IsZero() {
+		return "ended_at IS NULL AND " + arg + "::timestamptz IS NULL"
+	}
+	return "first_seen_at <= " + arg + " AND (ended_at IS NULL OR ended_at > " + arg + ")"
+}
+
+func timeArg(at time.Time) any {
+	if at.IsZero() {
+		return nil
+	}
+	return at
+}
+
 // LoadGraph reads the principals and memberships of a source as they were known
 // at a time. The zero time means now.
 func LoadGraph(ctx context.Context, tx db.Tx, source ids.UUID, at time.Time) (*Graph, error) {
-	now := at.IsZero()
-	if now {
-		at = time.Now().UTC()
-	}
 	var kind string
 	var collected *time.Time
 	if err := tx.QueryRow(ctx, "SELECT kind, access_at FROM sources WHERE id = $1", source.String()).Scan(&kind, &collected); err != nil {
@@ -38,7 +52,7 @@ func LoadGraph(ctx context.Context, tx db.Tx, source ids.UUID, at time.Time) (*G
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id::text, provider_id, kind, name, email, enabled, attributes, COALESCE(identity_id::text, '') FROM principals
-		WHERE source_id = $1 AND first_seen_at <= $2 AND (ended_at IS NULL OR ended_at > $2) LIMIT $3`, source.String(), at, maxFacts+1)
+		WHERE source_id = $1 AND `+valid(at, "$2")+` LIMIT $3`, source.String(), timeArg(at), maxFacts+1)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +85,7 @@ func LoadGraph(ctx context.Context, tx db.Tx, source ids.UUID, at time.Time) (*G
 		return nil, ErrTooLarge
 	}
 	erows, err := tx.Query(ctx, `SELECT id::text, member_id::text, group_id::text, inherits, condition, expires_at, change_ref, attributes, first_seen_at FROM memberships
-		WHERE source_id = $1 AND first_seen_at <= $2 AND (ended_at IS NULL OR ended_at > $2) LIMIT $3`, source.String(), at, maxFacts+1)
+		WHERE source_id = $1 AND `+valid(at, "$2")+` LIMIT $3`, source.String(), timeArg(at), maxFacts+1)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +115,9 @@ func LoadGraph(ctx context.Context, tx db.Tx, source ids.UUID, at time.Time) (*G
 	}
 	if len(ps)+len(es) > maxFacts {
 		return nil, ErrTooLarge
+	}
+	if at.IsZero() {
+		at = time.Now().UTC() // decides only which permissions have expired
 	}
 	g := NewGraph(source, kind, at, ps, es)
 	if collected != nil {
@@ -165,15 +182,12 @@ const grantColumns = `id::text, object_id::text, principal_id::text, actions, na
 
 // LoadGrants reads the grants on objects as they were known at a time.
 func LoadGrants(ctx context.Context, tx db.Tx, objects []ids.UUID, at time.Time) ([]*Grant, error) {
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
 	list := make([]string, len(objects))
 	for i, o := range objects {
 		list[i] = o.String()
 	}
-	rows, err := tx.Query(ctx, "SELECT "+grantColumns+` FROM grants WHERE object_id = ANY($1::uuid[]) AND first_seen_at <= $2 AND (ended_at IS NULL OR ended_at > $2)
-		ORDER BY id LIMIT $3`, list, at, maxFacts+1)
+	rows, err := tx.Query(ctx, "SELECT "+grantColumns+` FROM grants WHERE object_id = ANY($1::uuid[]) AND `+valid(at, "$2")+`
+		ORDER BY id LIMIT $3`, list, timeArg(at), maxFacts+1)
 	if err != nil {
 		return nil, err
 	}
@@ -242,4 +256,34 @@ func LoadEvaluator(ctx context.Context, tx db.Tx, object ids.UUID, action string
 		return nil, err
 	}
 	return NewEvaluator(g, o, action, grants), nil
+}
+
+// Evaluators prepares the answers for many objects of one graph. Objects that
+// are gone are missing in the result.
+func Evaluators(ctx context.Context, tx db.Tx, g *Graph, objects []ids.UUID, action string, at time.Time) (map[ids.UUID]*Evaluator, error) {
+	out := map[ids.UUID]*Evaluator{}
+	for chunk := range slices.Chunk(objects, reachBatch) {
+		objs, _, err := loadObjects(ctx, tx, texts(chunk))
+		if err != nil {
+			return nil, err
+		}
+		seen := map[ids.UUID]bool{}
+		var all []ids.UUID
+		for _, o := range objs {
+			for _, x := range objectIDs(o) {
+				if !seen[x] {
+					seen[x] = true
+					all = append(all, x)
+				}
+			}
+		}
+		grants, err := LoadGrants(ctx, tx, all, at)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range objs {
+			out[o.ID] = NewEvaluator(g, o, action, grants)
+		}
+	}
+	return out, nil
 }

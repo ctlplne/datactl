@@ -6,6 +6,7 @@
 package access
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -85,6 +86,7 @@ type Graph struct {
 	principals  map[ids.UUID]*Principal
 	up          map[ids.UUID][]*Edge // by member
 	down        map[ids.UUID][]*Edge // by group
+	gone        map[ids.UUID]bool    // memberships that a what-if question leaves out
 	broad       []ids.UUID           // principals that include everybody of the source
 	at          time.Time
 }
@@ -113,30 +115,33 @@ func NewGraph(source ids.UUID, kind string, at time.Time, principals []*Principa
 func (g *Graph) Principal(id ids.UUID) *Principal { return g.principals[id] }
 
 // Groups returns the direct memberships of a principal.
-func (g *Graph) Groups(id ids.UUID) []*Edge { return g.up[id] }
+func (g *Graph) Groups(id ids.UUID) []*Edge { return g.left(g.up[id]) }
 
 // Members returns the direct members of a group.
-func (g *Graph) Members(id ids.UUID) []*Edge { return g.down[id] }
+func (g *Graph) Members(id ids.UUID) []*Edge { return g.left(g.down[id]) }
 
-// Without returns the graph as it would be after memberships ended.
+func (g *Graph) left(es []*Edge) []*Edge {
+	if len(g.gone) == 0 || !slices.ContainsFunc(es, func(e *Edge) bool { return g.gone[e.ID] }) {
+		return es
+	}
+	return slices.DeleteFunc(slices.Clone(es), func(e *Edge) bool { return g.gone[e.ID] })
+}
+
+// Without returns the graph as it would be after memberships ended. It shares
+// everything else with the original, so asking hundreds of times is cheap.
 func (g *Graph) Without(edges ...ids.UUID) *Graph {
 	if len(edges) == 0 {
 		return g
 	}
 	c := *g
-	c.up, c.down = cut(g.up, edges), cut(g.down, edges)
-	return &c
-}
-
-func cut(m map[ids.UUID][]*Edge, gone []ids.UUID) map[ids.UUID][]*Edge {
-	out := make(map[ids.UUID][]*Edge, len(m))
-	for k, es := range m {
-		if slices.ContainsFunc(es, func(e *Edge) bool { return slices.Contains(gone, e.ID) }) {
-			es = slices.DeleteFunc(slices.Clone(es), func(e *Edge) bool { return slices.Contains(gone, e.ID) })
-		}
-		out[k] = es
+	c.gone = maps.Clone(g.gone)
+	if c.gone == nil {
+		c.gone = map[ids.UUID]bool{}
 	}
-	return out
+	for _, e := range edges {
+		c.gone[e] = true
+	}
+	return &c
 }
 
 // hold says how a principal comes to hold the rights of another.
@@ -167,7 +172,7 @@ func (g *Graph) reach(p ids.UUID, o *Object, r *rules) map[ids.UUID]hold {
 		cur := queue[0]
 		queue = queue[1:]
 		from := out[cur]
-		for _, e := range g.up[cur] {
+		for _, e := range g.Groups(cur) {
 			if !e.ExpiresAt.IsZero() && !e.ExpiresAt.After(g.at) {
 				continue
 			}
@@ -211,7 +216,7 @@ func (g *Graph) becomes(p ids.UUID, r *rules) map[ids.UUID][]*Edge {
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		for _, e := range g.up[cur.id] {
+		for _, e := range g.Groups(cur.id) {
 			if !e.ExpiresAt.IsZero() && !e.ExpiresAt.After(g.at) || !r.become(e) || e.Group == p {
 				continue
 			}
@@ -237,7 +242,7 @@ func (g *Graph) below(p ids.UUID, seen map[ids.UUID]bool) {
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		for _, e := range g.down[cur] {
+		for _, e := range g.Members(cur) {
 			if !seen[e.Member] {
 				seen[e.Member] = true
 				stack = append(stack, e.Member)

@@ -50,10 +50,10 @@ func ImpactOf(ctx context.Context, tx db.Tx, g *Graph, action string, rm Removal
 	who := map[ids.UUID]bool{}   // identities that may lose something
 	holds := map[ids.UUID]bool{} // principals whose rights are affected
 	objects := map[string]bool{} // objects with affected grants
-	for _, id := range rm.Memberships {
+	if len(rm.Memberships) > 0 {
 		for _, es := range g.up {
 			for _, e := range es {
-				if e.ID != id {
+				if !slices.Contains(rm.Memberships, e.ID) || g.gone[e.ID] {
 					continue
 				}
 				g.below(e.Member, who)
@@ -62,7 +62,7 @@ func ImpactOf(ctx context.Context, tx db.Tx, g *Graph, action string, rm Removal
 				for len(stack) > 0 {
 					cur := stack[len(stack)-1]
 					stack = stack[:len(stack)-1]
-					for _, up := range g.up[cur] {
+					for _, up := range g.Groups(cur) {
 						if !holds[up.Group] {
 							holds[up.Group] = true
 							stack = append(stack, up.Group)
@@ -217,4 +217,36 @@ func texts(list []ids.UUID) []string {
 		out[i] = u.String()
 	}
 	return out
+}
+
+// Describe names a principal for people.
+func Describe(p *Principal) PrincipalBrief { return brief(p) }
+
+// Path returns the path of the evaluated object.
+func (e *Evaluator) Path() string { return e.o.Path }
+
+// After returns the evaluator as it would be after a removal.
+func (e *Evaluator) After(rm Removal) *Evaluator {
+	return e.WithoutGrants(rm.Grants...).WithGraph(e.g.Without(rm.Memberships...))
+}
+
+// StateOf evaluates one principal by its ID.
+func (e *Evaluator) StateOf(id ids.UUID) State {
+	p := e.g.principals[id]
+	if p == nil {
+		return None
+	}
+	return e.For(p).State
+}
+
+// Way tells the best way of a principal in words, or nothing without one.
+func (e *Evaluator) Way(id ids.UUID) string {
+	p := e.g.principals[id]
+	if p == nil {
+		return ""
+	}
+	if a := e.For(p); len(a.Paths) > 0 {
+		return e.words(a.Paths[0])
+	}
+	return ""
 }

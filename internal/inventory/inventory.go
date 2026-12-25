@@ -6,7 +6,9 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -281,6 +283,15 @@ func resolveRemoved(ctx context.Context, tx db.Tx, source ids.UUID) error {
 // the memberships and grants that name them; unknown references are counted
 // and returned so that the scan reports them as a coverage gap.
 func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at time.Time, facts []connector.AccessFact) (dangling int64, err error) {
+	// Two collections can overlap, for example a scan and the check after a
+	// change. What an older one still holds in its hands may be gone already.
+	var superseded bool
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(access_at > $2, false) FROM sources WHERE id = $1 FOR SHARE", source.String(), at).Scan(&superseded); err != nil {
+		return 0, err
+	}
+	if superseded {
+		return 0, ErrSuperseded
+	}
 	type prow struct {
 		ID         string            `json:"id"`
 		ProviderID string            `json:"provider_id"`
@@ -327,7 +338,7 @@ func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at tim
 			SELECT $1, i.id, $2, i.provider_id, i.kind, i.name, i.email, i.enabled, i.attributes, $4, $4
 			FROM jsonb_to_recordset($3::jsonb) AS i(id uuid, provider_id text, kind text, name text, email text, enabled boolean, attributes jsonb)
 			ON CONFLICT (tenant_id, source_id, provider_id) DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, email = EXCLUDED.email,
-				enabled = EXCLUDED.enabled, attributes = EXCLUDED.attributes, last_seen_at = EXCLUDED.last_seen_at, ended_at = NULL`,
+				enabled = EXCLUDED.enabled, attributes = EXCLUDED.attributes, last_seen_at = GREATEST(p.last_seen_at, EXCLUDED.last_seen_at), ended_at = NULL`,
 			tenant.String(), source.String(), doc, at); err != nil {
 			return 0, fmt.Errorf("store principals: %w", err)
 		}
@@ -340,27 +351,53 @@ func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at tim
 	if err != nil {
 		return 0, err
 	}
+	type mrow struct {
+		ID         string            `json:"id"`
+		MemberID   string            `json:"member_id"`
+		GroupID    string            `json:"group_id"`
+		Inherits   bool              `json:"inherits"`
+		Condition  string            `json:"condition"`
+		ExpiresAt  *time.Time        `json:"expires_at"`
+		ChangeRef  string            `json:"change_ref"`
+		Attributes map[string]string `json:"attributes"`
+	}
+	edges := map[[2]string]mrow{}
 	for _, m := range members {
 		mid, gid := pid[m.Member], pid[m.Group]
 		if mid == "" || gid == "" {
 			dangling++
 			continue
 		}
-		var exp *time.Time
-		if !m.ExpiresAt.IsZero() {
-			exp = &m.ExpiresAt
+		r := mrow{ID: ids.New().String(), MemberID: mid, GroupID: gid, Inherits: m.Inherits, Condition: clean(m.Condition, 1000), ChangeRef: clean(m.ChangeRef, 4000), Attributes: cleanMap(m.Attributes)}
+		if r.Attributes == nil {
+			r.Attributes = map[string]string{}
 		}
-		attrs := cleanMap(m.Attributes)
-		if attrs == nil {
-			attrs = map[string]string{}
+		if !m.ExpiresAt.IsZero() {
+			end := m.ExpiresAt.UTC().Truncate(time.Microsecond)
+			r.ExpiresAt = &end
+		}
+		edges[[2]string{mid, gid}] = r
+	}
+	if len(edges) > 0 {
+		doc, err := json.Marshal(slices.Collect(maps.Values(edges)))
+		if err != nil {
+			return dangling, err
+		}
+		const from = ` FROM jsonb_to_recordset($3::jsonb) AS i(id uuid, member_id uuid, group_id uuid, inherits boolean, condition text, expires_at timestamptz, change_ref text, attributes jsonb)`
+		// A membership with other options is another membership. The earlier one
+		// ends and stays as history, because questions about the past depend on
+		// the options of that time.
+		if _, err := tx.Exec(ctx, `UPDATE memberships m SET ended_at = $4`+from+`
+			WHERE m.tenant_id = $1 AND m.source_id = $2 AND m.member_id = i.member_id AND m.group_id = i.group_id AND m.ended_at IS NULL AND m.last_seen_at <= $4
+			AND (m.inherits, m.condition, m.expires_at, m.change_ref, m.attributes) IS DISTINCT FROM (i.inherits, i.condition, i.expires_at, i.change_ref, i.attributes)`,
+			tenant.String(), source.String(), doc, at); err != nil {
+			return dangling, fmt.Errorf("end changed memberships: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO memberships AS m (tenant_id, id, source_id, member_id, group_id, inherits, condition, expires_at, change_ref, attributes, first_seen_at, last_seen_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$10,$11,$9,$9)
-			ON CONFLICT (tenant_id, source_id, member_id, group_id) WHERE ended_at IS NULL
-			DO UPDATE SET inherits = EXCLUDED.inherits, condition = EXCLUDED.condition, expires_at = EXCLUDED.expires_at, change_ref = EXCLUDED.change_ref,
-				attributes = EXCLUDED.attributes, last_seen_at = EXCLUDED.last_seen_at`,
-			tenant.String(), ids.New().String(), source.String(), mid, gid, m.Inherits, clean(m.Condition, 1000), exp, at, clean(m.ChangeRef, 4000), attrs); err != nil {
-			return dangling, fmt.Errorf("store membership: %w", err)
+			SELECT $1, i.id, $2, i.member_id, i.group_id, i.inherits, i.condition, i.expires_at, i.change_ref, i.attributes, $4, $4`+from+`
+			ON CONFLICT (tenant_id, source_id, member_id, group_id) WHERE ended_at IS NULL DO UPDATE SET last_seen_at = GREATEST(m.last_seen_at, EXCLUDED.last_seen_at)`,
+			tenant.String(), source.String(), doc, at); err != nil {
+			return dangling, fmt.Errorf("store memberships: %w", err)
 		}
 	}
 	type grow struct {
@@ -424,7 +461,7 @@ func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at tim
 			INSERT INTO grants AS g (tenant_id, id, source_id, object_id, principal_id, actions, native, effect, columns, condition, inherited_from, granted_by, expires_at, change_ref, attributes, fingerprint, first_seen_at, last_seen_at)
 			SELECT $1, i.id, $2, i.object_id, i.principal_id, i.actions, i.native, i.effect, i.columns, i.condition, i.inherited_from, i.granted_by, i.expires_at, i.change_ref, i.attributes, decode(i.fingerprint,'hex'), $4, $4
 			FROM jsonb_to_recordset($3::jsonb) AS i(id uuid, object_id uuid, principal_id uuid, actions text[], native text, effect text, columns text[], condition text, inherited_from uuid, granted_by text, expires_at timestamptz, change_ref text, attributes jsonb, fingerprint text)
-			ON CONFLICT (tenant_id, source_id, fingerprint) WHERE ended_at IS NULL DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at, granted_by = EXCLUDED.granted_by, expires_at = EXCLUDED.expires_at, attributes = EXCLUDED.attributes`,
+			ON CONFLICT (tenant_id, source_id, fingerprint) WHERE ended_at IS NULL DO UPDATE SET last_seen_at = GREATEST(g.last_seen_at, EXCLUDED.last_seen_at), granted_by = EXCLUDED.granted_by, expires_at = EXCLUDED.expires_at, attributes = EXCLUDED.attributes`,
 			tenant.String(), source.String(), doc, at); err != nil {
 			return dangling, fmt.Errorf("store grants: %w", err)
 		}
@@ -456,9 +493,20 @@ func idMap(ctx context.Context, tx db.Tx, table string, source ids.UUID, refs ma
 	return out, rows.Err()
 }
 
-// FinishAccess ends facts that a complete collection did not see. History
-// stays, so a past question can still be answered.
+// ErrSuperseded means that a collection which began later has already finished.
+// The older one has nothing to add.
+var ErrSuperseded = errors.New("inventory: newer permissions of this source are already stored")
+
+// FinishAccess ends facts that a complete collection did not see and records
+// its time. History stays, so a past question can still be answered.
 func FinishAccess(ctx context.Context, tx db.Tx, source ids.UUID, started time.Time) (int64, error) {
+	tag, err := tx.Exec(ctx, "UPDATE sources SET access_at = $2 WHERE id = $1 AND (access_at IS NULL OR access_at <= $2)", source.String(), started)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() == 0 {
+		return 0, ErrSuperseded
+	}
 	var n int64
 	for _, q := range []string{
 		"UPDATE grants SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",

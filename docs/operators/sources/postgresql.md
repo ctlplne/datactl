@@ -1,6 +1,6 @@
 # PostgreSQL source
 
-The `postgres` connector reads PostgreSQL 13 to 18 and, with the limits below, compatible services. It lists databases, schemas, tables, partitions, views, materialized views and foreign tables, reads the access model (roles, memberships, ACLs, row level security), and samples or streams rows. It never changes the source: every session is read-only and the connector holds no change capability.
+The `postgres` connector reads PostgreSQL 13 to 18 and, with the limits below, compatible services. It lists databases, schemas, tables, partitions, views, materialized views and foreign tables, reads the access model (roles, memberships, ACLs, row level security), and samples or streams rows. A scan never changes the source: every session is read-only. Reviewed changes to permissions use a second account that you create for them; see [Account for changes](#account-for-changes).
 
 PostgreSQL 16 is the version this connector was tested against in this repository. Versions 13 to 15, 17 and 18 are covered by version switches in the code (membership options, `MAINTAIN`, multiranges) that are not yet exercised by a test run. Treat them as expected to work, not as proven.
 
@@ -70,6 +70,23 @@ CREATE EXTENSION IF NOT EXISTS pg_stat_statements;  -- needs shared_preload_libr
 ```
 
 **Check** reads the same catalogs and one row of the first readable table.
+
+### Account for changes
+
+datactl can remove and restore memberships in roles and grants on databases, schemas, tables and columns. This is optional and needs an account of its own, which the settings `change_user` and `change_password` name. The scanning account is refused.
+
+On PostgreSQL 16 and later, run the helper script that datactl shows for the source (`GET /api/v1/sources/{id}/change-account`). It creates a schema `datactl_change` with functions that can take away only what you list in `datactl_change.allowed` and give back only what they took away themselves. The account itself cannot read data, grant anything or switch to another role.
+
+```sql
+INSERT INTO datactl_change.allowed VALUES ('role', 'finance'), ('schema', 'public');
+```
+
+Without the helper, the account needs the rights itself: admin rights on the group roles, or membership in the role that owns the tables. That is more than the helper gives. Grants that a third role passed on can only be removed in the name of that role, so the account must be able to switch to it.
+
+Two details of PostgreSQL that the plan shows:
+
+- A membership can be given by several roles. The member keeps it until all of them are taken back, so one step removes and restores all of them.
+- `REVOKE` on a table also takes the same privilege on its columns. The plan gives those back in the same transaction, because they are grants of their own.
 
 ### Removing the role
 

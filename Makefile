@@ -5,7 +5,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint fmt vet check console console-test ledgers vuln help
+.PHONY: all build test race lint fmt vet check console console-test ledgers vuln secrets help
 
 all: build
 
@@ -43,4 +43,7 @@ console: ## Build the web console into web/dist
 console-test: ## Type check, lint and unit test the console
 	cd web && npm run check
 
-check: lint test ledgers ## The pre-push gate
+secrets: ## Look for credentials in the history of this branch, as CI does
+	$(GO) run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner --log-opts=HEAD .
+
+check: lint test ledgers secrets ## The pre-push gate

@@ -260,11 +260,13 @@ func TestAccessChangeRefRevokesExactlyThatGrant(t *testing.T) {
 	x = index(t, accessAll(t, s, connector.Scope{}))
 	for _, m := range x.members {
 		if m.Group == x.pid(a) && m.Member == x.pid(b) {
-			var ref struct{ Role, Member, Grantor string }
+			// The handle names the membership as a whole; TestMembershipGivenTwice
+			// covers one that several roles gave.
+			var ref struct{ Role, Member string }
 			if err := json.Unmarshal([]byte(m.ChangeRef), &ref); err != nil {
 				t.Fatal(err)
 			}
-			e.exec("REVOKE " + pgx.Identifier{ref.Role}.Sanitize() + " FROM " + pgx.Identifier{ref.Member}.Sanitize() + " GRANTED BY " + pgx.Identifier{ref.Grantor}.Sanitize())
+			e.exec("REVOKE " + pgx.Identifier{ref.Role}.Sanitize() + " FROM " + pgx.Identifier{ref.Member}.Sanitize())
 		}
 	}
 	if e.query1(`SELECT pg_has_role($1, $2, 'MEMBER')::text`, b, a) != "false" {

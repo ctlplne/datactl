@@ -112,6 +112,7 @@ type run struct {
 	counts Counts
 	lookup crypto.Key
 	last   time.Time
+	quiet  bool // collects outside a scan, so there is no scan to report to
 }
 
 // kept are the counts that the stored rows cannot give back. They are saved
@@ -242,22 +243,68 @@ func (x *Executor) Connect(ctx context.Context, tenant ids.UUID, src Source) (co
 	if !ok {
 		return nil, nil, jobs.Permanent(&jobs.Coded{Code: "unknown_connector", Text: "this version has no connector for " + src.Kind})
 	}
-	policy := netx.NewPolicy()
-	policy.Observe(x.Observe)
-	cfg := connector.Config{SourceID: ids.Format("src", src.ID), Settings: src.Settings, Budget: src.Budget, Net: policy, Secrets: x.secrets(tenant, src)}
-	rules, err := c.Endpoints(cfg)
+	cfg, err := x.config(tenant, src, c, "source")
 	if err != nil {
-		return nil, nil, jobs.Permanent(&jobs.Coded{Code: "invalid_settings", Text: err.Error()})
+		return nil, nil, err
 	}
-	for i := range rules {
-		rules[i].Purpose = "source " + cfg.SourceID
-	}
-	policy.Set(rules)
 	s, err := c.Open(ctx, cfg)
 	if err != nil {
 		return nil, nil, classifyError(err)
 	}
 	return s, c, nil
+}
+
+func (x *Executor) config(tenant ids.UUID, src Source, c connector.Connector, purpose string) (connector.Config, error) {
+	policy := netx.NewPolicy()
+	policy.Observe(x.Observe)
+	cfg := connector.Config{SourceID: ids.Format("src", src.ID), Settings: src.Settings, Budget: src.Budget, Net: policy, Secrets: x.secrets(tenant, src)}
+	rules, err := c.Endpoints(cfg)
+	if err != nil {
+		return cfg, jobs.Permanent(&jobs.Coded{Code: "invalid_settings", Text: err.Error()})
+	}
+	for i := range rules {
+		rules[i].Purpose = purpose + " " + cfg.SourceID
+	}
+	policy.Set(rules)
+	return cfg, nil
+}
+
+// ErrNoChanger means that a source cannot be changed: its connector does not
+// support it, or no account for changes is configured.
+var ErrNoChanger = errors.New("scan: this source has no account for changes")
+
+// ConnectChanger opens a session with the account that makes reviewed changes.
+// Only the change contract calls it.
+func (x *Executor) ConnectChanger(ctx context.Context, tenant ids.UUID, src Source) (connector.Changer, error) {
+	c, ok := connector.Lookup(src.Kind)
+	if !ok {
+		return nil, ErrNoChanger
+	}
+	o, ok := c.(connector.ChangeOpener)
+	if !ok || src.Settings["change_user"] == "" {
+		return nil, ErrNoChanger
+	}
+	cfg, err := x.config(tenant, src, c, "change of source")
+	if err != nil {
+		return nil, err
+	}
+	return o.OpenChanger(ctx, cfg)
+}
+
+// CollectAccess reads the permissions of a source with the identity that scans
+// and stores them. It returns the time they carry.
+func (x *Executor) CollectAccess(ctx context.Context, tenant, source ids.UUID) (time.Time, error) {
+	src := Source{ID: source}
+	if err := x.DB.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error { return LoadSource(ctx, tx, &src) }); err != nil {
+		return time.Time{}, err
+	}
+	s, _, err := x.Connect(ctx, tenant, src)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer s.Close()
+	r := &run{x: x, tenant: tenant, src: src, counts: Counts{Inspected: map[string]int64{}, Unreadable: map[string]int64{}}, quiet: true}
+	return r.collect(ctx, s)
 }
 
 func (x *Executor) secrets(tenant ids.UUID, src Source) func(context.Context, string) (string, error) {
@@ -378,15 +425,30 @@ func (r *run) discover(ctx context.Context, s connector.Session) error {
 }
 
 func (r *run) access(ctx context.Context, s connector.Session) error {
-	ar, ok := s.(connector.AccessReader)
-	r.counts.AccessSupported = ok
-	if !ok {
+	if _, ok := s.(connector.AccessReader); !ok {
 		return nil
+	}
+	r.counts.AccessSupported = true
+	_, err := r.collect(ctx, s)
+	return err
+}
+
+// collect reads all permissions once.
+func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, error) {
+	ar, ok := s.(connector.AccessReader)
+	if !ok {
+		return time.Time{}, jobs.Permanent(&jobs.Coded{Code: "access_unsupported", Text: "this connector does not read permissions"})
 	}
 	// Permissions are always collected from the beginning, with a time of their
 	// own. A grant that an interrupted attempt saw and that was revoked before
 	// this one must end here.
-	at := r.x.stamp()
+	var at time.Time
+	if err := r.x.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) (err error) {
+		at, err = r.x.Clock(ctx, tx)
+		return err
+	}); err != nil {
+		return at, err
+	}
 	r.counts.Dangling = 0
 	var batch []connector.AccessFact
 	flush := func() error {
@@ -399,6 +461,9 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 				return err
 			}
 			r.counts.Dangling += n
+			if r.quiet {
+				return nil
+			}
 			return r.heartbeat(ctx, tx, "")
 		})
 		batch = batch[:0]
@@ -422,21 +487,37 @@ func (r *run) access(ctx context.Context, s connector.Session) error {
 	if err == nil {
 		err = flush()
 	}
-	if err != nil {
-		return classifyError(err)
-	}
-	return r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
-		if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, at); err != nil {
-			return err
-		}
-		if r.x.AfterAccess != nil {
-			if err := r.x.AfterAccess(ctx, tx, r.tenant, r.src.ID); err != nil {
+	if err == nil {
+		err = r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+			if _, err := inventory.FinishAccess(ctx, tx, r.src.ID, at); err != nil {
 				return err
 			}
-		}
-		_, err := tx.Exec(ctx, "UPDATE sources SET access_at = $1 WHERE id = $2", at, r.src.ID.String())
-		return err
-	})
+			if r.x.AfterAccess != nil {
+				return r.x.AfterAccess(ctx, tx, r.tenant, r.src.ID)
+			}
+			return nil
+		})
+	}
+	if errors.Is(err, inventory.ErrSuperseded) {
+		// Somebody who began later is done already. Their facts are newer.
+		return at, r.x.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+			return tx.QueryRow(ctx, "SELECT access_at FROM sources WHERE id = $1", r.src.ID.String()).Scan(&at)
+		})
+	}
+	if err != nil {
+		return at, classifyError(err)
+	}
+	return at, nil
+}
+
+// Clock reads the time of the database. Collections on different hosts are put
+// in order by it, and their own clocks may disagree.
+func (x *Executor) Clock(ctx context.Context, tx db.Tx) (at time.Time, err error) {
+	if x.Now != nil {
+		return x.stamp(), nil
+	}
+	err = tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&at)
+	return at.UTC(), err
 }
 
 func (r *run) content(ctx context.Context, s connector.Session) error {
