@@ -145,7 +145,8 @@ test.describe.serial("a reader through nested groups, to a verified change", () 
       await confirmStepUp(p, person("approver"));
       // Until the check, nothing says verified.
       await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
-      await expect(p.getByText("Verified").first()).toBeVisible({ timeout: 120_000 });
+      // Exactly this word: until the check, the page says that this is not verified.
+      await expect(p.getByText("Verified", { exact: true }).first()).toBeVisible({ timeout: 120_000 });
       await expect(p.getByText(/accesses ended as planned/)).toBeVisible();
       await expect(p.getByText("Confirmed by a fresh look").first()).toBeVisible();
       await axeScan(p, "change, verified");
@@ -183,7 +184,8 @@ test.describe.serial("a reader through nested groups, to a verified change", () 
       await p.getByRole("button", { name: "Run it" }).click();
       await p.getByRole("dialog", { name: "Run this change now?" }).getByRole("button", { name: "Run it" }).click();
       await confirmStepUp(p, person("approver"));
-      await expect(p.getByText("Verified").first()).toBeVisible({ timeout: 120_000 });
+      // Exactly this word: until the check, the page says that this is not verified.
+      await expect(p.getByText("Verified", { exact: true }).first()).toBeVisible({ timeout: 120_000 });
     });
     const est = readState().estate;
     const out = execFileSync(est.psql, [est.adminDsn, "-At", "-c", "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles g ON g.oid=m.member WHERE r.rolname='grp_finance_reporting' AND g.rolname='grp_support_tools'"]).toString().trim();

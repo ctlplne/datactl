@@ -130,16 +130,16 @@ test.describe.serial("single sign-on in the console", () => {
     await expect(page.getByText("Not found").or(page.getByText(/could not be found|not found/i)).first()).toBeVisible();
     await page.goto("/settings/sign-in");
     const row2 = page.getByRole("row", { name: /Halden sign-in/ });
-    await expect(row2.getByText("Tested")).toBeVisible();
+    await expect(row2.getByText("Tested", { exact: true })).toBeVisible();
     await row2.getByRole("button", { name: "Activate" }).click();
     await confirmStepUp(page, person("admin"));
-    await expect(row2.getByText("Active")).toBeVisible();
+    await expect(row2.getByText("Active", { exact: true })).toBeVisible();
     await row2.getByRole("button", { name: "Disable" }).click();
     const c = page.getByRole("dialog", { name: "Disable Halden sign-in?" });
     await expect(c).toBeVisible();
     await c.getByRole("button", { name: "Disable" }).click();
     await confirmStepUp(page, person("admin"));
-    await expect(row2.getByText("Disabled")).toBeVisible();
+    await expect(row2.getByText("Disabled", { exact: true })).toBeVisible();
   });
 
   test("the mapping of groups to roles is previewed and saved", async () => {
@@ -186,7 +186,7 @@ test.describe.serial("single sign-on in the console", () => {
     await page.goto("/settings/sign-in");
     await page.getByRole("row", { name: /Halden sign-in/ }).getByRole("button", { name: "Activate" }).click();
     await confirmStepUp(page, person("admin"));
-    await expect(page.getByRole("row", { name: /Halden sign-in/ }).getByText("Active")).toBeVisible();
+    await expect(page.getByRole("row", { name: /Halden sign-in/ }).getByText("Active", { exact: true })).toBeVisible();
 
     const fresh = await browser.newContext({ baseURL: page.url().split("/settings")[0], viewport: { width: 390, height: 844 } });
     const p = await fresh.newPage();

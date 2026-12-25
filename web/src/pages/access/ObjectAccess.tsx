@@ -46,7 +46,7 @@ export function ObjectAccess({ objectId }: { objectId: string }) {
           <Link to={`/explore/objects/${objectId}/access/${encodeURIComponent(r.principal.id)}?action=${action}`} className="font-medium text-primary underline-offset-2 hover:underline">
             {r.principal.name}
           </Link>
-          <p className="text-caption text-muted-foreground">{r.principal.kind}{r.principal.email ? ` · ${r.principal.email}` : ""}</p>
+          <p className="text-caption text-muted-foreground">{labelFor("oa.kind", r.principal.kind)}{r.principal.email ? ` · ${r.principal.email}` : ""}</p>
         </div>
       ),
     },
@@ -75,7 +75,7 @@ export function ObjectAccess({ objectId }: { objectId: string }) {
           <Field label={t("oa.filter.kind")}>{(p) => <Input {...p} value={kind} onChange={(e) => set("kind", e.target.value)} />}</Field>
           {info ? (
             <p className="text-data text-muted-foreground sm:col-span-3">
-              {Object.entries(info.counts).map(([k, n]) => `${n} ${labelFor("oa.state", k).toLowerCase()}`).join(" · ")}
+              {Object.entries(info.counts).map(([k, n]) => (k.startsWith("kind.") ? `${labelFor("oa.kind", k.slice(5))}: ${n}` : `${n} ${labelFor("oa.state", k).toLowerCase()}`)).join(" · ")}
             </p>
           ) : null}
         </form>
