@@ -112,6 +112,9 @@ func (s *Service) Take(ctx context.Context, p *authn.Principal, id ids.UUID, ove
 		if err := s.event(ctx, tx, p.Tenant, id, p.ID, name, note, nil); err != nil {
 			return err
 		}
+		if err := s.tellRooms(ctx, tx, p.Tenant, c, "acknowledge", fmt.Sprintf("r%d/taken", c.round), "Somebody has taken it."); err != nil {
+			return err
+		}
 		if name == "taken_over" && !before.IsNil() && before != p.ID {
 			if _, err := s.tell(ctx, tx, p.Tenant, before, "all", nil, c.note(fmt.Sprintf("r%d/over/%d", c.round, now.Unix()), headline[c.kind], p.Name+" has taken this case over from you.")); err != nil {
 				return err
@@ -206,6 +209,9 @@ func (s *Service) Close(ctx context.Context, p *authn.Principal, id ids.UUID, no
 		}
 		now := s.now()
 		if _, err := tx.Exec(ctx, "UPDATE cases SET state = 'closed', closed_at = $1, closed_by = $2, close_note = $3, next_at = NULL, answer_by = NULL WHERE id = $4", now, p.ID.String(), strings.TrimSpace(note), id.String()); err != nil {
+			return err
+		}
+		if err := s.tellRooms(ctx, tx, p.Tenant, c, "resolve", fmt.Sprintf("r%d/closed", c.round), "A person has closed it."); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, p.Tenant, id, p.ID, "closed", strings.TrimSpace(note), nil)
@@ -470,7 +476,7 @@ func (s *Service) Undelivered(ctx context.Context, tx db.Tx, tenant, id, user id
 	if err := s.event(ctx, tx, tenant, id, ids.Nil, "not_delivered", clip(reason, 300), map[string]any{"user": ids.Format("usr", user), "channel": channel}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE case_asked SET channels = array_remove(channels, $1) WHERE case_id = $2 AND user_id = $3 AND round = $4", channel, id.String(), user.String(), c.round); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE case_asked SET channels = array_remove(channels, $1), failed = array_append(array_remove(failed, $1), $1) WHERE case_id = $2 AND user_id = $3 AND round = $4", channel, id.String(), user.String(), c.round); err != nil {
 		return err
 	}
 	if c.state != "open" || c.assignee != user {

@@ -55,6 +55,7 @@ type Case struct {
 	Mine        bool       `json:"mine" doc:"You are the one who is expected to act"`
 	CanTake     bool       `json:"can_take"`
 	Asked       []Asked    `json:"asked,omitempty"`
+	Deliveries  []Told     `json:"deliveries,omitempty"`
 	Links       []Link     `json:"links,omitempty"`
 	Events      []Event    `json:"events,omitempty"`
 	Plan        *Plan      `json:"plan,omitempty"`
@@ -267,8 +268,17 @@ func (s *Service) Get(ctx context.Context, p *authn.Principal, id ids.UUID) (*Ca
 			}
 			c.Events = append(c.Events, e)
 		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if s.Messenger != nil {
+			if c.Deliveries, err = s.Messenger.Told(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		out = c
-		return rows.Err()
+		return nil
 	})
 	return out, err
 }
@@ -511,6 +521,28 @@ func (s *Service) Register(a *api.API) {
 				return nil, err
 			}
 			return &body[api.Page[PlanVersion]]{api.PageOf(list, 100, func(PlanVersion) string { return "" })}, nil
+		})
+	api.Register(a, api.Op{ID: "list-case-rooms", Method: http.MethodGet, Path: "/api/v1/case-rooms", Tag: tag, Permission: authz.CasesRead, Scoped: true, Summary: "List team channels that hear about cases"},
+		func(ctx context.Context, p *authn.Principal, _ *struct{}) (*body[api.Page[Room]], error) {
+			list, err := s.Rooms(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			return &body[api.Page[Room]]{api.PageOf(list, 200, func(Room) string { return "" })}, nil
+		})
+	type roomIn struct {
+		Channel string `path:"channel" maxLength:"40"`
+		Body    struct {
+			MinSeverity string `json:"min_severity" enum:"critical,high,medium,low," doc:"Empty stops the messages"`
+		}
+	}
+	api.Register(a, api.Op{ID: "set-case-room", Method: http.MethodPut, Path: "/api/v1/case-rooms/{channel}", Tag: tag, Permission: authz.CasesManage, Summary: "Have a team channel hear about cases", Description: "A message to a team never counts as having asked a person. A paging service is told when a case is taken and when it is solved."},
+		func(ctx context.Context, p *authn.Principal, in *roomIn) (*body[api.Page[Room]], error) {
+			list, err := s.SetRoom(ctx, p, in.Channel, in.Body.MinSeverity)
+			if err != nil {
+				return nil, err
+			}
+			return &body[api.Page[Room]]{api.PageOf(list, 200, func(Room) string { return "" })}, nil
 		})
 	api.Register(a, api.Op{ID: "list-case-rules", Method: http.MethodGet, Path: "/api/v1/case-rules", Tag: tag, Permission: authz.CasesRead, Scoped: true, Summary: "List the rules that open cases"},
 		func(ctx context.Context, p *authn.Principal, _ *struct{}) (*body[api.Page[Rule]], error) {

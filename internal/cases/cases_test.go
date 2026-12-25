@@ -66,6 +66,17 @@ func (o *office) Ways(_ context.Context, _ db.Tx, _, user ids.UUID) ([]cases.Way
 	return out, nil
 }
 
+func (o *office) Room(_ context.Context, _ db.Tx, channel ids.UUID) (string, error) {
+	for n, id := range o.chans {
+		if id == channel {
+			return n, nil
+		}
+	}
+	return "", cases.ErrNotFound
+}
+
+func (o *office) Told(context.Context, db.Tx, ids.UUID) ([]cases.Told, error) { return nil, nil }
+
 func (o *office) Send(_ context.Context, _ db.Tx, _, user, channel ids.UUID, n cases.Note) error {
 	p := post{user: o.w.email(user), Note: n}
 	for name, id := range o.chans {

@@ -650,6 +650,9 @@ func (s *Service) solved(ctx context.Context, tx db.Tx, tenant ids.UUID, c *row)
 	if err := s.informHolder(ctx, tx, tenant, c, fmt.Sprintf("r%d/verified", c.round), "A fresh look shows that the problem is gone. The case is closed."); err != nil {
 		return err
 	}
+	if err := s.tellRooms(ctx, tx, tenant, c, "resolve", fmt.Sprintf("r%d/closed", c.round), "A fresh look shows that the problem is gone."); err != nil {
+		return err
+	}
 	return audit.Append(ctx, tx, tenant, audit.Event{Actor: audit.System, Action: "case.verified", Outcome: audit.Success, Target: target(c.id)})
 }
 

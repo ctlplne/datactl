@@ -69,6 +69,7 @@ CREATE TABLE datactl.case_asked (
   round      integer NOT NULL DEFAULT 0,   -- how often the case had been reopened
   at         timestamptz NOT NULL,
   channels   text[] NOT NULL DEFAULT '{}', -- where the person was told, besides the inbox
+  failed     text[] NOT NULL DEFAULT '{}', -- where that turned out to be impossible
   PRIMARY KEY (tenant_id, case_id, user_id, round),
   FOREIGN KEY (tenant_id, case_id) REFERENCES datactl.cases ON DELETE CASCADE
 );
@@ -117,6 +118,18 @@ CREATE TABLE datactl.case_plans (
   PRIMARY KEY (tenant_id, severity, version)
 );
 CALL datactl.protect('datactl.case_plans', 'tenant_id', 'SELECT, INSERT');
+
+-- Shared channels, such as a team room or a paging service, that hear about
+-- cases from a severity on.
+CREATE TABLE datactl.case_rooms (
+  tenant_id     uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
+  channel_id    uuid NOT NULL,
+  min_severity  text NOT NULL CHECK (min_severity IN ('critical','high','medium','low')),
+  updated_by    uuid NOT NULL,
+  updated_at    timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, channel_id)
+);
+CALL datactl.protect('datactl.case_rooms');
 
 CREATE TABLE datactl.case_rules (
   tenant_id   uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,

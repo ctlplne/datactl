@@ -15,7 +15,7 @@ Escalation rests on rows, not on timers. Each open case stores when its next ste
 
 The second person is told on a channel that the first one did not use, when there is one. When a message can never arrive, the next step starts immediately.
 
-An open case keeps the plan it started with. A new plan that gives people less time starts a day later at the earliest, and the people concerned are told.
+An open case keeps the plan it started with. A new plan that gives people less time starts a day later at the earliest, and the people concerned are told. While nobody has accepted a responsibility, there is nobody to warn and it starts at once.
 
 Messages that leave datactl name the kind of problem, the case number and the deadline in the reader's time zone. They never name objects, people or values. The link leads to those.
 

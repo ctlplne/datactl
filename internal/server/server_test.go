@@ -111,7 +111,8 @@ func TestAccessOfEveryOperation(t *testing.T) {
 		}
 	}
 	slices.Sort(public)
-	want := []string{"accept-invite", "claim-installation", "get-installation", "sign-in"}
+	// confirm-notify-receipt is signed with the channel's shared secret instead of a sign-in.
+	want := []string{"accept-invite", "claim-installation", "confirm-notify-receipt", "get-installation", "sign-in"}
 	if !slices.Equal(public, want) {
 		t.Fatalf("public operations are %v, want %v", public, want)
 	}

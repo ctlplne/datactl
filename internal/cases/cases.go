@@ -58,6 +58,7 @@ type Note struct {
 	Severity  string
 	Case      ids.UUID
 	ExpiresAt time.Time
+	Event     string // for a paging service: notify, acknowledge or resolve
 }
 
 // Way is a channel on which a person can be reached besides the inbox.
@@ -72,6 +73,20 @@ type Messenger interface {
 	Ways(ctx context.Context, tx db.Tx, tenant, user ids.UUID) ([]Way, error)
 	// Send puts a note in the person's inbox, or on a channel when it is set.
 	Send(ctx context.Context, tx db.Tx, tenant, user, channel ids.UUID, n Note) error
+	// Room names a shared channel. Send reaches it without a user.
+	Room(ctx context.Context, tx db.Tx, channel ids.UUID) (string, error)
+	// Told lists what was sent about a case and how far each message got.
+	Told(ctx context.Context, tx db.Tx, c ids.UUID) ([]Told, error)
+}
+
+// Told is one message about a case.
+type Told struct {
+	Name    string    `json:"name,omitempty" doc:"The person; empty for a team channel"`
+	Channel string    `json:"channel" doc:"inbox or the name of a channel"`
+	Subject string    `json:"subject"`
+	State   string    `json:"state" enum:"queued,accepted,delivered,read,failed,expired" doc:"accepted means that the mail server or service took it. Only read means that the person has seen it."`
+	At      time.Time `json:"at"`
+	Problem string    `json:"problem,omitempty"`
 }
 
 // Service runs cases.
@@ -447,6 +462,26 @@ func (s *Service) tell(ctx context.Context, tx db.Tx, tenant, user ids.UUID, cha
 	return out, nil
 }
 
+// tellRooms posts about a case where a team listens. That never counts as
+// having asked a person.
+func (s *Service) tellRooms(ctx context.Context, tx db.Tx, tenant ids.UUID, c *row, event, key, body string) error {
+	if s.Messenger == nil {
+		return nil
+	}
+	rooms, err := people(ctx, tx, `SELECT channel_id::text FROM case_rooms WHERE array_position(ARRAY['critical','high','medium','low'], min_severity) >= array_position(ARRAY['critical','high','medium','low'], $1) ORDER BY channel_id`, c.severity)
+	if err != nil {
+		return err
+	}
+	for _, r := range rooms {
+		n := c.note(key, headline[c.kind], body)
+		n.Event = event
+		if err := s.Messenger.Send(ctx, tx, tenant, ids.Nil, r, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // note writes about a case in words that are safe outside datactl. Names of
 // objects and people stay inside; the link leads to them.
 func (c *row) note(key, subject, body string) Note {
@@ -617,6 +652,13 @@ func (s *Service) escalate(ctx context.Context, tx db.Tx, tenant ids.UUID, c *ro
 		if _, err := tx.Exec(ctx, "UPDATE cases SET step = $1, assignee = $2, asked_role = $3, next_at = $4, answer_by = $4 WHERE id = $5", c.step, c.assignee.String(), list[0].role, next, c.id.String()); err != nil {
 			return err
 		}
+		body := "The " + list[0].role + " is asked to take it."
+		if list[0].role == "named" {
+			body = "A named person is asked to take it."
+		}
+		if err := s.tellRooms(ctx, tx, tenant, c, "notify", fmt.Sprintf("r%d/s%d/%d", c.round, c.step, now.Unix()), body); err != nil {
+			return err
+		}
 		return s.event(ctx, tx, tenant, c.id, ids.Nil, "asked", strings.Join(skipped, ", "), map[string]any{"step": c.step + 1, "people": names, "role": list[0].role, "answer_by": next.Format(time.RFC3339)})
 	}
 	// Nobody at all. The overview shows such cases, and they are tried again.
@@ -624,12 +666,16 @@ func (s *Service) escalate(ctx context.Context, tx db.Tx, tenant ids.UUID, c *ro
 	if _, err := tx.Exec(ctx, "UPDATE cases SET step = $1, assignee = NULL, asked_role = '', next_at = $2, answer_by = NULL WHERE id = $3", c.step, again, c.id.String()); err != nil {
 		return err
 	}
+	if err := s.tellRooms(ctx, tx, tenant, c, "notify", fmt.Sprintf("r%d/nobody/%d", c.round, now.Unix()), "Nobody could be asked. Somebody has to pick it up."); err != nil {
+		return err
+	}
 	return s.event(ctx, tx, tenant, c.id, ids.Nil, "nobody", "Nobody could be asked: "+strings.Join(skipped, ", ")+".", nil)
 }
 
 func (s *Service) usedChannels(ctx context.Context, tx db.Tx, c *row) ([]string, error) {
 	var out []string
-	err := tx.QueryRow(ctx, "SELECT COALESCE(array_agg(DISTINCT x), '{}') FROM case_asked a, unnest(a.channels) x WHERE a.case_id = $1 AND a.round = $2", c.id.String(), c.round).Scan(&out)
+	// A channel that failed one person will most likely fail the next one too.
+	err := tx.QueryRow(ctx, "SELECT COALESCE(array_agg(DISTINCT x), '{}') FROM case_asked a, unnest(a.channels || a.failed) x WHERE a.case_id = $1 AND a.round = $2", c.id.String(), c.round).Scan(&out)
 	return out, err
 }
 

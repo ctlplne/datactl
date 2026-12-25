@@ -27,7 +27,7 @@ The escalation plan for each severity says who is asked and how long they have. 
 | Medium | Owner and custodian, 2 days | Deputy, 2 days | Managers, every 2 days | 2 weeks |
 | Low | Owner and custodian, 7 days | Deputy and managers, every 7 days | | 30 days |
 
-If a role is not filled or the person is away, the next step starts at once. You can add working hours, a time zone and holidays, so that a deadline does not run at night. A plan that gives people less time starts a day after you save it, and they are told. Cases that are already open keep their plan.
+If a role is not filled or the person is away, the next step starts at once. You can add working hours, a time zone and holidays, so that a deadline does not run at night. A plan that gives people less time starts a day after you save it, and they are told. Only while nobody has accepted a responsibility yet does it start at once. Cases that are already open keep their plan.
 
 ## Working on a case
 
@@ -53,4 +53,8 @@ You can hand a case to somebody else, who then has to take it. If you cannot fix
 
 ## When messages do not arrive
 
-Every message and how far it got is listed in the case. If the only channel of a person fails for good, the next person is asked at once. Add a second channel for everybody who is on call: datactl tells the next person on a channel that the first one did not use.
+Every message and how far it got is listed in the case: accepted by the mail server is not the same as read by the person. If the only channel of a person fails for good, the next person is asked at once. Add a second channel for everybody who is on call: datactl tells the next person on a channel that the first one did not use. [Notifications](notifications.md) explains how to set up channels.
+
+## Telling a team
+
+A shared channel, such as a Slack room or a paging service, can hear about cases from a severity on (`PUT /api/v1/case-rooms/{channel}`). That is extra. It never counts as having asked a person, and nobody can take a case there. A paging service sees the incident as triggered when the case opens, acknowledged when somebody takes it, and resolved when it is solved.

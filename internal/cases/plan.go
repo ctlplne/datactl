@@ -264,7 +264,8 @@ const notice = 24 * time.Hour
 
 // SetPlan stores the next plan for a severity. Whoever gets less time hears
 // about it first: such a plan starts a day later at the earliest, and never
-// changes a case that is already open.
+// changes a case that is already open. While nobody answers for anything yet,
+// there is nobody to warn, and it starts at once.
 func (s *Service) SetPlan(ctx context.Context, p *authn.Principal, severity string, plan Plan, from *time.Time) ([]PlanVersion, error) {
 	if !slices.Contains(Severities, severity) {
 		return nil, fmt.Errorf("%w: unknown severity", ErrInvalid)
@@ -289,7 +290,11 @@ func (s *Service) SetPlan(ctx context.Context, p *authn.Principal, severity stri
 			start = from.UTC().Truncate(time.Microsecond)
 		}
 		less := plan.shorter(&old)
-		if len(less) > 0 && start.Before(now.Add(notice)) {
+		told, err := s.stewards(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if len(less) > 0 && len(told) > 0 && start.Before(now.Add(notice)) {
 			start = now.Add(notice)
 		}
 		raw, err := json.Marshal(plan)
@@ -302,11 +307,7 @@ func (s *Service) SetPlan(ctx context.Context, p *authn.Principal, severity stri
 			return err
 		}
 		if len(less) > 0 {
-			people, err := s.stewards(ctx, tx)
-			if err != nil {
-				return err
-			}
-			for _, u := range people {
+			for _, u := range told {
 				if _, err := s.tell(ctx, tx, p.Tenant, u, "inbox", nil, Note{Key: "plan/" + severity + "/" + start.Format(time.RFC3339), Subject: "Less time for " + severity + " cases from " + start.Format("2 January 2006 15:04 MST"),
 					Text: "From then on, new " + severity + " cases give you " + strings.Join(less, " and ") + ". Cases that are open now keep their deadlines.", Link: "/cases/plans", Severity: "medium"}); err != nil {
 					return err
@@ -319,6 +320,82 @@ func (s *Service) SetPlan(ctx context.Context, p *authn.Principal, severity stri
 		return nil, err
 	}
 	return s.Plans(ctx, p)
+}
+
+// Room is a shared channel that hears about cases.
+type Room struct {
+	Channel     string `json:"channel_id"`
+	Name        string `json:"name"`
+	MinSeverity string `json:"min_severity" enum:"critical,high,medium,low"`
+}
+
+// Rooms lists the shared channels that hear about cases.
+func (s *Service) Rooms(ctx context.Context, p *authn.Principal) ([]Room, error) {
+	out := []Room{}
+	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT channel_id::text, min_severity FROM case_rooms ORDER BY channel_id LIMIT 200")
+		if err != nil {
+			return err
+		}
+		var list []ids.UUID
+		for rows.Next() {
+			var r Room
+			var id string
+			if err := rows.Scan(&id, &r.MinSeverity); err != nil {
+				rows.Close()
+				return err
+			}
+			u, err := ids.ParseUUID(id)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			r.Channel = ids.Format("ntc", u)
+			out, list = append(out, r), append(list, u)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i, u := range list {
+			if out[i].Name, err = s.Messenger.Room(ctx, tx, u); err != nil {
+				out[i].Name = "no longer available"
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// SetRoom has a shared channel hear about cases from a severity on. An empty
+// severity ends that.
+func (s *Service) SetRoom(ctx context.Context, p *authn.Principal, channel, severity string) ([]Room, error) {
+	u, err := ids.Parse("ntc", channel)
+	if err != nil {
+		return nil, err
+	}
+	err = s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		if !p.Access.Can(authz.CasesManage) {
+			return ErrForbidden
+		}
+		if severity == "" {
+			_, err = tx.Exec(ctx, "DELETE FROM case_rooms WHERE channel_id = $1", u.String())
+		} else {
+			if _, err := s.Messenger.Room(ctx, tx, u); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, "INSERT INTO case_rooms (tenant_id, channel_id, min_severity, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant_id, channel_id) DO UPDATE SET min_severity = EXCLUDED.min_severity, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at",
+				p.Tenant.String(), u.String(), severity, p.ID.String(), s.now())
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "case_room.set", Outcome: audit.Success, Target: audit.Target{Type: "notify_channel", ID: channel}, Detail: map[string]any{"min_severity": severity}})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Rooms(ctx, p)
 }
 
 // stewards lists everybody who can be asked because of a responsibility.
