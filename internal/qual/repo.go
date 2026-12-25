@@ -23,13 +23,15 @@ type repository struct {
 	steps       map[string]bool   // "scenario/step"
 	operations  map[string]bool
 	routes      map[string]bool
+	parents     map[string]bool // routes ending in /* whose parts are routes of their own
 	commands    map[string]bool
 	binaries    map[string]bool
 	sourcePages []string
 }
 
 var (
-	routeRE    = regexp.MustCompile(`<Route (?:path="([^"]+)"|(index))`)
+	routeRE    = regexp.MustCompile(`<Route (?:path="([^"]+)"|(index))(?: element=\{<(\w+))?`)
+	importRE   = regexp.MustCompile(`(?m)^(?:import \{([^}]*)\} from "((?:\./|@/pages/)[^"]+)"|const \w+ = page\(\(\) => import\("([^"]+)"\), "(\w+)"\))`)
 	commandRE  = regexp.MustCompile(`\{name: "([a-z][a-z-]*)", summary`)
 	stepRE     = regexp.MustCompile(`\.step\("([a-z][a-z-]*)"`)
 	scenarioRE = regexp.MustCompile(`(?m)^\t"([a-z-]+)":\s+[a-zA-Z]+,$`)
@@ -37,7 +39,7 @@ var (
 
 func scanRepo(root string) (*repository, error) {
 	r := &repository{root: root, tests: map[string]string{}, steps: map[string]bool{}, operations: map[string]bool{},
-		routes: map[string]bool{}, commands: map[string]bool{}, binaries: map[string]bool{}}
+		routes: map[string]bool{}, parents: map[string]bool{}, commands: map[string]bool{}, binaries: map[string]bool{}}
 	for _, step := range []func() error{r.scanTests, r.scanAPI, r.scanConsole, r.scanCommands, r.scanTrial} {
 		if err := step(); err != nil {
 			return nil, err
@@ -140,17 +142,51 @@ func (r *repository) scanAPI() error {
 	return nil
 }
 
-func (r *repository) scanConsole() error {
-	text, err := r.read("web/src/App.tsx")
-	for _, m := range routeRE.FindAllStringSubmatch(text, -1) {
-		switch {
-		case m[2] != "":
-			r.routes["/"] = true
-		case m[1] != "*": // the page for unknown addresses
-			r.routes[path.Join("/", m[1])] = true
+func (r *repository) scanConsole() error { return r.scanRoutes("web/src/App.tsx", "/") }
+
+// scanRoutes reads the routes of a page. A route that ends in /* hands the rest
+// of the address to a component, whose own routes are read too.
+func (r *repository) scanRoutes(file, at string) error {
+	text, err := r.read(file)
+	if err != nil {
+		return err
+	}
+	from := map[string]string{} // component to file
+	for _, m := range importRE.FindAllStringSubmatch(text, -1) {
+		for name := range strings.SplitSeq(m[1]+m[4], ",") {
+			target := m[2] + m[3]
+			if rest, ok := strings.CutPrefix(target, "@/"); ok {
+				target = "web/src/" + rest
+			} else {
+				target = path.Join(path.Dir(file), target)
+			}
+			from[strings.TrimSpace(name)] = target + ".tsx"
 		}
 	}
-	return err
+	for _, m := range routeRE.FindAllStringSubmatch(text, -1) {
+		if m[2] != "" {
+			r.routes[at] = true
+			continue
+		}
+		if m[1] == "*" { // the page for unknown addresses
+			continue
+		}
+		route := path.Join(at, m[1])
+		r.routes[route] = true
+		below, nested := strings.CutSuffix(route, "/*")
+		page := from[m[3]]
+		if !nested || page == "" || !r.exists(page) {
+			continue
+		}
+		before := len(r.routes)
+		if err := r.scanRoutes(page, below); err != nil {
+			return err
+		}
+		if len(r.routes) > before {
+			r.parents[route] = true
+		}
+	}
+	return nil
 }
 
 func (r *repository) scanCommands() error {

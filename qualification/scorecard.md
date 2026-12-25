@@ -74,7 +74,7 @@ Rows in total: 122.
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
 | high | 8 | 0 | 13 | 0 |
-| medium | 1 | 0 | 15 | 0 |
+| medium | 0 | 1 | 15 | 0 |
 | low | 2 | 6 | 4 | 0 |
 
 ## Open findings
@@ -89,7 +89,6 @@ Rows in total: 122.
 | F-0043 | high | No human trial |
 | F-0044 | high | No independent security review |
 | F-0046 | high | A source that belongs to a site is never read |
-| F-0025 | medium | Operator pages describe console functions that do not exist |
 | F-0033 | low | Several roles that the documents name are one process |
 | F-0039 | low | The file format page speaks of text recognition that cannot be set up |
 

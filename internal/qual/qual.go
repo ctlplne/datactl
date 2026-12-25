@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -651,7 +652,18 @@ func checkOrphans(c *checker, caps Capabilities, repo *repository) {
 		all = append(all, "operation "+v)
 	}
 	for v := range repo.routes {
-		all = append(all, "console route "+v)
+		if repo.parents[v] {
+			continue
+		}
+		// Whoever names /people/* names every page below it.
+		named := false
+		for p := v; p != "/" && !named; {
+			p = path.Dir(p)
+			named = used["console route "+path.Join(p, "*")] || p == path.Dir(v) && used["console route "+path.Join(v, "*")]
+		}
+		if !named {
+			all = append(all, "console route "+v)
+		}
 	}
 	for v := range repo.commands {
 		all = append(all, "command datactl "+v)

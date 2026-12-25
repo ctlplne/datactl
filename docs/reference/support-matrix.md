@@ -312,9 +312,9 @@ What datactl does with each data source and channel, and what that has been trie
 
 | | |
 |---|---|
-| Works | Messages, unread counts and read state through the API. |
-| Partial | No console view. |
-| Missing or unproven | An inbox in the console. |
+| Works | Messages, unread counts and read state, in the console and through the API. |
+| Partial | none |
+| Missing or unproven | Nothing known. |
 | Ledger row | `notify.inbox` |
 | Read | [notifications.md](../operators/notifications.md) |
 

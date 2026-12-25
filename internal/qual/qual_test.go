@@ -49,8 +49,10 @@ func writeRepo(t *testing.T, ledger map[string]string) string {
 		fams.WriteString("  - {id: " + id + ", name: x}\n")
 	}
 	files := map[string]string{
-		"api/openapi.json":            `{"paths":{"/a":{"get":{"operationId":"list-things"},"parameters":[]}}}`,
-		"web/src/App.tsx":             `<Route index element={<H />} /><Route path="things/:id" element={<T />} /><Route path="*" element={<N />} />`,
+		"api/openapi.json": `{"paths":{"/a":{"get":{"operationId":"list-things"},"parameters":[]}}}`,
+		"web/src/App.tsx": "import { Area } from \"@/pages/area/Area\";\n" +
+			`<Route index element={<H />} /><Route path="things/:id" element={<T />} /><Route path="area/*" element={<Area />} /><Route path="*" element={<N />} />`,
+		"web/src/pages/area/Area.tsx": `<Route index element={<A />} /><Route path="part" element={<P />} /><Route path="*" element={<N />} />`,
 		"internal/cli/cli.go":         "package cli\nvar c = []command{{name: \"start\", summary: \"x\"}}\n",
 		"cmd/datactl/main.go":         "package main\n",
 		"web/e2e/01.spec.ts":          `test("a thing is listed", async () => {});`,
@@ -91,7 +93,7 @@ capabilities:
     status: verified
     evidence: real
     counterpart: the server
-    surfaces: {api: [list-things], console: [/, "/things/:id"], cli: [datactl start]}
+    surfaces: {api: [list-things], console: [/, "/things/:id", /area, /area/part], cli: [datactl start]}
     proof:
       - {test: real.TestAgainstTheServer, asserts: A, kind: real, run: ci-1}
       - {spec: web/e2e/01.spec.ts, title: a thing is listed, asserts: A, kind: real, run: ci-1}
@@ -135,13 +137,14 @@ func TestCheckerFindsHiddenGaps(t *testing.T) {
 		{"spec title that does not exist", caps, "title: a thing is listed", "title: a thing is gone", "has no test titled"},
 		{"trial step that does not exist", caps, "trial: walk/claim", "trial: walk/nothing", "trial step walk/nothing does not exist"},
 		{"operation that does not exist", caps, "api: [list-things]", "api: [list-things, drop-things]", `operation "drop-things" is not in`},
-		{"route that does not exist", caps, `"/things/:id"]`, `"/things/:id", /cases]`, `console route "/cases" does not exist`},
+		{"route that does not exist", caps, `/area/part]`, `/area/part, /cases]`, `console route "/cases" does not exist`},
 		{"command that does not exist", caps, "cli: [datactl start]", "cli: [datactl start, datactl worker]", `command "datactl worker" does not exist`},
 		{"page that does not exist", caps, "cli: [datactl start]", "cli: [datactl start], docs: [docs/nothing.md]", "page \"docs/nothing.md\" does not exist"},
 		{"terraform that does not exist", caps, "cli: [datactl start]", "cli: [datactl start], terraform: [thing]", "no Terraform provider"},
 		{"role that does not exist", caps, "roles: [any]", "roles: [analyst]", `role "analyst" does not exist`},
 		{"orphan operation", caps, "api: [list-things], ", "", "no capability names operation list-things"},
-		{"orphan route", caps, `console: [/, "/things/:id"]`, "console: [/]", "no capability names console route /things/:id"},
+		{"orphan route", caps, `console: [/, "/things/:id"`, "console: [/", "no capability names console route /things/:id"},
+		{"orphan page inside an area", caps, `, /area/part]`, "]", "no capability names console route /area/part"},
 		{"orphan command", caps, ", cli: [datactl start]", "", "no capability names command datactl start"},
 		{"duplicate id", caps, "version: 1\ncapabilities:\n", "version: 1\ncapabilities:\n  - {id: a.verified, title: T, section: \"6\", stage: D0, roles: [any], status: planned, evidence: none}\n", "duplicate capability id"},
 		{"overstated evidence kind", caps, "real.TestAgainstTheServer, asserts: A, kind: real", "fake.TestAgainstAFake, asserts: A, kind: real", "talks to a stand-in"},

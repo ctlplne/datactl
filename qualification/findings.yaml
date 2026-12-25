@@ -326,21 +326,23 @@ findings:
     found: "2026-12-25, commit b0c7505"
     reproduction: "Compare the API description with the calls of web/src."
     expected: "Every operator feature is reachable in the console and through the API"
-    observed: "No screen for cases, case plans, ownership, notification channels and inbox, evidence bundles, backups and restore release, complete export, access approvals, gateway groups"
+    observed: "At first there was no screen for cases, case plans, ownership, notification channels and inbox, evidence bundles, backups and restore release, complete export, access approvals, gateway groups"
     impact: "Owners and responders cannot do their work without API calls"
-    remaining: "Build the screens with browser tests."
+    remaining: "Screens for cases, ownership, notifications, evidence, backups, export, approvals and gateway groups exist since d957513, with browser tests. Still without a screen: the AI inventory, held mail, activity, replacing signing keys, and sites with their workers."
     capabilities: [cases.incident, ownership.accept, notify.inbox, evidence.bundle, admin.backup.restore, ops.exit, access.intended, policy.rollout.groups]
   - id: F-0025
     title: "Operator pages describe console functions that do not exist"
     severity: medium
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "Read docs/operators/backup.md, install.md and notifications.md and look for the screens."
     expected: "A page describes what the product does"
     observed: "The pages name a 'Finish the restore' action on the home page, backup status in the console, a console inbox and secret rotation in the console"
     impact: "An operator recovering a lost host is sent to a screen that is not there"
-    remaining: "Build the screens or correct the pages."
+    fix: "d957513"
+    regression: [web/e2e/13-notifications.spec.ts, web/e2e/10-operate.spec.ts]
+    remaining: "The screens exist. Needs a recorded run, and a test of the page that finishes a restore."
     capabilities: [admin.backup.restore, notify.inbox]
   - id: F-0026
     title: "backup new-key fails when the output folder does not exist"

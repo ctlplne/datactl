@@ -103,7 +103,7 @@ export const evidence = {
   "ev.k.active": "In use",
   "ev.k.retired": "Retired",
   "ev.k.revoked": "Revoked",
-  "ev.k.firstUse": "A key is made the first time it signs something. If no bundle or export has been made yet, its key is not here: come back after the first one.",
+  "ev.k.firstUse": "Every key is listed here before it signs anything, so an auditor can have it before the first bundle or export.",
   "ev.k.keepAll": "Keep every key, including retired ones: old bundles stay checkable with the key that signed them. Remove a key only when it was revoked because it was stolen.",
   "ev.k.file": "The key file",
   "ev.k.fileHelp": "Put these lines into a text file, for example keys.txt, one per line.",

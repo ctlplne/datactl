@@ -188,6 +188,7 @@ capabilities:
     evidence: real
     counterpart: "PostgreSQL 16"
     surfaces:
+      console: [/settings/backups, /settings/restore]
       api: [list-backups, get-restore, release-installation]
       cli: ["datactl backup", "datactl restore", "datactl backup new-key", "datactl backup drill"]
       docs: [docs/operators/backup.md, docs/reference/backup-format.md]
@@ -208,7 +209,7 @@ capabilities:
         asserts: "a restored installation refuses old tokens, holds jobs and gateway policy until an administrator releases it"
         kind: real
         run: ci-51813436319
-    unproven: "The console has no screen for backups or for releasing a restore, although two operator pages say so. No restore on a second physical host, no point in time recovery, no recorded recovery time."
+    unproven: "The console pages for backups and for finishing a restore have no test with a restored installation. No restore on a second physical host, no point in time recovery, no recorded recovery time."
   - id: ops.exit
     title: "Export everything, see what datactl leaves behind at each system, and leave"
     section: "21"
@@ -218,6 +219,7 @@ capabilities:
     evidence: real
     counterpart: "PostgreSQL 16 and the database servers of the connector suite"
     surfaces:
+      console: [/settings, /settings/leave]
       api: [get-leaving-report, download-complete-export]
       docs: [docs/operators/leaving.md, docs/operators/uninstall.md, docs/reference/export-format.md]
     proof:
@@ -233,7 +235,11 @@ capabilities:
         asserts: "runs the printed removal statements and finds nothing of datactl left"
         kind: real
         run: ci-51813436319
-    unproven: "No console screen. Nothing imports an export into another installation. No migration from another product."
+      - spec: "web/e2e/10-operate.spec.ts"
+        title: "leaving: the report says what to do, and the complete export passes the real datactl-verify"
+        asserts: "the console lists what is left behind at each system, and its complete export verifies"
+        kind: real
+    unproven: "Nothing imports an export into another installation. No migration from another product."
   - id: admin.rootkey
     title: "Create the root key of a server, and replace it without encrypting the data again"
     section: "19"
@@ -268,6 +274,7 @@ capabilities:
     evidence: real
     counterpart: "a gateway and PostgreSQL 16"
     surfaces:
+      console: [/settings/keys]
       api: [rotate-signing-key, revoke-signing-key]
       docs: [docs/operators/keys.md]
     proof:
@@ -283,6 +290,10 @@ capabilities:
         asserts: "evidence from before and after a replacement verifies with the list of keys"
         kind: real
         run: ci-51828660235
+      - spec: "web/e2e/10-operate.spec.ts"
+        title: "the signing keys have a purpose, a fingerprint to compare and a key file"
+        asserts: "the console shows every signing key with its purpose, fingerprint and file"
+        kind: real
     unproven: "The console shows the keys and cannot replace them yet. Gateways with keys that were given by hand were not rehearsed."
 
   # Identity, tenancy and administration
@@ -456,7 +467,7 @@ capabilities:
         asserts: "a provider that hangs holds no database connection and stops nobody else"
         kind: stand_in
         run: ci-51828660235
-      - spec: "web/e2e/11-single-sign-on.spec.ts"
+      - spec: "web/e2e/17-single-sign-on.spec.ts"
         title: "a provider is tested with a real sign-in, shown once, then turned on and off"
         asserts: "an administrator adds, tests and activates a provider in the console and a person signs in through it"
         kind: stand_in
@@ -1722,6 +1733,7 @@ capabilities:
     evidence: real
     counterpart: "PostgreSQL 16"
     surfaces:
+      console: [/approvals]
       api: [list-access-approvals, ask-access-approval, decide-access-approval, end-access-approval]
     proof:
       - test: internal/access.TestApprovalCoversWhatIsInside
@@ -1736,7 +1748,11 @@ capabilities:
         asserts: "what the agent needs is approved by the owner and the rest stays a problem"
         kind: real
         run: trial-20261225T173232Z-walkthrough
-    unproven: "No console screen."
+      - spec: "web/e2e/14-approvals-evidence.spec.ts"
+        title: "the person who asked cannot decide; a second person approves, and the readers list shows it"
+        asserts: "in the console, an access is asked for with a reason and an end, decided by somebody else, and shown as intended"
+        kind: real
+    unproven: "Nobody outside the development has used it."
   - id: access.point_in_time
     title: "Answer who could read data at a past moment and who did"
     section: "8"
@@ -1842,6 +1858,7 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/ownership, /ownership/others]
       api: [list-stewardships, propose-steward, answer-stewardship, confirm-stewardship, end-stewardship, get-route, suggest-stewards]
       docs: [docs/operators/ownership.md]
     proof:
@@ -1857,7 +1874,11 @@ capabilities:
         asserts: "an owner and a deputy accept the database in person and data without an owner is listed"
         kind: real
         run: trial-20261225T173232Z-walkthrough
-    unproven: "No console screen, so an owner can accept only with API calls."
+      - spec: "web/e2e/11-ownership.spec.ts"
+        title: "a person is asked; nobody can answer for somebody else; the waiting request is listed for others"
+        asserts: "in the console, a person is asked, answers in person, and nobody else can answer"
+        kind: real
+    unproven: "Nobody outside the development has used it."
   - id: ownership.orphans
     title: "List data without an accountable owner"
     section: "8"
@@ -1867,6 +1888,7 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/ownership/unowned]
       api: [list-unowned]
       docs: [docs/operators/ownership.md]
     proof:
@@ -1878,7 +1900,11 @@ capabilities:
         asserts: "people who leave, are away or do not answer leave no item without follow-up"
         kind: real
         run: ci-51813436319
-    unproven: "No console screen."
+      - spec: "web/e2e/11-ownership.spec.ts"
+        title: "a source with sensitive data and no owner is in the queue, worst first, never asked"
+        asserts: "the console lists sensitive data without an owner until somebody accepts"
+        kind: real
+    unproven: "Not tried with thousands of unowned objects."
   - id: risk.exposure
     title: "Rank exposure and let a user inspect and challenge each factor"
     section: "8"
@@ -2265,12 +2291,17 @@ capabilities:
     evidence: stand_in
     counterpart: "datactl gateway and control plane"
     surfaces:
+      console: ["/gateway/*"]
       api: [set-gateway-group, move-gateway]
     proof:
       - test: internal/gateway.TestAGatewayTriesAPolicyInAGroupOfItsOwn
         asserts: "what the outside model receives shows which policy is in force"
         kind: stand_in
         run: ci-51813436319
+      - spec: "web/e2e/10-operate.spec.ts"
+        title: "a group of gateways says what being cut off will mean before it is saved"
+        asserts: "a group is made in the console, which says what its members do when they are cut off"
+        kind: real
     unproven: "The console has no screen to make groups or move a gateway."
   - id: dlp.decision_api
     title: "Ask for a decision on exact bytes and a destination from any application"
@@ -2449,6 +2480,7 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/cases, "/cases/:id"]
       api: [list-cases, open-case, get-case, take-case, assign-case, note-case, link-case, fix-case, check-case, close-case, ask-exception, decide-exception, list-case-rules, set-case-rule, list-case-rooms, set-case-room]
       docs: [docs/operators/cases.md]
     proof:
@@ -2464,7 +2496,15 @@ capabilities:
         asserts: "an outside reader of sensitive data gets a case of its own"
         kind: real
         run: ci-51813436319
-    unproven: "No console screen at all: a responder has to use the API."
+      - spec: "web/e2e/12-cases.spec.ts"
+        title: "saying it is fixed changes nothing: the next look says the problem is still there"
+        asserts: "in the console, calling a case fixed does not close it"
+        kind: real
+      - spec: "web/e2e/12-cases.spec.ts"
+        title: "only a fresh look closes the case, and it closes itself"
+        asserts: "after a reviewed repair the case closes by itself"
+        kind: real
+    unproven: "Nobody outside the development has worked a case."
   - id: cases.escalation
     title: "Escalate a missed deadline to a deputy on another channel"
     section: "13"
@@ -2474,6 +2514,7 @@ capabilities:
     evidence: stand_in
     counterpart: "datactl with real mail and paging services"
     surfaces:
+      console: [/cases/settings, /cases/settings/rules, /cases/settings/rooms, /cases/plans]
       api: [list-case-plans, set-case-plan]
       docs: [docs/operators/cases.md]
     proof:
@@ -2493,6 +2534,10 @@ capabilities:
         asserts: "the owner stays silent, datactl restarts, and the deputy is told on another channel"
         kind: stand_in
         run: trial-20261225T173232Z-walkthrough
+      - spec: "web/e2e/12-cases.spec.ts"
+        title: "settings: who is asked in plain sentences, with the effect of a tighter plan; rules; rooms"
+        asserts: "the console says who is asked and when, and what a tighter plan changes before it is saved"
+        kind: real
     unproven: "No real mail or paging provider. No human on call. No console screen."
   - id: notify.inbox
     title: "Deliver messages to an inbox of each person with read state"
@@ -2503,6 +2548,7 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/inbox, "/objects/:id", "/agents/:id", "/destinations/:id"]
       api: [list-inbox, read-inbox-message, read-all-inbox]
       docs: [docs/operators/notifications.md]
     proof:
@@ -2510,14 +2556,17 @@ capabilities:
         asserts: "a person sees only their messages, read is recorded only when they read it"
         kind: real
         run: ci-51813436319
-    unproven: "The console has no inbox, although the operator page says that every person has one there."
+      - spec: "web/e2e/13-notifications.spec.ts"
+        title: "the inbox has the person's messages, reading is personal, and the bell counts what is unread"
+        asserts: "the console shows each person their own messages and counts what is unread"
+        kind: real
+    unproven: "Nobody outside the development has used it."
     support:
       group: "channel"
       name: "Inbox"
       tried: "datactl with PostgreSQL 16"
-      works: "Messages, unread counts and read state through the API."
-      partial: "No console view."
-      missing: "An inbox in the console."
+      works: "Messages, unread counts and read state, in the console and through the API."
+      missing: "Nothing known."
   - id: notify.email
     title: "Send mail with verified addresses and truthful delivery states"
     section: "13"
@@ -2527,6 +2576,7 @@ capabilities:
     evidence: stand_in
     counterpart: "mail provider"
     surfaces:
+      console: [/settings/notifications, "/settings/notifications/:id"]
       api: [list-notify-channels, create-notify-channel, get-notify-channel, update-notify-channel, delete-notify-channel, list-notify-deliveries, rotate-notify-secret, retarget-notify-channel, test-notify-channel, get-notify-overview, list-personal-notify-channels, list-contacts, add-contact, delete-contact, resend-contact-code, verify-contact, confirm-notify-receipt]
       docs: [docs/operators/notifications.md]
     proof:
@@ -2542,6 +2592,10 @@ capabilities:
         asserts: "an address is confirmed with a code"
         kind: stand_in
         run: ci-51813436319
+      - spec: "web/e2e/13-notifications.spec.ts"
+        title: "a mail channel for a team is created with a certificate authority, and the test message reaches the receiver"
+        asserts: "a channel is set up in the console and its test message arrives at a mail server written for the lab"
+        kind: stand_in
     unproven: "No real mail provider. No console screen for channels."
     support:
       group: "channel"
@@ -2763,6 +2817,7 @@ capabilities:
     evidence: real
     counterpart: "datactl-verify, built from the standard library only"
     surfaces:
+      console: [/evidence, "/evidence/:id", /evidence/check, /evidence/keys]
       api: [list-evidence-exports, request-evidence-export, get-evidence-export, download-evidence-export]
       cli: [datactl-verify]
       docs: [docs/operators/evidence.md, docs/reference/evidence-format.md]
@@ -2779,7 +2834,11 @@ capabilities:
         asserts: "a minimised bundle holds no names or e-mail addresses"
         kind: real
         run: ci-51813436319
-    unproven: "No console screen. No external auditor has used it. No externally retained checkpoints."
+      - spec: "web/e2e/14-approvals-evidence.spec.ts"
+        title: "the bundle is downloaded, its digest matches, and the real datactl-verify checks it with the keys from the console"
+        asserts: "a bundle is asked for, built, downloaded and verified from the console"
+        kind: real
+    unproven: "No external auditor has used it. No externally retained checkpoints."
   - id: audit.log
     title: "Search an append-only chain of audit records with signed checkpoints and verify it"
     section: "20"

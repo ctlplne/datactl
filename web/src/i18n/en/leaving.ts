@@ -59,7 +59,7 @@ export const leaving = {
   "lv.download": "Download everything",
   "lv.tooMany": "Other exports are being made. Only a few can run at once. Wait a few minutes and try again.",
   "lv.started": "The download has started",
-  "lv.startedBody": "Check the file before you go on, with the public key from Signing keys, kept apart from the file. The key that signs exports appears there after the first export.",
+  "lv.startedBody": "Check the file before you go on, with the public key from Signing keys, kept apart from the file.",
   "lv.broken": "A download that broke off has no manifest and does not pass the check. If it did not finish, download it again; nothing is lost.",
   "lv.verify": "Check the file",
 

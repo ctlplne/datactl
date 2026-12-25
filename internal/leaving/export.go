@@ -337,7 +337,9 @@ func (t table) describe(have []dbColumn) (cols []column, without []left) {
 				prefix = usual[c.name]
 			}
 			if ch, ok := t.by[c.name]; ok {
-				col.choice = &ch
+				// Another column says what each of them names, so no single table
+				// has all the rows. The prefix of each value says it too.
+				col.choice, prefix = &ch, ""
 			}
 			col.Prefix, col.Type = prefix, "identifier"
 			if col.list {
