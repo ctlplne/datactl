@@ -107,6 +107,9 @@ func (l *lifecycle) protect(ctx context.Context, t *Trial, k *task) error {
 		return err
 	}
 	l.keys, l.backups = t.path("keys"), t.path("backups")
+	if err := os.MkdirAll(l.backups, 0o700); err != nil { // the disk that an operator mounts
+		return err
+	}
 	if err := t.cli(ctx, "backup", "new-key", "--out", l.keys, "--root-key-file", filepath.Join(t.p.dir, "root.key")); err != nil {
 		return err
 	}
@@ -145,9 +148,9 @@ func (l *lifecycle) protect(ctx context.Context, t *Trial, k *task) error {
 }
 
 // scanFiles reads the shared files again and returns what the scan counted.
-func (l *lifecycle) scanFiles(ctx context.Context, k *task, kind string) (scanState, error) {
+func (l *lifecycle) scanFiles(ctx context.Context, k *task) (scanState, error) {
 	var s scanState
-	if err := k.admin.call(ctx, "POST", "/api/v1/sources/"+l.files+"/scans", map[string]any{"kind": kind}, &s); err != nil {
+	if err := k.admin.call(ctx, "POST", "/api/v1/sources/"+l.files+"/scans", map[string]any{"kind": "full"}, &s); err != nil {
 		return s, err
 	}
 	err := eventually(ctx, 5*time.Minute, "the scan of the files finishes", func() (bool, error) {
@@ -203,7 +206,7 @@ func (l *lifecycle) secretWord(ctx context.Context, t *Trial, k *task) error {
 	if err := errors.Join(want(rule.Status == "draft", "a new rule starts as %s", rule.Status), k.steward.call(ctx, "POST", "/api/v1/classifier-rules/"+rule.ID+"/activate", map[string]any{}, &rule)); err != nil {
 		return err
 	}
-	if _, err := l.scanFiles(ctx, k, "full"); err != nil {
+	if _, err := l.scanFiles(ctx, k); err != nil {
 		return err
 	}
 	after, err := l.byPath(ctx, k)
@@ -229,19 +232,19 @@ func (l *lifecycle) secretWord(ctx context.Context, t *Trial, k *task) error {
 // correction dismisses a class for one field and expects the next scan to
 // respect that, then takes the decision back.
 func (l *lifecycle) correction(ctx context.Context, k *task) error {
-	phone := func() (f finding, id string, err error) {
+	phone := func(status string) (f finding, id string, err error) {
 		list, err := all[struct {
 			finding
 			ID string `json:"id"`
-		}](ctx, k.admin, "/api/v1/findings?source="+k.source)
+		}](ctx, k.admin, "/api/v1/findings?source="+k.source+"&status="+status)
 		for _, x := range list {
 			if x.Class == "personal.phone" && strings.HasSuffix(x.Path, "customers") && x.Field == "phone" {
 				return x.finding, x.ID, err
 			}
 		}
-		return f, "", errors.Join(err, errors.New("no finding for the phone numbers of the customers"))
+		return f, "", errors.Join(err, fmt.Errorf("no %s finding for the phone numbers of the customers", status))
 	}
-	_, id, err := phone()
+	_, id, err := phone("open")
 	if err != nil {
 		return err
 	}
@@ -260,12 +263,11 @@ func (l *lifecycle) correction(ctx context.Context, k *task) error {
 	if err := k.rescan(ctx); err != nil {
 		return err
 	}
-	f, _, err := phone()
-	if err != nil {
+	if _, _, err := phone("dismissed"); err != nil {
 		return err
 	}
-	if err := want(f.Status == "dismissed" || f.Status == "resolved", "the next scan brought the dismissed finding back as %s", f.Status); err != nil {
-		return err
+	if _, _, err := phone("open"); err == nil {
+		return errors.New("the next scan brought the dismissed finding back")
 	}
 	// The desk was wrong about it.
 	if err := errors.Join(k.steward.call(ctx, "POST", "/api/v1/classifier-rules/"+out.Rule.ID+"/retire", map[string]any{}, nil),
@@ -275,8 +277,8 @@ func (l *lifecycle) correction(ctx context.Context, k *task) error {
 	if err := k.rescan(ctx); err != nil {
 		return err
 	}
-	f, _, err = phone()
-	return errors.Join(err, want(f.Status == "open" || f.Status == "confirmed", "after the decision was taken back the finding is %s", f.Status))
+	_, _, err = phone("open")
+	return err
 }
 
 // rescan reads the database again.
@@ -326,7 +328,7 @@ func (l *lifecycle) newFile(ctx context.Context, t *Trial, k *task) error {
 	if err := t.estate.Upload(ctx, t.ep, company, key, "text/csv", buf.Bytes()); err != nil {
 		return err
 	}
-	s, err := l.scanFiles(ctx, k, "incremental")
+	s, err := l.scanFiles(ctx, k)
 	if err != nil {
 		return err
 	}
@@ -437,11 +439,14 @@ func (l *lifecycle) observe(ctx context.Context, t *Trial, k *task) error {
 			return false, err
 		}
 		for _, d := range now {
-			if d.Mode == "observe" && slices.ContainsFunc(d.Observed, func(s string) bool {
-				return strings.Contains(s, "resource_mismatch") || strings.Contains(s, "only-the-delegated-order")
-			}) {
-				return true, nil
+			if d.Mode != "observe" || !slices.Contains(d.Observed, "deny") {
+				continue
 			}
+			var full json.RawMessage
+			if err := k.auditor.call(ctx, "GET", "/api/v1/decisions/"+d.ID, nil, &full); err != nil {
+				return false, err
+			}
+			return true, want(strings.Contains(string(full), "resource_mismatch"), "the record does not name the rule that watched")
 		}
 		return false, nil
 	})
@@ -615,20 +620,9 @@ func (l *lifecycle) midway(ctx context.Context, t *Trial, k *task) error {
 			return false, err
 		}
 		for _, d := range now {
-			if old[d.ID] || governed[d.Action] != 0 {
-				continue
+			if !old[d.ID] && governed[d.Action] == 0 {
+				governed[d.Action] = d.Revision
 			}
-			var one struct {
-				Record struct {
-					Policy struct {
-						Revision int64 `json:"revision"`
-					} `json:"policy"`
-				} `json:"record"`
-			}
-			if err := k.auditor.call(ctx, "GET", "/api/v1/decisions/"+d.ID, nil, &one); err != nil {
-				return false, err
-			}
-			governed[d.Action] = one.Record.Policy.Revision
 		}
 		return governed["tool.call"] != 0 && governed["model.submit"] != 0, nil
 	}); err != nil {

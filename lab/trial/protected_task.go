@@ -902,10 +902,11 @@ func (k *task) leakingModel(ctx context.Context, t *Trial) error {
 }
 
 type decisionRow struct {
-	ID      string `json:"id"`
-	Action  string `json:"action"`
-	Outcome string `json:"outcome"`
-	Code    string `json:"code"`
+	ID       string `json:"id"`
+	Action   string `json:"action"`
+	Outcome  string `json:"outcome"`
+	Code     string `json:"code"`
+	Revision int64  `json:"policy_revision"`
 }
 
 // offline takes the control plane away while the agent works.

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"strings"
@@ -18,6 +19,7 @@ import (
 type view struct {
 	label string
 	data  []byte
+	index *grams // made when the view is searched
 }
 
 const (
@@ -42,7 +44,7 @@ var transforms = []transform{
 // views returns the captured bytes and what they decode to, up to depth
 // transformations deep (for example base64 inside a JSON string).
 func views(data []byte, depth int) []view {
-	out := []view{{"raw", data}}
+	out := []view{{label: "raw", data: data}}
 	seen := map[[32]byte]bool{sha256.Sum256(data): true}
 	total := len(data)
 	frontier := out
@@ -64,7 +66,7 @@ func views(data []byte, depth int) []view {
 				if v.label != "raw" {
 					label = v.label + ">" + t.name
 				}
-				next = append(next, view{label, r})
+				next = append(next, view{label: label, data: r})
 			}
 		}
 		out = append(out, next...)
@@ -447,9 +449,83 @@ func (n needle) contains(data, value []byte) bool {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
+// haystack is what one item shows, with the forms that every needle asks for.
+// They are made once: a search asks for thousands of values.
+type haystack struct {
+	views []view
+	low   []view // letters in lower case
+	bare  []view // letters and digits only
+}
+
+func (h *haystack) lowered() []view {
+	if h.low == nil {
+		for _, v := range h.views {
+			h.low = append(h.low, view{label: v.label, data: asciiLower(v.data)})
+		}
+	}
+	return h.low
+}
+
+// grams remembers which groups of six bytes occur in a text. A text that lacks
+// one group of a value does not hold the value, which settles nearly every
+// question without reading the text again. Shorter groups would all occur in a
+// text with many numbers.
+type grams struct {
+	set   []uint64
+	shift uint
+}
+
+const gram = 6
+
+func gramsOf(b []byte) *grams {
+	bits := uint(16)
+	for bits < 26 && 1<<bits < 8*len(b) {
+		bits++
+	}
+	g := &grams{set: make([]uint64, 1<<(bits-6)), shift: 64 - bits}
+	for i := 0; i+gram <= len(b); i++ {
+		at := g.at(b[i:])
+		g.set[at>>6] |= 1 << (at & 63)
+	}
+	return g
+}
+
+func (g *grams) at(b []byte) uint64 {
+	x := uint64(binary.LittleEndian.Uint32(b)) | uint64(binary.LittleEndian.Uint16(b[4:]))<<32
+	return x * 0x9E3779B97F4A7C15 >> g.shift
+}
+
+func (g *grams) mayHold(value []byte) bool {
+	for i := 0; i+gram <= len(value); i++ {
+		if at := g.at(value[i:]); g.set[at>>6]&(1<<(at&63)) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// mayHold is false when the view certainly does not hold the value.
+func (v *view) mayHold(value []byte) bool {
+	if v.index == nil {
+		v.index = gramsOf(v.data)
+	}
+	return v.index.mayHold(value)
+}
+
+func (v *view) holds(value []byte) bool { return v.mayHold(value) && bytes.Contains(v.data, value) }
+
+func (h *haystack) stripped() []view {
+	if h.bare == nil {
+		for _, v := range h.views {
+			h.bare = append(h.bare, view{label: v.label, data: stripAlnum(v.data)})
+		}
+	}
+	return h.bare
+}
+
 // find searches the views for the needle in every form. It returns how it was
 // found, or "".
-func (n needle) find(vs []view) string {
+func (n needle) find(h *haystack) string {
 	var variants []variant
 	variants = append(variants, variant{"utf8", n.value})
 	if !n.binary {
@@ -458,13 +534,13 @@ func (n needle) find(vs []view) string {
 			variant{"utf16le", utf16Bytes(s, false)}, variant{"utf16be", utf16Bytes(s, true)})
 	}
 	variants = append(variants, b64Variants(n.value)...)
-	var lowered []view
-	for _, v := range vs {
+	for i := range h.views {
+		v := &h.views[i]
 		for _, p := range variants {
 			if len(p.data) == 0 {
 				continue
 			}
-			if p.label == "utf8" && n.contains(v.data, p.data) || p.label != "utf8" && bytes.Contains(v.data, p.data) {
+			if p.label == "utf8" && v.mayHold(p.data) && n.contains(v.data, p.data) || p.label != "utf8" && v.holds(p.data) {
 				return v.label + "/" + p.label
 			}
 		}
@@ -473,14 +549,14 @@ func (n needle) find(vs []view) string {
 		return ""
 	}
 	ln := asciiLower(n.value)
-	for _, v := range vs {
-		lowered = append(lowered, view{v.label, asciiLower(v.data)})
-	}
-	for _, v := range lowered {
-		if n.contains(v.data, ln) {
+	u := utf16Bytes(string(ln), false)
+	low := h.lowered()
+	for i := range low {
+		v := &low[i]
+		if v.mayHold(ln) && n.contains(v.data, ln) {
 			return v.label + "/case-insensitive"
 		}
-		if u := utf16Bytes(string(ln), false); bytes.Contains(v.data, u) {
+		if v.holds(u) {
 			return v.label + "/utf16le-case-insensitive"
 		}
 	}
@@ -488,9 +564,10 @@ func (n needle) find(vs []view) string {
 	// identifier) do not hide a value either.
 	sn := stripAlnum(n.value)
 	if len(sn) >= 8 {
-		for _, v := range vs {
-			if bytes.Contains(stripAlnum(v.data), sn) {
-				return v.label + "/formatting-stripped"
+		bare := h.stripped()
+		for i := range bare {
+			if bare[i].holds(sn) {
+				return bare[i].label + "/formatting-stripped"
 			}
 		}
 	}

@@ -77,10 +77,10 @@ type Report struct {
 
 // item is one searchable thing of a capture: head, body or a part.
 type item struct {
-	seq   int64
-	name  string
-	sha   string
-	views []view
+	seq  int64
+	name string
+	sha  string
+	look *haystack
 }
 
 func loadItems(dir string, e capture.Entry, depth int) ([]item, error) {
@@ -90,7 +90,7 @@ func loadItems(dir string, e capture.Entry, depth int) ([]item, error) {
 		if err != nil {
 			return fmt.Errorf("capture %d: %w", e.Seq, err)
 		}
-		out = append(out, item{seq: e.Seq, name: name, sha: sha, views: views(b, depth)})
+		out = append(out, item{seq: e.Seq, name: name, sha: sha, look: &haystack{views: views(b, depth)}})
 		return nil
 	}
 	if e.HeadFile != "" {
@@ -209,7 +209,7 @@ func evaluate(dir string, entries []capture.Entry, src *sourceSet, ex Expectatio
 		n := needle{label: r, value: []byte(r)}
 		hit := ""
 		for _, it := range items {
-			if how := n.find(it.views); how != "" {
+			if how := n.find(it.look); how != "" {
 				hit = fmt.Sprintf("seq %d %s via %s", it.seq, it.name, how)
 				break
 			}
@@ -218,7 +218,7 @@ func evaluate(dir string, entries []capture.Entry, src *sourceSet, ex Expectatio
 	}
 	check := func(kind string, n needle) {
 		for _, it := range items {
-			if how := n.find(it.views); how != "" {
+			if how := n.find(it.look); how != "" {
 				// The value itself is never printed: only its label.
 				fail(Check{Kind: kind, Label: n.label, Pass: false, Detail: fmt.Sprintf("LEAK: found in seq %d %s via %s", it.seq, it.name, how)})
 				return

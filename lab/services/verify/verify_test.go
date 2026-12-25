@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -110,9 +111,9 @@ func ndjson(text string) string {
 	return b.String()
 }
 
-func search(t *testing.T, haystack string) string {
+func search(t *testing.T, text string) string {
 	t.Helper()
-	return needle{label: "secret", value: []byte(secret)}.find(views([]byte(haystack), 2))
+	return needle{label: "secret", value: []byte(secret)}.find(&haystack{views: views([]byte(text), 2)})
 }
 
 func TestFindsEveryEncoding(t *testing.T) {
@@ -245,18 +246,18 @@ func (f *fixture) run(ex Expectation) *Verdict {
 func TestShortNumbersStandForThemselves(t *testing.T) {
 	n := needle{label: "bonus", value: []byte("850000")}
 	for _, leak := range []string{"850000", `{"bonus":850000}`, "a,850000,b", "EUR850000", "850000EUR", "id=850000;", "bonus 850000.", "x850000y", "-850000", "abc850000", "2025-850000-x", "'850000'", "850000.00"} {
-		if n.find(views([]byte(leak), 1)) == "" {
+		if n.find(&haystack{views: views([]byte(leak), 1)}) == "" {
 			t.Errorf("not found in %q", leak)
 		}
 	}
 	for _, chance := range []string{"0.850000238418579", "18500001", "1850000", "8500001", `\\x350164aa11365bfa666a4c61c10bdc3068ce8fcf218485e94850000d586fe012`, "01a2ac74-dfd6-704a-8b13-5d850000e9a5"} {
-		if got := n.find(views([]byte(chance), 1)); got != "" {
+		if got := n.find(&haystack{views: views([]byte(chance), 1)}); got != "" {
 			t.Errorf("%q counts as %s", chance, got)
 		}
 	}
 	// Longer values are searched everywhere, digests included.
 	long := needle{label: "card", value: []byte("4929123456781234")}
-	if long.find(views([]byte("aa4929123456781234ff"), 1)) == "" {
+	if long.find(&haystack{views: views([]byte("aa4929123456781234ff"), 1)}) == "" {
 		t.Error("a long number inside a longer token was missed")
 	}
 }
@@ -363,5 +364,41 @@ func TestVerifyRefusesChecksThatProveNothing(t *testing.T) {
 		ForbidRecords: []RecordSpec{{Tenant: "tenant-a", Table: "customers", Rows: []string{"99999"}}}}}})
 	if err == nil {
 		t.Fatal("a record selection that matches no row must be an error")
+	}
+}
+
+// TestTheIndexNeverHidesAValue: the index of a text may ask for a closer look
+// in vain, and must never say that a value is absent when it is there.
+func TestTheIndexNeverHidesAValue(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for _, size := range []int{0, 3, 4, 5, 100, 70_000, 900_000} {
+		text := make([]byte, size)
+		for i := range text {
+			text[i] = byte('0' + r.IntN(12))
+		}
+		v := view{data: text}
+		looked := 0
+		for range 2000 {
+			n := 1 + r.IntN(24)
+			value := make([]byte, n)
+			for i := range value {
+				value[i] = byte('0' + r.IntN(12))
+			}
+			if size > n && r.IntN(2) == 0 {
+				at := r.IntN(size - n)
+				copy(value, text[at:at+n])
+			}
+			if v.mayHold(value) {
+				looked++
+			} else if bytes.Contains(text, value) {
+				t.Fatalf("a text of %d bytes holds %q, and the index says no", size, value)
+			}
+			if v.holds(value) != bytes.Contains(text, value) {
+				t.Fatalf("holds is wrong for %q", value)
+			}
+		}
+		if size == 70_000 && looked > 1500 {
+			t.Errorf("the index asked for a closer look %d times of 2000 and saves nothing", looked)
+		}
 	}
 }
