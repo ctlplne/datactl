@@ -106,6 +106,10 @@ type Budget struct {
 // Connector creates read sessions for one kind of system.
 type Connector interface {
 	Descriptor() Descriptor
+	// Endpoints lists the network destinations a configuration needs. The
+	// worker allows exactly these for the session. An error means the settings
+	// are invalid; the text is shown to the operator.
+	Endpoints(cfg Config) ([]netx.Rule, error)
 	Open(ctx context.Context, cfg Config) (Session, error)
 }
 
