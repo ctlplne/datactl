@@ -105,9 +105,10 @@ test.describe.serial("single sign-on in the console", () => {
     });
     expect(made.status).toBe(201);
     await page.goto("/settings/sign-in");
-    await page.getByRole("button", { name: "Name as emergency account" }).click();
+    const me = page.getByRole("row", { name: new RegExp(person("admin").email) });
+    await me.getByRole("button", { name: "Name as emergency account" }).click();
     await confirmStepUp(page, person("admin"));
-    await expect(page.getByText("Emergency account", { exact: true })).toBeVisible();
+    await expect(me.getByText("Emergency account", { exact: true })).toBeVisible();
     const row = page.getByRole("row", { name: /Halden sign-in/ });
     await expect(row.getByRole("button", { name: "Activate" })).toBeDisabled();
     await row.getByRole("button", { name: "Test sign-in" }).click();
