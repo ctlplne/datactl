@@ -74,8 +74,8 @@ Rows in total: 127.
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
 | high | 8 | 0 | 13 | 0 |
-| medium | 0 | 1 | 15 | 0 |
-| low | 2 | 6 | 4 | 0 |
+| medium | 0 | 4 | 15 | 0 |
+| low | 2 | 7 | 4 | 0 |
 
 ## Open findings
 

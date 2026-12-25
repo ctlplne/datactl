@@ -154,6 +154,7 @@ type person struct {
 	http   *http.Client
 	csrf   string
 	secret string // authenticator
+	step   int64  // of the last code, which the product takes only once
 	seen   *bytes.Buffer
 }
 
@@ -260,7 +261,9 @@ func (u *person) enroll(ctx context.Context) error {
 		return err
 	}
 	u.secret = e.Secret
-	return u.call(ctx, "POST", "/api/v1/session/factor/confirm", map[string]any{"code": authenticator(e.Secret, time.Now())}, nil)
+	at := time.Now()
+	u.step = at.Unix() / 30
+	return u.call(ctx, "POST", "/api/v1/session/factor/confirm", map[string]any{"code": authenticator(e.Secret, at)}, nil)
 }
 
 // invite adds a colleague with one role and signs them in on their own client.

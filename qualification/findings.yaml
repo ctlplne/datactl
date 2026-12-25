@@ -667,3 +667,55 @@ findings:
     fix: "b7e8018"
     regression: [lab/services/verify.TestDatesAreFoundInOtherSpellingsAndNotByChance]
     remaining: "Needs a recorded run."
+  - id: F-0050
+    title: "A scan read the whole inventory of its source again for every hundred objects"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, building the load harness"
+    reproduction: "Run the regression test named below, or scan a large source and count the rows that the database reads."
+    expected: "Choosing what to read next costs the same however many objects were read"
+    observed: "Every batch of 100 read and sorted all objects of the source, so the work grew with the square of the source"
+    impact: "Long scans of large sources and load on the database"
+    fix: "7777777"
+    regression: [internal/inventory.TestEveryObjectIsAskedForOnceAndReadingThemCostsAsMuchAsThereAre]
+    capabilities: [sources.incremental, classify.parse]
+  - id: F-0051
+    title: "Loading objects for an access answer read the whole inventory once for every batch"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, building the load harness"
+    reproduction: "Run the regression test named below."
+    expected: "Objects and the containers around them are looked up by their identifiers"
+    observed: "The database joined the containers by reading every object of the source, for every 500 objects"
+    impact: "Slower access explanations, impact previews and case evaluation on large sources"
+    fix: "7777777"
+    regression: [internal/access.TestLoadingObjectsCostsAsMuchAsTheyAre]
+    capabilities: [access.effective]
+  - id: F-0052
+    title: "The control plane stored decision records one round trip at a time"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, building the load harness"
+    reproduction: "Run the regression test named below."
+    expected: "A batch that a gateway sends is stored together"
+    observed: "One insert for every record, up to 500 in one transaction"
+    impact: "Records arrived slowly when the database was busy or far away"
+    fix: "7777777"
+    regression: [internal/gatewayctl.TestABatchOfRecordsIsStoredByOneStatement]
+    capabilities: [ai.gateway.model]
+  - id: F-0053
+    title: "A gateway rewrote its whole record file after every uploaded batch"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, building the load harness"
+    reproduction: "Run the regression tests named below."
+    expected: "Draining a backlog costs as much as the backlog"
+    observed: "Once the file passed 4 MiB, every batch of 200 wrote all waiting records anew while new records waited"
+    impact: "After the control plane had been away, decisions were delayed and the disk was busy; a 14 MB backlog wrote 640 MB"
+    fix: "7777777"
+    regression: [internal/gateway.TestDrainingABacklogDoesNotRewriteItForEveryBatch, internal/gateway.TestAFullStoreHasRoomAfterAnUpload]
+    capabilities: [ai.gateway.model]

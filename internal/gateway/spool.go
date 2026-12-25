@@ -39,6 +39,10 @@ type spool struct {
 	open    map[string]line // intents without a record, by request ID
 	pending []gatewayctl.Record
 	wake    chan struct{}
+	dead    int // records in the file that the control plane has
+	// rewrites and rewritten count how often the file was written anew.
+	rewrites  int
+	rewritten int64
 }
 
 type line struct {
@@ -214,6 +218,7 @@ func (s *spool) replay(path string) error {
 				i++
 			}
 			s.pending = s.pending[i:]
+			s.dead += i
 			if l.Digest != "" && l.Seq >= s.seq {
 				s.seq, s.prev = l.Seq, l.Digest
 			}
@@ -302,12 +307,29 @@ func (s *spool) ack(through int64) error {
 	for i < len(s.pending) && s.pending[i].Seq <= through {
 		i++
 	}
-	s.pending = append([]gatewayctl.Record(nil), s.pending[i:]...)
+	// Cleared, so that what was sent can be freed before the list is made anew.
+	clear(s.pending[:i])
+	s.pending = s.pending[i:]
+	s.dead += i
 	s.acked = max(s.acked, through)
-	if s.size < 4<<20 && len(s.pending) > 0 {
-		return s.append(line{Kind: "ack", Ack: through}, false)
+	if len(s.pending) > 0 && !s.worthRewriting() {
+		// The note does not fit into a full file; writing it anew makes room.
+		if err := s.append(line{Kind: "ack", Ack: through}, false); !errors.Is(err, errSpoolFull) {
+			return err
+		}
 	}
 	return s.compact()
+}
+
+// worthRewriting tells whether enough of the file is old to write it anew.
+// Each rewrite costs what still waits, so it has to free at least as much;
+// otherwise a gateway with a backlog spends its time copying it, and new
+// records wait. When the file fills half of what it may, an eighth is enough.
+func (s *spool) worthRewriting() bool {
+	if s.size < 4<<20 {
+		return false
+	}
+	return s.dead >= len(s.pending) || s.size > s.max/2 && s.dead*8 >= len(s.pending)
 }
 
 func (s *spool) compact() error {
@@ -343,7 +365,9 @@ func (s *spool) compact() error {
 	if s.f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
 		return err
 	}
-	s.size = st.Size()
+	s.size, s.dead = st.Size(), 0
+	s.rewrites++
+	s.rewritten += s.size
 	return nil
 }
 

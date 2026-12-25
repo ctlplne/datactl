@@ -632,10 +632,11 @@ func (r *run) content(ctx context.Context, s connector.Session) error {
 	if err != nil {
 		return err
 	}
+	var after inventory.ContentCursor
 	for {
 		var items []inventory.Pending
 		if err := r.x.DB.ReadTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) (err error) {
-			items, err = inventory.NextContent(ctx, tx, r.src.ID, eng.Version(), r.start, 100)
+			items, after, err = inventory.NextContent(ctx, tx, r.src.ID, eng.Version(), r.start, after, 100)
 			return err
 		}); err != nil {
 			return err

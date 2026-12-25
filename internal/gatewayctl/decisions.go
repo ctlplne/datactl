@@ -71,6 +71,7 @@ func (s *Service) StoreRecords(ctx context.Context, p *authn.Principal, b Batch)
 			return err
 		}
 		gap, compared := false, false
+		var rows []decisionRow
 		for _, r := range b.Records {
 			if r.Seq <= last {
 				// Sent before. One comparison is enough: the records are a chain.
@@ -90,10 +91,15 @@ func (s *Service) StoreRecords(ctx context.Context, p *authn.Principal, b Batch)
 			if r.Seq != last+1 {
 				gap = true
 			}
-			if err := storeRecord(ctx, tx, p.Tenant, p.ID, copyID, r); err != nil {
+			row, err := rowOf(r)
+			if err != nil {
 				return err
 			}
+			rows = append(rows, row)
 			last = r.Seq
+		}
+		if err := storeRecords(ctx, tx, p.Tenant, p.ID, copyID, rows); err != nil {
+			return err
 		}
 		out.Through = last
 		_, err := tx.Exec(ctx, "UPDATE gateway_copies SET last_record = $1, record_gap = record_gap OR $2 WHERE gateway_id = $3 AND id = $4", last, gap, p.ID.String(), copyID.String())
@@ -102,39 +108,80 @@ func (s *Service) StoreRecords(ctx context.Context, p *authn.Principal, b Batch)
 	return out, err
 }
 
-func storeRecord(ctx context.Context, tx db.Tx, tenant, gateway, copyID ids.UUID, r Record) error {
+// decisionRow is one record as it goes into the table.
+type decisionRow struct {
+	ID          string          `json:"id"`
+	At          time.Time       `json:"at"`
+	Seq         int64           `json:"record_seq"`
+	Channel     string          `json:"channel"`
+	Action      string          `json:"action"`
+	Outcome     string          `json:"outcome"`
+	Mode        string          `json:"mode"`
+	SubjectID   string          `json:"subject_id"`
+	OnBehalfOf  string          `json:"on_behalf_of"`
+	GrantID     string          `json:"grant_id"`
+	Purpose     string          `json:"purpose"`
+	Destination string          `json:"destination_id"`
+	RuleID      string          `json:"rule_id"`
+	Code        string          `json:"code"`
+	Classes     []string        `json:"classes"`
+	Tier        string          `json:"max_tier"`
+	PolicySet   string          `json:"policy_set"`
+	Revision    int64           `json:"policy_revision"`
+	Sequence    int64           `json:"bundle_sequence"`
+	Observed    []string        `json:"observed"`
+	Record      json.RawMessage `json:"record"`
+}
+
+func rowOf(r Record) (decisionRow, error) {
 	doc, err := json.Marshal(r)
+	if err != nil {
+		return decisionRow{}, err
+	}
+	if len(doc) > 256<<10 {
+		return decisionRow{}, fmt.Errorf("%w: record %d is too large", ErrInvalid, r.Seq)
+	}
+	req, d := r.Request, r.Decision
+	// The database keeps microseconds and would round what has more.
+	row := decisionRow{ID: ids.New().String(), At: r.At.UTC().Truncate(time.Microsecond), Seq: r.Seq, Channel: string(req.Channel), Action: string(req.Action), Outcome: string(d.Outcome), Mode: string(d.Mode),
+		SubjectID: req.Subject.ID, Purpose: req.Purpose, Destination: req.Destination.ID, Classes: []string{}, PolicySet: d.Policy.Set, Revision: d.Policy.Revision, Sequence: d.Policy.Sequence,
+		Observed: []string{}, Record: doc}
+	if req.Content != nil {
+		tier := taxonomy.Tier("")
+		for _, c := range req.Content.Classes {
+			row.Classes = append(row.Classes, c.Class)
+			tier = taxonomy.MaxTier(tier, taxonomy.Tier(c.Tier))
+		}
+		row.Tier = string(tier)
+	}
+	if len(d.Reasons) > 0 {
+		row.RuleID, row.Code = d.Reasons[0].RuleID, d.Reasons[0].Code
+	}
+	for _, o := range d.Observed {
+		row.Observed = append(row.Observed, string(o.Outcome))
+	}
+	if req.Delegation != nil {
+		row.OnBehalfOf, row.GrantID = req.Delegation.OnBehalfOf, req.Delegation.GrantID
+	}
+	return row, nil
+}
+
+// storeRecords writes a batch with one statement. A gateway sends hundreds of
+// records at a time, and a round trip for each would set the pace at which they
+// arrive.
+func storeRecords(ctx context.Context, tx db.Tx, tenant, gateway, copyID ids.UUID, rows []decisionRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	doc, err := json.Marshal(rows)
 	if err != nil {
 		return err
 	}
-	if len(doc) > 256<<10 {
-		return fmt.Errorf("%w: record %d is too large", ErrInvalid, r.Seq)
-	}
-	req, d := r.Request, r.Decision
-	classes := []string{}
-	tier := taxonomy.Tier("")
-	if req.Content != nil {
-		for _, c := range req.Content.Classes {
-			classes = append(classes, c.Class)
-			tier = taxonomy.MaxTier(tier, taxonomy.Tier(c.Tier))
-		}
-	}
-	rule, code := "", ""
-	if len(d.Reasons) > 0 {
-		rule, code = d.Reasons[0].RuleID, d.Reasons[0].Code
-	}
-	observed := []string{}
-	for _, o := range d.Observed {
-		observed = append(observed, string(o.Outcome))
-	}
-	behalf, grant := "", ""
-	if req.Delegation != nil {
-		behalf, grant = req.Delegation.OnBehalfOf, req.Delegation.GrantID
-	}
 	_, err = tx.Exec(ctx, `INSERT INTO decisions (tenant_id, id, at, gateway_id, copy_id, record_seq, channel, action, outcome, mode, subject_id, on_behalf_of, grant_id, purpose, destination_id, rule_id, code, classes, max_tier, policy_set, policy_revision, bundle_sequence, observed, record)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) ON CONFLICT DO NOTHING`,
-		tenant.String(), ids.New().String(), r.At.UTC(), gateway.String(), copyID.String(), r.Seq, string(req.Channel), string(req.Action), string(d.Outcome), string(d.Mode), req.Subject.ID, behalf, grant, req.Purpose, req.Destination.ID,
-		rule, code, classes, string(tier), d.Policy.Set, d.Policy.Revision, d.Policy.Sequence, observed, doc)
+		SELECT $1, i.id, i.at, $2, $3, i.record_seq, i.channel, i.action, i.outcome, i.mode, i.subject_id, i.on_behalf_of, i.grant_id, i.purpose, i.destination_id, i.rule_id, i.code, i.classes, i.max_tier, i.policy_set, i.policy_revision, i.bundle_sequence, i.observed, i.record
+		FROM jsonb_to_recordset($4::jsonb) AS i(id uuid, at timestamptz, record_seq bigint, channel text, action text, outcome text, mode text, subject_id text, on_behalf_of text, grant_id text, purpose text, destination_id text,
+			rule_id text, code text, classes text[], max_tier text, policy_set text, policy_revision bigint, bundle_sequence bigint, observed text[], record jsonb)
+		ON CONFLICT DO NOTHING`, tenant.String(), gateway.String(), copyID.String(), doc)
 	return err
 }
 

@@ -1,0 +1,82 @@
+name: Small site under load
+
+# Measures the targets of the small site on the machine that they are stated
+# for: a GitHub-hosted ubuntu-24.04 runner of a public repository, with 4 vCPU,
+# 16 GiB of memory and a local SSD. lab/load/README.md describes the run.
+on:
+  workflow_dispatch:
+  push:
+    # Branches only, so that a tag never starts it.
+    branches: ["**"]
+    paths:
+      - lab/load/**
+      - .github/workflows/small-site.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: small-site-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -mod=readonly
+
+jobs:
+  load:
+    name: 100,000 objects, a million rows and a gateway
+    runs-on: ubuntu-24.04
+    # A run takes some hours. The result is written after every phase, so a run
+    # that reaches this limit still says what it measured.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+      - name: Restore the object store of the lab
+        id: minio
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/minio-bin
+          key: minio-9e49d5e7a648-mc-7394ce0dd2a8-${{ runner.os }}-${{ runner.arch }}
+      - name: Build the object store of the lab
+        if: steps.minio.outputs.cache-hit != 'true'
+        run: |
+          export GOBIN="$HOME/minio-bin" GOFLAGS=
+          go install github.com/minio/minio@v0.0.0-20251015172955-9e49d5e7a648
+          go install github.com/minio/mc@v0.0.0-20250813083541-7394ce0dd2a8
+      - name: Build the product and the lab
+        run: |
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/ctlplne/datactl/internal/version.Commit=$GITHUB_SHA" \
+            -o "$RUNNER_TEMP/bin/" ./cmd/datactl ./cmd/datactl-lab
+      - name: Run the small site
+        # The working directory holds some gigabytes of invented data.
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          export PATH="$HOME/minio-bin:$pgbin:$PATH"
+          df -h "$RUNNER_TEMP"
+          "$RUNNER_TEMP/bin/datactl-lab" load run \
+            --product "$RUNNER_TEMP/bin/datactl" --postgres-bin "$pgbin" --commit "$GITHUB_SHA" \
+            --work "$RUNNER_TEMP/load" --out "$RUNNER_TEMP/load-out"
+      - name: Put the result into the summary of the job
+        if: always()
+        run: |
+          df -h "$RUNNER_TEMP"
+          if [ -f "$RUNNER_TEMP/load-out/summary.md" ]; then
+            cat "$RUNNER_TEMP/load-out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The run ended before it wrote a result." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the result and the logs
+        # Everything in them is invented.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: small-site
+          path: |
+            ${{ runner.temp }}/load-out
+            ${{ runner.temp }}/load/*.log
+          retention-days: 30

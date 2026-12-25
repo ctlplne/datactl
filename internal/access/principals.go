@@ -427,10 +427,14 @@ func loadBatch(ctx context.Context, tx db.Tx, source ids.UUID, tiers []string, a
 func loadObjects(ctx context.Context, tx db.Tx, list []string) ([]*Object, []string, error) {
 	known := map[string]*Object{}
 	parent, tier := map[string]string{}, map[string]string{}
+	// The containers are looked up one by one. Joining them, the database reads
+	// every object of the source for every batch, because it cannot know how
+	// few containers there are. OFFSET 0 keeps the lookup from being turned back
+	// into a join.
 	crows, err := tx.Query(ctx, `WITH RECURSIVE up AS (
 			SELECT id, parent_id, kind, name, path, attributes, protection, provider_id, columns, max_tier FROM objects WHERE id = ANY($1::uuid[])
 			UNION
-			SELECT o.id, o.parent_id, o.kind, o.name, o.path, o.attributes, o.protection, o.provider_id, o.columns, o.max_tier FROM objects o JOIN up ON o.id = up.parent_id)
+			SELECT o.* FROM up CROSS JOIN LATERAL (SELECT id, parent_id, kind, name, path, attributes, protection, provider_id, columns, max_tier FROM objects WHERE id = up.parent_id OFFSET 0) o)
 		SELECT id::text, COALESCE(parent_id::text, ''), kind, name, path, attributes, protection, provider_id, columns, max_tier FROM up`, list)
 	if err != nil {
 		return nil, nil, err

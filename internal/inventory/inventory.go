@@ -903,41 +903,104 @@ type Pending struct {
 	Revision string
 }
 
+// ContentCursor is the place of a scan among the objects that it still has to
+// inspect. The zero value is the beginning.
+type ContentCursor struct {
+	pass int
+	path string
+	id   string
+}
+
+// What needs inspection, in the order in which it is read. content_at < $3
+// leaves out what this scan has read already. These are never conditions of the
+// statement: see walkPage.
+var contentPasses = []string{
+	"content_at IS NULL", // never inspected
+	"content_at < $3 AND content_revision <> revision", // changed since
+	"content_at < $3 AND content_revision = revision AND (engine_version <> $2 OR content_state IN ('failed','throttled','denied'))",
+}
+
 // NextContent returns objects that were never inspected, changed since, or were
-// inspected by an older engine, in that order. The caller records each result
-// before asking again, so the same object is not returned twice.
-func NextContent(ctx context.Context, tx db.Tx, source ids.UUID, engine string, started time.Time, limit int) ([]Pending, error) {
+// inspected by an older engine, in that order, and the place to go on from.
+// Each of the three is one walk over the source in the order of the paths, so
+// that asking again does not read what was passed before. No objects means that
+// nothing is left.
+func NextContent(ctx context.Context, tx db.Tx, source ids.UUID, engine string, started time.Time, after ContentCursor, limit int) ([]Pending, ContentCursor, error) {
+	// The page grows while nothing in it is wanted, so that a source with little
+	// to read is walked in few statements.
+	for window := limit; after.pass < len(contentPasses); window = min(2*window, 50*limit) {
+		out, next, end, err := walkPage(ctx, tx, source, engine, started, after, limit, window)
+		if err != nil {
+			return nil, after, err
+		}
+		after = next
+		if end {
+			after = ContentCursor{pass: after.pass + 1}
+		}
+		if len(out) > 0 {
+			return out, after, nil
+		}
+	}
+	return nil, after, nil
+}
+
+// walkPage looks at the next objects of the source and returns those that the
+// pass wants, at most limit of them, the place after the last one looked at and
+// whether the walk has ended.
+//
+// The database is asked for the next objects by path and nothing else, and says
+// for each whether it is wanted. With the wish among the conditions, it chooses
+// its plan by how many objects it believes to need reading. A scan changes that
+// faster than the statistics follow, and a plan that expects a handful reads
+// and sorts the whole source for every page.
+func walkPage(ctx context.Context, tx db.Tx, source ids.UUID, engine string, started time.Time, after ContentCursor, limit, window int) ([]Pending, ContentCursor, bool, error) {
+	if after.id == "" {
+		after.id = ids.Nil.String()
+	}
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, provider_id, account, region, namespace, path, kind, name, size_bytes, COALESCE(row_estimate, 0), columns, revision
-		FROM objects
-		WHERE source_id = $1 AND removed_at IS NULL AND state = 'present' AND content_state NOT IN ('not_applicable','unsupported')
-		  AND (content_at IS NULL OR content_at < $3)
-		  AND (content_at IS NULL OR content_revision <> revision OR engine_version <> $2 OR content_state IN ('failed','throttled','denied'))
-		ORDER BY (content_at IS NOT NULL), (content_revision = revision), path LIMIT $4`, source.String(), engine, started, limit)
+		SELECT id::text, path, wanted, provider_id, account, region, namespace, kind, name, size_bytes, COALESCE(row_estimate, 0), CASE WHEN wanted THEN columns END, revision
+		FROM (SELECT *, state = 'present' AND content_state NOT IN ('not_applicable','unsupported') AND `+contentPasses[after.pass]+`
+				AND $2::text IS NOT NULL AND $3::timestamptz IS NOT NULL AS wanted
+			FROM objects WHERE source_id = $1 AND removed_at IS NULL AND (path, id) > ($4, $5::uuid)
+			ORDER BY path, id LIMIT $6) AS next
+		ORDER BY path, id`, source.String(), engine, started, after.path, after.id, window)
 	if err != nil {
-		return nil, err
+		return nil, after, false, err
 	}
 	defer rows.Close()
 	var out []Pending
+	next, seen, full := after, 0, false
 	for rows.Next() {
 		var p Pending
-		var id string
+		var id, path string
+		var wanted bool
 		var cols []byte
-		if err := rows.Scan(&id, &p.Ref.ID, &p.Ref.Account, &p.Ref.Region, &p.Ref.Namespace, &p.Ref.Path, &p.Kind, &p.Name, &p.Size, &p.Rows, &cols, &p.Revision); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &path, &wanted, &p.Ref.ID, &p.Ref.Account, &p.Ref.Region, &p.Ref.Namespace, &p.Kind, &p.Name, &p.Size, &p.Rows, &cols, &p.Revision); err != nil {
+			return nil, after, false, err
+		}
+		seen++
+		if full {
+			continue // looked at again by the next page
+		}
+		next.path, next.id = path, id
+		if !wanted {
+			continue
 		}
 		if p.ID, err = ids.ParseUUID(id); err != nil {
-			return nil, err
+			return nil, after, false, err
 		}
 		if len(cols) > 0 {
 			if err := json.Unmarshal(cols, &p.Columns); err != nil {
-				return nil, err
+				return nil, after, false, err
 			}
 		}
-		p.Ref.Revision = p.Revision
+		p.Ref.Path, p.Ref.Revision = path, p.Revision
 		out = append(out, p)
+		full = len(out) == limit
 	}
-	return out, rows.Err()
+	// A page that was cut short has not reached the end, even when the database
+	// had no more to give.
+	return out, next, seen < window && !full, rows.Err()
 }
 
 func js(v any) []byte {
