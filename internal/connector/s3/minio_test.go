@@ -25,11 +25,6 @@ type minioServer struct {
 	endpoint, access, secret string
 }
 
-func randHex(t *testing.T, n int) string {
-	t.Helper()
-	return testminio.Hex(t, n)
-}
-
 func startMinIO(t *testing.T) *minioServer {
 	t.Helper()
 	s := testminio.Start(t)

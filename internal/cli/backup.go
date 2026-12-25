@@ -261,7 +261,7 @@ func repeat(ctx context.Context, every time.Duration, log *slog.Logger, once fun
 	for due := time.Now(); ; {
 		err := once()
 		if ctx.Err() != nil {
-			return nil
+			return nil //nolint:nilerr // it was told to stop, and that is why this one failed
 		}
 		for now := time.Now(); !due.After(now); {
 			due = due.Add(every)
