@@ -113,7 +113,11 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	if err != nil {
 		return nil, err
 	}
-	km, err := keys.New(root)
+	old, others, err := besideRootKey(cfg.RootKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	km, err := keys.New(root, others...)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +200,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	}
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
-	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held,
+	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held, KeysChanged: a.gwctl.KeysChanged,
 		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -245,6 +249,10 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	}
 	a.inst = inst.InstanceID
 	a.evidence.Instance, a.leaving.Instance = inst.InstanceID, inst.InstanceID
+	if err := a.adoptRootKey(ctx, old, root, others); err != nil {
+		d.Close()
+		return nil, err
+	}
 	return a, nil
 }
 

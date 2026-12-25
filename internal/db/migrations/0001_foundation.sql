@@ -319,8 +319,10 @@ CREATE TABLE datactl.signing_keys (
   public_key  text NOT NULL,
   sealed      bytea NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now(),
-  retired_at  timestamptz,
-  revoked_at  timestamptz,
+  starts_at   timestamptz NOT NULL DEFAULT now(),  -- it signs from then on; published before, so that everybody knows it in time
+  retired_at  timestamptz,                         -- it signs until then; what it signed stays valid
+  revoked_at  timestamptz,                         -- nothing that it signed is trusted any more
+  reason      text NOT NULL DEFAULT '',            -- why it was replaced or revoked
   PRIMARY KEY (tenant_id, key_id)
 );
 CREATE UNIQUE INDEX signing_keys_active ON datactl.signing_keys (tenant_id, purpose) WHERE retired_at IS NULL;

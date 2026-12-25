@@ -14,6 +14,9 @@ import (
 	"github.com/ctlplne/datactl/internal/ids"
 )
 
+// maxGrant is the longest life of a task, as the API allows it.
+const maxGrant = 24 * time.Hour
+
 // GrantTokenType is the type of a signed task grant.
 const GrantTokenType = "datactl-grant+jwt" //nolint:gosec // a media type, not a credential
 

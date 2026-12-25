@@ -463,6 +463,28 @@ func (s *Service) DefinitionsChanged(ctx context.Context, tx db.Tx, tenant ids.U
 	return s.rebuildAll(ctx, tx, tenant, "ai.approval")
 }
 
+// usable reports whether something that a key signed can still be in use, when
+// it lives as long as life. A key that starts later counts, so that everybody
+// knows it in time.
+func usable(k keys.PublicKey, life time.Duration) bool {
+	return k.RevokedAt == nil && (k.RetiredAt == nil || time.Since(*k.RetiredAt) < life)
+}
+
+// KeysChanged tells the gateways after a signing key was replaced or revoked.
+// Whoever stole a key could have signed any task with it, so the tasks since it
+// began to sign end with a revoked key. signedSince is nil when none was revoked.
+func (s *Service) KeysChanged(ctx context.Context, tx db.Tx, tenant ids.UUID, purpose crypto.Purpose, signedSince *time.Time) error {
+	if purpose != crypto.PurposeGrant && purpose != crypto.PurposeBundle {
+		return nil
+	}
+	if purpose == crypto.PurposeGrant && signedSince != nil {
+		if _, err := tx.Exec(ctx, "UPDATE task_grants SET revoked_at = now(), revoke_reason = 'The key that signed it was revoked.' WHERE revoked_at IS NULL AND expires_at > now() AND issued_at >= $1", *signedSince); err != nil {
+			return err
+		}
+	}
+	return s.rebuildAll(ctx, tx, tenant, "signing_key.change")
+}
+
 // Restored makes new bundles after a restore. The backup does not hold the old
 // ones, and their numbers have jumped so that every gateway accepts these.
 func (s *Service) Restored(ctx context.Context, tx db.Tx, tenant ids.UUID) error {
@@ -557,7 +579,9 @@ func (s *Service) rebuild(ctx context.Context, tx db.Tx, tenant ids.UUID, group,
 	}
 	b.GrantKeys = []string{}
 	for _, k := range ks {
-		if k.RevokedAt == nil {
+		// No task lives longer than a day, so a key that was replaced before
+		// that has nothing left to vouch for.
+		if usable(k, maxGrant+time.Hour) {
 			b.GrantKeys = append(b.GrantKeys, k.Public)
 		}
 	}

@@ -20,7 +20,9 @@ import (
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/crypto"
+	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/db/dbtest"
+	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/keys"
 )
 
@@ -35,6 +37,9 @@ type Env struct {
 	Authn  *authn.Service
 	API    *api.API
 	Log    *Log
+	// KeysChanged is what the product does after a signing key changed. The
+	// build function of New may set it.
+	KeysChanged func(ctx context.Context, tx db.Tx, tenant ids.UUID, purpose crypto.Purpose, signedSince *time.Time) error
 }
 
 // New starts an API. The build function may add extensions.
@@ -54,7 +59,7 @@ func New(t testing.TB, build func(e *Env) []api.Extension) *Env {
 	if build != nil {
 		ext = build(e)
 	}
-	e.API = api.New(mux, api.Deps{DB: e.DB, Keys: km, Authn: e.Authn, Log: log, Extensions: ext})
+	e.API = api.New(mux, api.Deps{DB: e.DB, Keys: km, Authn: e.Authn, Log: log, Extensions: ext, KeysChanged: e.KeysChanged})
 	e.Server = httptest.NewServer(api.WithRemote(nil, api.Middleware(log, false, mux)))
 	t.Cleanup(e.Server.Close)
 	return e
@@ -104,6 +109,14 @@ func (e *Env) Anonymous(t testing.TB) *Client {
 		t.Fatal(err)
 	}
 	return &Client{t: t, env: e, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+}
+
+// At returns the same person with the same session at another server that uses
+// the same database.
+func (c *Client) At(e *Env) *Client {
+	d := *c
+	d.env = e // both listen on loopback, where cookies do not care for the port
+	return &d
 }
 
 // Bearer returns a client that sends a token.

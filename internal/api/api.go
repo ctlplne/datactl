@@ -37,6 +37,10 @@ type Deps struct {
 	SecureCookies bool // true when the console is reached over HTTPS
 	Extensions    []Extension
 	Held          func() bool // the installation was restored and waits for an administrator
+	// KeysChanged runs in the transaction that replaces or revokes a signing
+	// key, so that what depends on it changes with it. signedSince is when a
+	// revoked key began to sign, and nil when none was revoked.
+	KeysChanged func(ctx context.Context, tx db.Tx, tenant ids.UUID, purpose crypto.Purpose, signedSince *time.Time) error
 }
 
 // Extension registers more operations, so that each domain package owns its
@@ -472,6 +476,8 @@ var errorMap = []mapping{
 	{authn.ErrCredentials, http.StatusUnauthorized, "wrong_credentials"},
 	{authn.ErrLocked, http.StatusTooManyRequests, "locked"},
 	{authn.ErrUnauthorized, http.StatusUnauthorized, "sign_in_required"},
+	{keys.ErrPending, http.StatusConflict, "key_pending"},
+	{keys.ErrNoKey, http.StatusNotFound, "not_found"},
 	{authn.ErrStepUp, http.StatusForbidden, "step_up_required"},
 	{authn.ErrMFARequired, http.StatusForbidden, "second_factor_required"},
 	{authn.ErrMFAEnrollment, http.StatusForbidden, "second_factor_enrollment_required"},

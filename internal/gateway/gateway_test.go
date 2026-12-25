@@ -31,6 +31,7 @@ import (
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/gateway"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
+	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/policies"
 	"github.com/ctlplne/datactl/internal/policy"
 	"github.com/ctlplne/datactl/internal/secretref"
@@ -199,6 +200,7 @@ func start(t *testing.T) *world {
 		cls := &classifiers.Service{DB: e.DB, Keys: e.Keys, Loader: loader, OnChange: ctl.RulesChanged}
 		e.Authn.OnServiceChange(ctl.ServiceChanged)
 		e.Authn.OnAccessEnded(ctl.PersonGone)
+		e.KeysChanged = ctl.KeysChanged
 		w.ctl = ctl
 		w.ai = &ai.Service{DB: e.DB, Published: ctl.DefinitionsChanged}
 		return []api.Extension{ctl, cls, &policies.Service{DB: e.DB}, w.ai}
@@ -635,6 +637,118 @@ func TestAnAgentStopsWithThePersonBehindIt(t *testing.T) {
 	}
 	if a := ask(); a.code != "delegation_revoked" {
 		t.Errorf("the old task goes on after the person came back: %d %s", a.status, a.code)
+	}
+}
+
+// TestSigningKeysAreReplacedWhileAgentsWork: a planned change is announced, and
+// nobody notices when it takes effect. When a key was stolen, what it signed
+// ends at once and everything else goes on.
+func TestSigningKeysAreReplacedWhileAgentsWork(t *testing.T) {
+	w := start(t)
+	ask := func() answer {
+		return w.post("/model/local-model/v1/chat/completions", chat("Order HO-1001 status please"), "application/json")
+	}
+	works := func(when string) {
+		t.Helper()
+		if a := ask(); a.status != http.StatusOK {
+			t.Fatalf("%s: %d %s", when, a.status, a.body)
+		}
+	}
+	type key struct{ ID, State string }
+	list := func(purpose string) (out []key) {
+		t.Helper()
+		var page struct {
+			Items []struct {
+				key
+				Purpose string
+			}
+		}
+		w.admin.Must("GET", "/api/v1/audit/keys", nil, &page)
+		for _, k := range page.Items {
+			if k.Purpose == purpose {
+				out = append(out, k.key)
+			}
+		}
+		return out
+	}
+	follows := func(what string) {
+		t.Helper()
+		w.eventually(what, func() bool { g := w.group("default"); return len(g.Gateways) == 1 && g.Gateways[0].Current })
+	}
+	works("before")
+	first := w.grantID
+	if status, code := w.admin.Do("POST", "/api/v1/audit/keys/rotate", map[string]any{"purpose": "task-grant", "starts_in_hours": 0, "reason": "at once"}, nil); status != http.StatusUnprocessableEntity {
+		t.Errorf("a key that no gateway can know in time: %d %s", status, code)
+	}
+	for _, purpose := range []string{"task-grant", "policy-bundle"} {
+		w.admin.Must("POST", "/api/v1/audit/keys/rotate", map[string]any{"purpose": purpose, "starts_in_hours": 1, "reason": "every year"}, nil)
+		follows("the gateway knows the next key for " + purpose)
+		works("with a next key for " + purpose)
+		w.passes("2 hours", purpose)
+		w.Keys.Forget(w.tenant())
+		if k := list(purpose); len(k) != 2 || k[0].State != "retired" || k[1].State != "active" {
+			t.Fatalf("%s two hours later: %+v", purpose, k)
+		}
+		works("a task from before the change of the key for " + purpose)
+		w.newGrant("HO-1001", 60)
+		works("a task from after the change of the key for " + purpose)
+	}
+	// New policy arrives, signed with the new key.
+	w.admin.Must("POST", "/api/v1/destinations", map[string]any{"name": "one-more", "kind": "tool", "trust": "approved", "locality": "local", "provider": "", "account": "", "account_type": "business", "region": "",
+		"hosts": []any{map[string]any{"host": "more.halden.example", "port": 443}}, "notes": ""}, nil)
+	follows("a bundle that the new key signed is in force")
+
+	// Somebody has a copy of the key for policy. Gateways change over.
+	k := list("policy-bundle")
+	w.admin.Must("POST", "/api/v1/audit/keys/"+k[1].ID+"/revoke", map[string]any{"reason": "The backup disk was stolen."}, nil)
+	follows("the gateway takes policy from the next key")
+	if k = list("policy-bundle"); len(k) != 3 || k[1].State != "revoked" || k[2].State != "active" {
+		t.Fatalf("after the revocation: %+v", k)
+	}
+	works("after the key for policy was revoked")
+
+	// Somebody has a copy of the key for tasks. All tasks that it signed end. The
+	// very first one is from before that key.
+	id, err := ids.Parse("gnt", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.asOwner("UPDATE datactl.task_grants SET issued_at = issued_at - interval '3 hours' WHERE id = '" + id.String() + "'")
+	k = list("task-grant")
+	w.admin.Must("POST", "/api/v1/audit/keys/"+k[1].ID+"/revoke", map[string]any{"reason": "The backup disk was stolen."}, nil)
+	w.eventually("the old task stops", func() bool { return ask().status == http.StatusForbidden })
+	var grants api.Page[gatewayctl.Grant]
+	w.admin.Must("GET", "/api/v1/grants", nil, &grants)
+	var open []string
+	for _, g := range grants.Items {
+		if g.RevokedAt == nil {
+			open = append(open, g.ID)
+		}
+	}
+	if len(grants.Items) != 3 || len(open) != 1 || open[0] != first {
+		t.Errorf("of %d tasks these are still open: %v, want only %s", len(grants.Items), open, first)
+	}
+	w.newGrant("HO-1001", 60)
+	works("a new task after the key for tasks was revoked")
+	if status, _ := w.dev.Do("POST", "/api/v1/audit/keys/"+k[0].ID+"/revoke", map[string]any{"reason": "just so"}, nil); status != http.StatusForbidden {
+		t.Errorf("a developer revoked a key: %d", status)
+	}
+}
+
+// passes lets time go by for the signing keys of a purpose.
+func (w *world) passes(d, purpose string) {
+	w.t.Helper()
+	w.asOwner("UPDATE datactl.signing_keys SET created_at = created_at - interval '" + d + "', starts_at = starts_at - interval '" + d + "', retired_at = retired_at - interval '" + d + "' WHERE purpose = '" + purpose + "'")
+}
+
+// asOwner changes what the product itself cannot change.
+func (w *world) asOwner(sql string) {
+	w.t.Helper()
+	c := w.owner()
+	for _, q := range []string{"SET datactl.maintenance = 'on'", sql} {
+		if _, err := c.Exec(context.Background(), q); err != nil {
+			w.t.Fatal(err)
+		}
 	}
 }
 

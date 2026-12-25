@@ -370,7 +370,7 @@ func (s *Service) registerGateway(a *api.API) {
 					return err
 				}
 				for _, k := range ks {
-					if k.RevokedAt == nil {
+					if usable(k, bundle.Lifetime) {
 						out.Keys = append(out.Keys, k.Public)
 					}
 				}

@@ -12830,12 +12830,32 @@
           "purpose": {
             "type": "string"
           },
+          "reason": {
+            "description": "Why it was replaced or revoked",
+            "type": "string"
+          },
           "retired_at": {
+            "description": "It signs until then",
             "format": "date-time",
             "type": "string"
           },
           "revoked_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "starts_at": {
+            "description": "It signs from then on",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "active signs now; next is published and starts later; retired signed until a time, and what it signed stays valid; nothing that a revoked key signed is to be trusted",
+            "enum": [
+              "active",
+              "next",
+              "retired",
+              "revoked"
+            ],
             "type": "string"
           }
         },
@@ -12843,7 +12863,9 @@
           "id",
           "purpose",
           "public_key",
-          "created_at"
+          "state",
+          "created_at",
+          "starts_at"
         ],
         "type": "object"
       },
@@ -13082,6 +13104,20 @@
         ],
         "type": "object"
       },
+      "RevokeSigningKeyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "Role": {
         "additionalProperties": false,
         "properties": {
@@ -13308,6 +13344,38 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RotateSigningKeyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "enum": [
+              "audit-checkpoint",
+              "evidence-manifest",
+              "policy-bundle",
+              "task-grant"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "type": "string"
+          },
+          "starts_in_hours": {
+            "description": "How long the new key is only published before it signs. Gateways learn it in this time, so it is at least 1 for policy-bundle and task-grant. Give auditors and gateways with fixed keys the new key before it starts",
+            "format": "int64",
+            "maximum": 720,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "purpose",
+          "starts_in_hours",
+          "reason"
+        ],
         "type": "object"
       },
       "RouteInput": {
@@ -20405,6 +20473,223 @@
         ],
         "x-datactl-access": "permission",
         "x-datactl-permission": "audit.read"
+      }
+    },
+    "/api/v1/audit/keys/rotate": {
+      "post": {
+        "description": "Publishes a new key that starts to sign later. What the old key signed stays valid. Returns the keys of the purpose.",
+        "operationId": "rotate-signing-key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateSigningKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePublicKey"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace a signing key",
+        "tags": [
+          "Audit"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "settings.manage",
+        "x-datactl-step-up": true
+      }
+    },
+    "/api/v1/audit/keys/{id}/revoke": {
+      "post": {
+        "description": "Nothing that the key signed is to be trusted any more: evidence and checkpoints from it have to be made again, gateways get new policy, and tasks that it signed end. When it was the active key, the next one starts at once. Returns the keys of the purpose.",
+        "operationId": "revoke-signing-key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeSigningKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePublicKey"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Revoke a signing key that somebody else may have",
+        "tags": [
+          "Audit"
+        ],
+        "x-datactl-access": "permission",
+        "x-datactl-permission": "settings.manage",
+        "x-datactl-step-up": true
       }
     },
     "/api/v1/audit/verify": {

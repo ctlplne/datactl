@@ -235,21 +235,50 @@ capabilities:
         run: ci-51813436319
     unproven: "No console screen. Nothing imports an export into another installation. No migration from another product."
   - id: admin.rootkey
-    title: "Create the root key file of a server without overwriting one"
+    title: "Create the root key of a server, and replace it without encrypting the data again"
     section: "19"
     stage: D1
     roles: [host_operator]
     status: verified
     evidence: real
-    counterpart: "local file system"
+    counterpart: "local file system and PostgreSQL 16"
     surfaces:
       cli: ["datactl root-key"]
+      docs: [docs/operators/keys.md]
     proof:
       - test: internal/cli.TestRootKeyCommandNeverOverwrites
         asserts: "the command does not overwrite an existing key file"
         kind: real
         run: ci-51813436319
-    unproven: "No key rotation or external key management."
+      - test: internal/cli.TestReplacingTheRootKeyCanBeCutOffAnywhere
+        asserts: "from every state that a crash can leave, the command goes on and no key is lost"
+        kind: real
+      - test: internal/server.TestAServerTakesOverANewRootKey
+        asserts: "a server that starts with both keys wraps everything with the new one, then the new one alone is enough; a server that knew the next key goes on; a strange key stops the start"
+        kind: real
+    unproven: "No external key management. Not rehearsed on several hosts or in a cluster."
+  - id: admin.signing_keys
+    title: "Replace a signing key on a schedule, and revoke one that was stolen"
+    section: "19"
+    stage: D1
+    roles: [tenant_admin]
+    status: implemented
+    evidence: none
+    counterpart: "a gateway and PostgreSQL 16"
+    surfaces:
+      api: [rotate-signing-key, revoke-signing-key]
+      docs: [docs/operators/keys.md]
+    proof:
+      - test: internal/gateway.TestSigningKeysAreReplacedWhileAgentsWork
+        asserts: "agents go on through a planned replacement; a revoked key for tasks ends the tasks that it signed, and a revoked key for policy is left by the gateway"
+        kind: real
+      - test: internal/keys.TestANewKeyIsKnownBeforeItSigns
+        asserts: "a new key is published before it signs, and a stolen one is followed by the next or by a new one"
+        kind: real
+      - test: internal/evidence.TestKeysRotateAndOldBundlesStayValid
+        asserts: "evidence from before and after a replacement verifies with the list of keys"
+        kind: real
+    unproven: "The console shows the keys and cannot replace them yet. Gateways with keys that were given by hand were not rehearsed."
 
   # Identity, tenancy and administration
   - id: admin.bootstrap.claim

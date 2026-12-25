@@ -212,7 +212,7 @@ func TestKeysRotateAndOldBundlesStayValid(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	w.tx(func(ctx context.Context, tx db.Tx) error {
 		for _, p := range []crypto.Purpose{crypto.PurposeEvidence, crypto.PurposeAudit} {
-			if _, err := w.Keys.RotateSigner(ctx, tx, w.tenant, p); err != nil {
+			if err := w.Keys.Rotate(ctx, tx, w.tenant, p, 0, "test"); err != nil {
 				return err
 			}
 		}

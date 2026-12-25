@@ -58,7 +58,7 @@ ed25519:evidence-manifest:...
 ed25519:audit-checkpoint:...
 ```
 
-If you rotate a signing key or one is lost, give the auditor the new list. Remove a key from the list only when it was revoked because it was stolen.
+If you [replace a signing key](keys.md) or one is lost, give the auditor the new list. Remove a key from the list only when it was revoked because it was stolen.
 
 For the strongest assurance, copy signed checkpoints to a place datactl cannot write to. Set `checkpoints.dir` and copy the files to another system. An auditor who keeps such a file can pass it with `--checkpoint`, and the check then fails when the bundle's chain stops short of it or differs from it.
 

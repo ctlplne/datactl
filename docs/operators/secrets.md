@@ -4,7 +4,7 @@ datactl needs credentials to read your sources, to send messages and to reach th
 
 ## Type it in
 
-The value is encrypted with a key of your organisation before it is stored. Nobody can read it back, in the console or through the API. It is opened on the server at the moment of use.
+The value is encrypted with a key of your organisation before it is stored. Nobody can read it back, in the console or through the API. It is opened on the server at the moment of use. [Keys](keys.md) says how these keys are replaced.
 
 A stored credential belongs to the place it was given for. When somebody changes the address of a source or a mail server, or anything that decides who can see the credential on the way (the TLS mode, the certificate authority), datactl asks for the credential again (`credential_required`). Otherwise a person who may change a source could send its password to a server of their own.
 

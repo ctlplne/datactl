@@ -12,6 +12,7 @@ Installs and runs datactl.
 | [Upgrade](operators/upgrade.md), [uninstall](operators/uninstall.md) | Change or remove an installation |
 | [Backups](operators/backup.md) | Back up, check, rehearse and restore |
 | [Secrets](operators/secrets.md) | Keep credentials in datactl or on the host |
+| [Keys](operators/keys.md) | Replace the root key and the signing keys, and what to do when one was stolen |
 | [What datactl can read](reference/file-formats.md) | Know which files are inspected, and what is reported when one is not |
 | [Notifications](operators/notifications.md) | Set up mail, webhooks, chat and paging |
 | [Leaving](operators/leaving.md) | Export everything and clean up at the sources |
