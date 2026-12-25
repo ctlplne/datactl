@@ -97,12 +97,34 @@ func Revision(ctx context.Context, tx db.Tx) (string, error) {
 	return rev, err
 }
 
-func (l *Loader) build(ctx context.Context, tx db.Tx, tenant ids.UUID) (*classify.Engine, error) {
-	rev, err := Revision(ctx, tx)
-	if err != nil {
+// Spec is one active rule in a form that any enforcement point can use without
+// the database.
+type Spec struct {
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	Class      string          `json:"class"`
+	Version    int             `json:"version"`
+	Definition json.RawMessage `json:"definition"`
+	// Key and Hashes carry an exact-value list as keyed hashes. The key is
+	// derived for this rule only.
+	Key    []byte `json:"key,omitempty"`
+	Hashes []byte `json:"hashes,omitempty"`
+}
+
+// RuleSet is everything a tenant changed about classification.
+type RuleSet struct {
+	Revision string            `json:"revision"`
+	Rules    []Spec            `json:"rules"`
+	Tiers    map[string]string `json:"tiers"`
+}
+
+// Export reads the active rule set.
+func (l *Loader) Export(ctx context.Context, tx db.Tx, tenant ids.UUID) (*RuleSet, error) {
+	rs := &RuleSet{Rules: []Spec{}, Tiers: map[string]string{}}
+	var err error
+	if rs.Revision, err = Revision(ctx, tx); err != nil {
 		return nil, err
 	}
-	tiers := map[string]taxonomy.Tier{}
 	rows, err := tx.Query(ctx, "SELECT class_id, tier FROM custom_classes WHERE retired_at IS NULL")
 	if err != nil {
 		return nil, err
@@ -113,77 +135,109 @@ func (l *Loader) build(ctx context.Context, tx db.Tx, tenant ids.UUID) (*classif
 			rows.Close()
 			return nil, err
 		}
-		tiers[c] = taxonomy.Tier(t)
+		rs.Tiers[c] = t
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	detectors := slices.Clone(l.Detectors)
-	var remaps []remapRule
 	rows, err = tx.Query(ctx, "SELECT id::text, kind, class_id, definition, sealed, version FROM classifier_rules WHERE status = 'active' ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	type loaded struct {
-		id, kind, class string
-		def, sealed     []byte
-		version         int
+		Spec
+		raw    string
+		sealed []byte
 	}
-	var rules []loaded
+	var list []loaded
 	for rows.Next() {
 		var r loaded
-		if err := rows.Scan(&r.id, &r.kind, &r.class, &r.def, &r.sealed, &r.version); err != nil {
+		if err := rows.Scan(&r.raw, &r.Kind, &r.Class, &r.Definition, &r.sealed, &r.Version); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		rules = append(rules, r)
+		list = append(list, r)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for _, r := range rules {
-		u, err := ids.ParseUUID(r.id)
+	for _, r := range list {
+		u, err := ids.ParseUUID(r.raw)
 		if err != nil {
 			return nil, err
 		}
-		name, version := ids.Format("rul", u), fmt.Sprint(r.version)
-		switch r.kind {
-		case "term":
-			var def classify.TermDefinition
-			if err := json.Unmarshal(r.def, &def); err != nil {
+		r.ID = ids.Format("rul", u)
+		if r.Kind == "exact" {
+			key, data, err := openValues(ctx, tx, l.Keys, tenant, u, r.sealed)
+			if err != nil {
 				return nil, err
 			}
-			d, err := classify.NewTermDetector(name, version, r.class, def)
+			r.Key, r.Hashes = key.Bytes(), data
+		}
+		rs.Rules = append(rs.Rules, r.Spec)
+	}
+	return rs, nil
+}
+
+func (l *Loader) build(ctx context.Context, tx db.Tx, tenant ids.UUID) (*classify.Engine, error) {
+	rs, err := l.Export(ctx, tx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	return BuildEngine(rs, l.Detectors, l.Bundle)
+}
+
+// BuildEngine combines built-in detectors with a tenant rule set. The server,
+// the workers and the gateways all use it, so a value is classified the same
+// way at rest and in motion.
+func BuildEngine(rs *RuleSet, builtin []classify.Detector, bundle classify.BundleFunc) (*classify.Engine, error) {
+	tiers := map[string]taxonomy.Tier{}
+	for c, t := range rs.Tiers {
+		tiers[c] = taxonomy.Tier(t)
+	}
+	detectors := slices.Clone(builtin)
+	var remaps []remapRule
+	for _, r := range rs.Rules {
+		version := fmt.Sprint(r.Version)
+		switch r.Kind {
+		case "term":
+			var def classify.TermDefinition
+			if err := json.Unmarshal(r.Definition, &def); err != nil {
+				return nil, err
+			}
+			d, err := classify.NewTermDetector(r.ID, version, r.Class, def)
 			if err != nil {
 				return nil, err
 			}
 			detectors = append(detectors, d)
 		case "exact":
 			var def exactRule
-			if err := json.Unmarshal(r.def, &def); err != nil {
+			if err := json.Unmarshal(r.Definition, &def); err != nil {
 				return nil, err
 			}
-			set, err := l.openSet(ctx, tx, tenant, u, r.sealed, def.MaxLength)
+			key, err := crypto.KeyFromBytes(r.Key)
 			if err != nil {
 				return nil, err
 			}
-			detectors = append(detectors, classify.NewExactDetector(name, version, r.class, set))
+			detectors = append(detectors, classify.NewExactDetector(r.ID, version, r.Class, &hashSet{key: key, data: r.Hashes, max: def.MaxLength}))
 		case "suppress", "reclassify":
 			var def fieldRule
-			if err := json.Unmarshal(r.def, &def); err != nil {
+			if err := json.Unmarshal(r.Definition, &def); err != nil {
 				return nil, err
 			}
-			remaps = append(remaps, remapRule{id: name, kind: r.kind, class: r.class, to: def.ToClass, field: def.Field, container: def.Container})
+			remaps = append(remaps, remapRule{id: r.ID, kind: r.Kind, class: r.Class, to: def.ToClass, field: def.Field, container: def.Container})
 		case "tier":
 			var def tierRule
-			if err := json.Unmarshal(r.def, &def); err != nil {
+			if err := json.Unmarshal(r.Definition, &def); err != nil {
 				return nil, err
 			}
-			tiers[r.class] = taxonomy.Tier(def.Tier)
+			tiers[r.Class] = taxonomy.Tier(def.Tier)
+		default:
+			return nil, fmt.Errorf("classifiers: this version does not know rule kind %q", r.Kind)
 		}
 	}
 	return classify.NewEngine(classify.Options{
-		Detectors: detectors, Bundle: l.Bundle, Revision: rev,
+		Detectors: detectors, Bundle: bundle, Revision: rs.Revision,
 		Tier: func(class string) (taxonomy.Tier, bool) { t, ok := tiers[class]; return t, ok },
 		Remap: func(class, field, container string) (string, string, bool) {
 			for _, r := range remaps {
@@ -202,16 +256,15 @@ func (l *Loader) build(ctx context.Context, tx db.Tx, tenant ids.UUID) (*classif
 
 // hashSet is a sorted list of truncated keyed hashes.
 type hashSet struct {
-	key    crypto.Key
-	domain string
-	data   []byte
-	max    int
+	key  crypto.Key
+	data []byte
+	max  int
 }
 
 const hashSize = 16
 
 func (h *hashSet) Contains(v string) bool {
-	want := h.key.Lookup(h.domain, v)[:hashSize]
+	want := h.key.Lookup("value", v)[:hashSize]
 	n := len(h.data) / hashSize
 	i := sort.Search(n, func(i int) bool { return bytes.Compare(h.data[i*hashSize:(i+1)*hashSize], want) >= 0 })
 	return i < n && bytes.Equal(h.data[i*hashSize:(i+1)*hashSize], want)
@@ -221,20 +274,17 @@ func (h *hashSet) MaxLength() int { return h.max }
 
 func exactDomain(rule ids.UUID) string { return "exact-values/" + rule.String() }
 
-func (l *Loader) openSet(ctx context.Context, tx db.Tx, tenant, rule ids.UUID, sealed []byte, maxLen int) (*hashSet, error) {
-	lookup, err := l.Keys.Data(ctx, tx, tenant, keys.Lookup)
+func openValues(ctx context.Context, tx db.Tx, km *keys.Manager, tenant, rule ids.UUID, sealed []byte) (crypto.Key, []byte, error) {
+	lookup, err := km.Data(ctx, tx, tenant, keys.Lookup)
 	if err != nil {
-		return nil, err
+		return crypto.Key{}, nil, err
 	}
-	secrets, err := l.Keys.Data(ctx, tx, tenant, keys.Secrets)
+	secrets, err := km.Data(ctx, tx, tenant, keys.Secrets)
 	if err != nil {
-		return nil, err
+		return crypto.Key{}, nil, err
 	}
 	data, err := secrets.Open(sealed, exactDomain(rule))
-	if err != nil {
-		return nil, err
-	}
-	return &hashSet{key: lookup, domain: exactDomain(rule), data: data, max: maxLen}, nil
+	return lookup.Derive(exactDomain(rule)), data, err
 }
 
 // sealValues hashes and seals a customer value list.
@@ -247,6 +297,7 @@ func sealValues(ctx context.Context, tx db.Tx, km *keys.Manager, tenant, rule id
 	if err != nil {
 		return nil, exactRule{}, err
 	}
+	key := lookup.Derive(exactDomain(rule))
 	uniq := map[string]bool{}
 	maxLen := 0
 	for _, v := range values {
@@ -262,7 +313,7 @@ func sealValues(ctx context.Context, tx db.Tx, km *keys.Manager, tenant, rule id
 	}
 	hashes := make([][]byte, 0, len(uniq))
 	for v := range uniq {
-		hashes = append(hashes, lookup.Lookup(exactDomain(rule), v)[:hashSize])
+		hashes = append(hashes, key.Lookup("value", v)[:hashSize])
 	}
 	slices.SortFunc(hashes, bytes.Compare)
 	sealed, err := secrets.Seal(bytes.Join(hashes, nil), exactDomain(rule))
