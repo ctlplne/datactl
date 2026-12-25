@@ -55,8 +55,8 @@ type Spec struct {
 	// TmpfsSize bounds the tmpfs. Empty means 1536m.
 	TmpfsSize string
 	// HostPort is the loopback port to publish on. Zero lets Docker choose one,
-	// which Docker changes when the container restarts; a test that restarts
-	// the server needs a fixed one.
+	// which Docker changes when the container restarts; a test that stops the
+	// server and starts it again needs a fixed one.
 	HostPort int
 }
 
@@ -262,9 +262,13 @@ func start(spec Spec) (*Server, error) {
 	if mem == "" {
 		mem = "2g"
 	}
-	args := []string{"run", "-d", "--rm", "--name", name,
+	args := []string{"run", "-d", "--name", name,
 		"--label", "datactl.test=1", "--label", "datactl.test.owner=" + strconv.Itoa(os.Getpid()),
 		"-p", publish(spec), "--memory", mem, "--memory-swap", mem}
+	if spec.HostPort == 0 {
+		// A container that a test stops and starts again must outlive the stop.
+		args = append(args, "--rm")
+	}
 	data := spec.DataDir
 	if data == "" {
 		data = def.data
@@ -296,7 +300,7 @@ func start(spec Spec) (*Server, error) {
 	s := &Server{Kind: spec.Kind, Host: "127.0.0.1", User: user, Password: pw, Container: name, Image: image}
 	s.stop = func() {
 		_, _ = dockerOut(60*time.Second, "stop", "-t", "5", name)
-		_, _ = dockerOut(30*time.Second, "rm", "-f", name)
+		_, _ = dockerOut(30*time.Second, "rm", "-f", "-v", name)
 	}
 	portOut, err := dockerOut(15*time.Second, "port", name, strconv.Itoa(spec.Port)+"/tcp")
 	if err != nil {
@@ -401,12 +405,12 @@ func waitReady(s *Server, limit time.Duration, greet func(net.Conn) bool) error 
 	return fmt.Errorf("no greeting within %s: %w", limit, last)
 }
 
-// reapStale stops containers that an earlier test process of this package
+// reapStale removes containers that an earlier test process of this package
 // started and could not stop, for example because it was killed. It only
 // touches containers carrying this package's label whose owner process no
 // longer exists.
 func reapStale(kind, prefix string) {
-	out, err := dockerOut(15*time.Second, "ps", "--filter", "label=datactl.test=1", "--filter", "name="+prefix+kind+"-",
+	out, err := dockerOut(15*time.Second, "ps", "-a", "--filter", "label=datactl.test=1", "--filter", "name="+prefix+kind+"-",
 		"--format", `{{.Names}} {{.Label "datactl.test.owner"}}`)
 	if err != nil {
 		return
@@ -421,6 +425,7 @@ func reapStale(kind, prefix string) {
 			continue
 		}
 		_, _ = dockerOut(60*time.Second, "stop", "-t", "5", f[0])
+		_, _ = dockerOut(30*time.Second, "rm", "-f", "-v", f[0])
 	}
 }
 
