@@ -20,6 +20,7 @@ linters:
     errcheck:
       exclude-functions:
         - (io.Closer).Close
+        - (*github.com/jackc/pgx/v5.Conn).Close
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln

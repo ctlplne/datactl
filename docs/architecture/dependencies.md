@@ -6,6 +6,7 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 
 | Module | Licence | Used for |
 |---|---|---|
+| `github.com/jackc/pgx/v5` | MIT | PostgreSQL driver and pool, also used by the PostgreSQL connector. The standard library has no driver. |
 | `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Policy documents, configuration and ledgers. The standard library has no YAML parser. |
 
 ## Console

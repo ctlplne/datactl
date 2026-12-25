@@ -1,0 +1,392 @@
+// Package connector defines how datactl reads a data store, a file system, an
+// application or a directory without changing it.
+//
+// Reading and changing are separate. A Session only reads. Provider changes go
+// through Changer, which is created with a different credential and used only
+// by the change contract after approval.
+//
+// Connectors run in a worker close to the data. They report metadata, access
+// facts and bounded content to the caller in the same process. The caller
+// classifies content locally; content never goes to the control plane.
+package connector
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/netx"
+)
+
+// Descriptor documents a connector for the setup wizard, the support matrix
+// and the permission manifest.
+type Descriptor struct {
+	Kind        string       `json:"kind"` // stable identifier such as "postgres"
+	Title       string       `json:"title"`
+	Family      string       `json:"family"` // relational, document, object, analytics, file, collaboration, business, development, ai, identity or operations
+	Summary     string       `json:"summary"`
+	Settings    []Setting    `json:"settings"`
+	Permissions []Permission `json:"permissions"`
+	Operations  []Operation  `json:"operations"`
+	Notes       []string     `json:"notes,omitempty"` // provider limits an operator must know
+}
+
+// Setting is one configuration field.
+type Setting struct {
+	Key      string   `json:"key"`
+	Title    string   `json:"title"`
+	Help     string   `json:"help,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Secret   bool     `json:"secret,omitempty"` // stored as a credential reference, never in settings
+	Default  string   `json:"default,omitempty"`
+	Options  []string `json:"options,omitempty"`
+	Example  string   `json:"example,omitempty"`
+}
+
+// Permission is one least-privilege requirement.
+type Permission struct {
+	Operation string `json:"operation"` // discover, sample, permissions, activity, labels or change.<kind>
+	Grant     string `json:"grant"`     // the exact statement, role or scope to grant
+	Why       string `json:"why"`
+	Optional  bool   `json:"optional,omitempty"`
+	Revoke    string `json:"revoke,omitempty"` // how to remove it again
+}
+
+// Operation states what the connector supports and how well it is proven.
+type Operation struct {
+	Name    string `json:"name"`    // discover, sample, full_read, permissions, activity, labels, delta or change.<kind>
+	Support string `json:"support"` // yes, partial or no
+	Limits  string `json:"limits,omitempty"`
+}
+
+// Supports reports whether the connector fully or partly supports an operation.
+func (d Descriptor) Supports(op string) bool {
+	return slices.ContainsFunc(d.Operations, func(o Operation) bool { return o.Name == op && o.Support != "no" })
+}
+
+// Config is what an operator configured for one source.
+type Config struct {
+	SourceID string
+	Settings map[string]string
+	// Secrets resolves a secret setting by key at the moment of use.
+	Secrets func(ctx context.Context, key string) (string, error)
+	// Net is the egress policy already restricted to this source.
+	Net *netx.Policy
+	// Budget limits the load this source accepts.
+	Budget Budget
+}
+
+// Setting returns a configured value or the default from the descriptor.
+func (c Config) Setting(d Descriptor, key string) string {
+	if v := strings.TrimSpace(c.Settings[key]); v != "" {
+		return v
+	}
+	for _, s := range d.Settings {
+		if s.Key == key {
+			return s.Default
+		}
+	}
+	return ""
+}
+
+// Budget bounds the load placed on a source. Zero values mean the connector's
+// documented default, never "unlimited".
+type Budget struct {
+	MaxConcurrency    int           `json:"max_concurrency,omitempty"`
+	RequestsPerSecond float64       `json:"requests_per_second,omitempty"`
+	BytesPerSecond    int64         `json:"bytes_per_second,omitempty"`
+	StatementTimeout  time.Duration `json:"statement_timeout,omitempty"`
+}
+
+// Connector creates read sessions for one kind of system.
+type Connector interface {
+	Descriptor() Descriptor
+	Open(ctx context.Context, cfg Config) (Session, error)
+}
+
+// Session reads one source. Implementations are safe for use by one goroutine
+// unless they document otherwise.
+type Session interface {
+	// Check proves the authorised read works without altering anything. It
+	// reports the identity in use, required privileges that are missing and
+	// privileges beyond the manifest, such as write access.
+	Check(ctx context.Context) (CheckReport, error)
+	// Estimate predicts object counts and bytes for a scope using metadata.
+	Estimate(ctx context.Context, scope Scope) (Estimate, error)
+	// Discover emits objects in a stable order and returns a cursor after each
+	// completed page through checkpoint. A later call with that cursor resumes
+	// without missing objects. Objects seen again are harmless.
+	Discover(ctx context.Context, scope Scope, cursor string, emit func(Object) error, checkpoint func(cursor string) error) error
+	Close() error
+}
+
+// TableReader is implemented by sessions that return structured records.
+type TableReader interface {
+	// ReadTable emits rows according to the plan. Column order matches the
+	// Columns of the discovered object.
+	ReadTable(ctx context.Context, ref Ref, plan ReadPlan, emit func(Row) error) (ReadStats, error)
+}
+
+// ObjectReader is implemented by sessions that return files or messages.
+type ObjectReader interface {
+	// OpenObject returns a stream of at most plan.MaxBytes bytes and the exact
+	// revision that was opened.
+	OpenObject(ctx context.Context, ref Ref, plan ReadPlan) (io.ReadCloser, ObjectVersion, error)
+}
+
+// AccessReader reports who can reach data and why.
+type AccessReader interface {
+	// ReadAccess emits principals, memberships and grants for the scope.
+	ReadAccess(ctx context.Context, scope Scope, emit func(AccessFact) error) error
+}
+
+// ActivityReader reports observed use since a time.
+type ActivityReader interface {
+	ReadActivity(ctx context.Context, since time.Time, emit func(Activity) error) (through time.Time, err error)
+}
+
+// LabelReader reads provider sensitivity labels.
+type LabelReader interface {
+	ReadLabels(ctx context.Context, scope Scope, emit func(ObjectLabel) error) error
+}
+
+// DeltaReader reads changes since a provider cursor. ErrCursorExpired tells the
+// caller to reconcile with a full listing.
+type DeltaReader interface {
+	ReadDelta(ctx context.Context, scope Scope, cursor string, emit func(Change) error) (next string, err error)
+}
+
+// ErrCursorExpired means the provider no longer accepts a delta cursor.
+var ErrCursorExpired = errors.New("connector: change cursor expired")
+
+// ErrDenied wraps provider refusals so callers can tell a permission problem
+// from an empty result.
+var ErrDenied = errors.New("connector: permission denied")
+
+// ErrNotFound means the object existed at discovery and is now gone.
+var ErrNotFound = errors.New("connector: object not found")
+
+// CheckReport describes a connection test.
+type CheckReport struct {
+	Reachable  bool              `json:"reachable"`
+	Identity   string            `json:"identity"`          // principal the source sees
+	Product    string            `json:"product,omitempty"` // server name and version
+	Region     string            `json:"region,omitempty"`
+	Missing    []string          `json:"missing,omitempty"` // operations that will not work, with the reason
+	Excess     []string          `json:"excess,omitempty"`  // privileges beyond the manifest, for example "INSERT on public.orders"
+	ReadProof  string            `json:"read_proof"`        // the exact read that was performed
+	Properties map[string]string `json:"properties,omitempty"`
+}
+
+// Scope restricts an operation. Empty Include means everything the credential
+// can reach. Patterns use forward-slash paths and the wildcards * and **.
+type Scope struct {
+	Include []string `json:"include,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+}
+
+// Estimate predicts work. Known is false when the provider cannot say cheaply.
+type Estimate struct {
+	Objects      int64 `json:"objects"`
+	ObjectsKnown bool  `json:"objects_known"`
+	Bytes        int64 `json:"bytes"`
+	BytesKnown   bool  `json:"bytes_known"`
+	Requests     int64 `json:"requests"`
+}
+
+// Ref identifies one object revision at the provider.
+type Ref struct {
+	Account   string `json:"account,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Namespace string `json:"namespace"` // database, bucket, site or drive
+	ID        string `json:"id"`        // provider's stable identifier; falls back to the path when none exists
+	Path      string `json:"path"`      // human-readable path inside the namespace
+	Revision  string `json:"revision,omitempty"`
+}
+
+// Object is a data store, container, table, file or message.
+type Object struct {
+	Ref        Ref               `json:"ref"`
+	Parent     string            `json:"parent,omitempty"` // ID of the containing object
+	Kind       string            `json:"kind"`             // database, schema, table, view, bucket, folder, file, message, collection, index, dataset, ...
+	Name       string            `json:"name"`
+	Size       int64             `json:"size"` // bytes, or estimated rows for tables when Rows is set
+	Rows       int64             `json:"rows,omitempty"`
+	Columns    []Column          `json:"columns,omitempty"`
+	Digest     string            `json:"digest,omitempty"` // provider content hash with an algorithm prefix, for example "etag-md5:"
+	MediaType  string            `json:"media_type,omitempty"`
+	Owner      string            `json:"owner,omitempty"`
+	Created    time.Time         `json:"created,omitzero"`
+	Modified   time.Time         `json:"modified,omitzero"`
+	State      ObjectState       `json:"state"`
+	StateNote  string            `json:"state_note,omitempty"`
+	Protection map[string]string `json:"protection,omitempty"` // encryption, retention, versioning, replication
+	Attributes map[string]string `json:"attributes,omitempty"` // safe provider metadata
+}
+
+// ObjectState separates what is known from what could not be seen.
+type ObjectState string
+
+const (
+	StatePresent     ObjectState = "present"
+	StateDenied      ObjectState = "denied"      // listed or implied, but not readable with this credential
+	StateUnsupported ObjectState = "unsupported" // a kind this connector does not read
+	StateEncrypted   ObjectState = "encrypted"   // encrypted with a key the credential cannot use
+	StateDeleted     ObjectState = "deleted"     // provider reported a deletion
+	StateThrottled   ObjectState = "throttled"   // provider refused for load; retry later
+	StateExcluded    ObjectState = "excluded"    // outside the configured scope
+)
+
+// Column describes one field of a structured object.
+type Column struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable,omitempty"`
+	Comment  string `json:"comment,omitempty"`
+	Masked   string `json:"masked,omitempty"` // provider masking or tokenisation policy that applies to this reader
+}
+
+// ReadPlan bounds a content read.
+type ReadPlan struct {
+	Mode     string   `json:"mode"` // sample or full
+	MaxRows  int64    `json:"max_rows,omitempty"`
+	MaxBytes int64    `json:"max_bytes,omitempty"`
+	Columns  []string `json:"columns,omitempty"` // empty means all
+	Seed     int64    `json:"seed,omitempty"`    // makes a sample repeatable where the provider allows
+	Since    string   `json:"since,omitempty"`   // revision or watermark for incremental reads
+}
+
+// Row is one record. Values are text; a nil value is a database null.
+type Row struct {
+	Number int64
+	Values []*string
+}
+
+// ReadStats records what a read touched, for cost and coverage reporting.
+type ReadStats struct {
+	Method   string `json:"method"` // for example "TABLESAMPLE SYSTEM (1)" or "full"
+	Rows     int64  `json:"rows"`
+	Bytes    int64  `json:"bytes"`
+	Complete bool   `json:"complete"` // every row or byte in scope was read
+	Note     string `json:"note,omitempty"`
+}
+
+// ObjectVersion is the exact revision a stream came from.
+type ObjectVersion struct {
+	Revision  string
+	Digest    string
+	Size      int64
+	MediaType string
+}
+
+// AccessFact is one identity or permission statement. Exactly one field is set.
+type AccessFact struct {
+	Principal  *Principal  `json:"principal,omitempty"`
+	Membership *Membership `json:"membership,omitempty"`
+	Grant      *Grant      `json:"grant,omitempty"`
+}
+
+// Principal is an identity known to the provider.
+type Principal struct {
+	Ref        Ref               `json:"ref"`
+	Kind       string            `json:"kind"` // user, group, role, service, application, agent, link, anonymous, everyone or external
+	Name       string            `json:"name"`
+	Email      string            `json:"email,omitempty"`
+	Enabled    *bool             `json:"enabled,omitempty"`
+	Attributes map[string]string `json:"attributes,omitempty"`
+}
+
+// Membership says Member inherits what Group has.
+type Membership struct {
+	Member    string    `json:"member"`   // principal ID
+	Group     string    `json:"group"`    // principal ID
+	Inherits  bool      `json:"inherits"` // false when membership needs an explicit switch, such as NOINHERIT roles
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Condition string    `json:"condition,omitempty"`
+}
+
+// Grant gives or denies access to a resource.
+type Grant struct {
+	Resource   string            `json:"resource"`            // object ID
+	Principal  string            `json:"principal"`           // principal ID
+	Actions    []string          `json:"actions"`             // normalised: read, write, delete, admin, share or list
+	Native     string            `json:"native"`              // provider wording, for example "SELECT"
+	Effect     string            `json:"effect"`              // allow or deny
+	Columns    []string          `json:"columns,omitempty"`   // empty means the whole resource
+	Condition  string            `json:"condition,omitempty"` // row filter, policy condition or link password
+	Inherited  string            `json:"inherited,omitempty"` // ID of the parent the grant comes from
+	GrantedBy  string            `json:"granted_by,omitempty"`
+	ExpiresAt  time.Time         `json:"expires_at,omitzero"`
+	ChangeRef  string            `json:"change_ref,omitempty"` // provider handle needed to remove exactly this grant
+	Attributes map[string]string `json:"attributes,omitempty"`
+}
+
+// Activity is one observed use of data.
+type Activity struct {
+	At         time.Time         `json:"at"`
+	Principal  string            `json:"principal"`
+	Resource   string            `json:"resource"`
+	Action     string            `json:"action"`
+	Outcome    string            `json:"outcome"` // success, denied or unknown
+	Native     string            `json:"native"`
+	Client     string            `json:"client,omitempty"` // application name or user agent
+	Address    string            `json:"address,omitempty"`
+	Volume     int64             `json:"volume,omitempty"`
+	Attributes map[string]string `json:"attributes,omitempty"`
+}
+
+// ObjectLabel is a provider label on an object.
+type ObjectLabel struct {
+	Resource string `json:"resource"`
+	LabelID  string `json:"label_id"`
+	Name     string `json:"name"`
+	Source   string `json:"source"`
+}
+
+// Change is one entry of a provider change feed.
+type Change struct {
+	Kind   string // upsert or delete
+	Object Object
+}
+
+var (
+	regMu    sync.RWMutex
+	registry = map[string]Connector{}
+)
+
+// Register makes a connector available. It panics on a duplicate kind because
+// that is a build mistake.
+func Register(c Connector) {
+	regMu.Lock()
+	defer regMu.Unlock()
+	kind := c.Descriptor().Kind
+	if _, dup := registry[kind]; dup || kind == "" {
+		panic(fmt.Sprintf("connector: invalid or duplicate kind %q", kind))
+	}
+	registry[kind] = c
+}
+
+// Lookup returns the connector for a kind.
+func Lookup(kind string) (Connector, bool) {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	c, ok := registry[kind]
+	return c, ok
+}
+
+// Descriptors lists every registered connector sorted by kind.
+func Descriptors() []Descriptor {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	out := make([]Descriptor, 0, len(registry))
+	for _, c := range registry {
+		out = append(out, c.Descriptor())
+	}
+	slices.SortFunc(out, func(a, b Descriptor) int { return strings.Compare(a.Kind, b.Kind) })
+	return out
+}

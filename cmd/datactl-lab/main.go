@@ -1,0 +1,22 @@
+// Command datactl-lab runs the evaluation lab. It is never part of a product
+// package, and product code never imports it.
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"slices"
+	"syscall"
+
+	"github.com/ctlplne/datactl/lab/cli"
+	"github.com/ctlplne/datactl/lab/dataset"
+	"github.com/ctlplne/datactl/lab/services"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	commands := slices.Concat(dataset.Commands(), services.Commands())
+	os.Exit(cli.Main(ctx, "datactl-lab", commands, os.Args[1:], os.Stderr))
+}
