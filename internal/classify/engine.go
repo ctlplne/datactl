@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/parse"
@@ -205,6 +206,10 @@ type Finding struct {
 	Contrary      []Signal      `json:"contrary"`
 	Detectors     []string      `json:"detectors"`
 	Locations     []Location    `json:"locations"`
+	// Untied counts the different values among these that nothing ties to
+	// anybody, so that a caller that sees a document in parts can add them up
+	// against BulkUntied.
+	Untied int64 `json:"untied,omitempty"`
 }
 
 // Location points an authorised reviewer to a match without showing it.
@@ -257,9 +262,10 @@ type Inspection struct {
 
 	// text collects what a document says in its many small segments, so that a
 	// contract or a device configuration is judged as one text.
-	text  strings.Builder
-	parts int
-	found map[string]Match // best match per class of the detectors for whole documents
+	text   strings.Builder
+	parts  int
+	found  map[string]Match     // best match per class of the detectors for whole documents
+	untied map[string]*distinct // values tied to nobody, by class, over the whole document
 }
 
 type fieldStats struct {
@@ -356,6 +362,10 @@ type aggregate struct {
 	cued      bool          // a label in the text itself directly precedes a value: the column does not decide
 	embedded  int64         // matches that are a small part of a longer text: a note, not a value of a column
 	digits    map[int]int64 // matched values that are only digits, by number of digits
+	// unattributed counts the matches in that state, untied those of them that
+	// nothing ties to anybody, with the different values among them.
+	unattributed, untied int64
+	untiedValues         distinct
 }
 
 // weakMatch is the confidence below which a match is a guess that the average
@@ -384,7 +394,7 @@ func (e *Engine) Inspect(container string, fields []string) *Inspection {
 		n = append(n, NormalizeField(f))
 	}
 	return &Inspection{eng: e, container: strings.ToLower(container), neighbors: n, tabular: len(fields) > 0,
-		fields: map[string]*fieldStats{}, agg: map[aggKey]*aggregate{}, records: map[int64]map[string]float64{}, found: map[string]Match{}}
+		fields: map[string]*fieldStats{}, agg: map[aggKey]*aggregate{}, records: map[int64]map[string]float64{}, found: map[string]Match{}, untied: map[string]*distinct{}}
 }
 
 // Segment inspects one piece of extracted text.
@@ -451,6 +461,14 @@ func (in *Inspection) Segment(s parse.Segment) {
 	for _, m := range append(resolve(spans), dedupeWhole(whole)...) {
 		a := aggOf(m.Class)
 		a.add(m, s.Text[m.Start:m.End], s.Loc)
+		if m.State == StateUnattributed && Untied(m) {
+			d := in.untied[m.Class]
+			if d == nil {
+				d = &distinct{}
+				in.untied[m.Class] = d
+			}
+			d.add(s.Text[m.Start:m.End])
+		}
 		if (m.End-m.Start)*10 < len(s.Text)*6 && len(s.Text) > 40 {
 			a.embedded++
 		}
@@ -486,6 +504,13 @@ func (a *aggregate) add(m Match, value string, loc parse.Location) {
 		st = StateUnknown
 	}
 	a.states[st]++
+	if st == StateUnattributed {
+		a.unattributed++
+		if Untied(m) {
+			a.untied++
+			a.untiedValues.add(value)
+		}
+	}
 	a.detectors[m.Detector] = true
 	for _, s := range m.Signals {
 		if s.Kind == "field_name" {
@@ -580,7 +605,10 @@ func (in *Inspection) Report() Report {
 	for special, general := range moreSpecific {
 		if in.seen(special, in.eng.opt.Floor) {
 			for key := range in.agg {
-				if key.class == general {
+				// The key of a service account file is read from its own field;
+				// a key block that stands in running text beside one is another
+				// key, and the detectors already leave out the one inside.
+				if key.class == general && key.field != "" {
 					delete(in.agg, key)
 				}
 			}
@@ -591,6 +619,7 @@ func (in *Inspection) Report() Report {
 		if a.count == 0 {
 			continue // every value went to a stronger kind of number
 		}
+		in.attributeBulk(key.class, a)
 		fs := in.fields[key.field]
 		conf, extra, contrary := a.confidence(key.field, fs, in.eng.chance)
 		if conf < in.eng.opt.Floor {
@@ -598,7 +627,11 @@ func (in *Inspection) Report() Report {
 			continue
 		}
 		n, exact := a.distinct.count()
-		rep.Findings = append(rep.Findings, Finding{Class: key.class, Tier: in.eng.TierOf(key.class), Field: key.field, Confidence: round(conf),
+		if a.unattributed > 0 && a.unattributed < a.count {
+			contrary = append(contrary, Signal{Kind: SignalOrganisation, Detail: itoaInt(a.unattributed) + " of the values are given to an organisation or tied to nobody"})
+		}
+		untied, _ := a.untiedValues.count()
+		rep.Findings = append(rep.Findings, Finding{Untied: untied, Class: key.class, Tier: in.eng.TierOf(key.class), Field: key.field, Confidence: round(conf),
 			Occurrences: a.count, Distinct: n, DistinctExact: exact, Examined: max(fs.count(), a.count), State: a.state(),
 			Signals: top(a.signals, extra), Contrary: top(a.contrary, contrary), Detectors: keysOf(a.detectors), Locations: nonNilLocs(a.locations)})
 	}
@@ -747,7 +780,11 @@ func (a *aggregate) state() State {
 			best, n = s, a.states[s]
 		}
 	}
-	if n*2 < a.count {
+	if a.unattributed == a.count {
+		return StateUnattributed
+	}
+	// Values that are unattributed do not decide the state of the others.
+	if n*2 < a.count-a.unattributed {
 		return StateUnknown
 	}
 	return best
@@ -843,3 +880,23 @@ func trimUnderscore(b *strings.Builder) {
 		b.WriteString(strings.TrimRight(s, "_"))
 	}
 }
+
+// attributeBulk reports untied values as ordinary ones when the document holds
+// so many different ones of the class that they cannot be the lines and doors
+// of an organisation.
+func (in *Inspection) attributeBulk(class string, a *aggregate) {
+	d := in.untied[class]
+	if d == nil || a.untied == 0 {
+		return
+	}
+	if n, _ := d.count(); n < BulkUntied {
+		return
+	}
+	a.unattributed -= a.untied
+	a.states[StateUnattributed] -= a.untied
+	a.states[StateUnknown] += a.untied
+	a.untied, a.untiedValues = 0, distinct{}
+	note(a.signals, Signal{Kind: "bulk", Detail: "the document holds many different values of this kind that nothing ties to anybody: they are read as people's"})
+}
+
+func itoaInt(n int64) string { return strconv.FormatInt(n, 10) }

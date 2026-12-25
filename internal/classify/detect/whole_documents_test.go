@@ -22,13 +22,13 @@ func runDocCases(t *testing.T, pos, neg []docCase) {
 	t.Helper()
 	for _, c := range pos {
 		m, ok := best(findAll(c.input()), c.class)
-		if !ok || m.Confidence < DefaultThreshold {
+		if !ok || m.Confidence < DefaultThreshold || m.State == classify.StateUnattributed {
 			t.Errorf("%s: %s not found (%.2f)", c.name, c.class, m.Confidence)
 		}
 	}
 	for _, c := range neg {
 		for _, m := range findAll(c.input()) {
-			if m.Class == c.class && m.Confidence >= DefaultThreshold && m.State != classify.StateTest {
+			if m.Class == c.class && m.Confidence >= DefaultThreshold && sensitive(m) {
 				t.Errorf("%s: %s reported at %.2f %v", c.name, c.class, m.Confidence, m.Signals)
 			}
 		}
@@ -325,4 +325,11 @@ func TestEINAloneInACell(t *testing.T) {
 			t.Errorf("%s=%s read as an EIN at %.2f", c.Field, c.Text, m.Confidence)
 		}
 	}
+}
+
+// sensitive reports a match that counts against a text that should hold
+// nothing: not sample data, and not a contact point that the text gives to an
+// organisation or to nobody.
+func sensitive(m classify.Match) bool {
+	return m.State != classify.StateTest && m.State != classify.StateUnattributed
 }

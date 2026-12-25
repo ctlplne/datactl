@@ -70,13 +70,13 @@ func TestPostalAddressForms(t *testing.T) {
 	}
 	for i, c := range pos {
 		ms := findAll(classify.Input{Text: c.text})
-		if m, ok := best(ms, "personal.address"); !ok || m.Confidence < DefaultThreshold {
+		if m, ok := best(ms, "personal.address"); !ok || m.Confidence < DefaultThreshold || m.State == classify.StateUnattributed {
 			t.Errorf("address positive %d (%s) %q not found: %.2f", i, c.lang, c.text, m.Confidence)
 		}
 	}
 	for i, c := range neg {
 		for _, m := range findAll(classify.Input{Text: c.text}) {
-			if m.Class == "personal.address" && m.Confidence >= DefaultThreshold {
+			if m.Class == "personal.address" && m.Confidence >= DefaultThreshold && sensitive(m) {
 				t.Errorf("address negative %d %q reported at %.2f %v", i, c.text, m.Confidence, m.Signals)
 			}
 		}

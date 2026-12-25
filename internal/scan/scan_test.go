@@ -38,7 +38,13 @@ var cardRE = regexp.MustCompile(`CARD-\d{3}`)
 
 func (marker) Find(in *classify.Input, emit func(classify.Match)) {
 	for _, loc := range cardRE.FindAllStringIndex(in.Text, -1) {
-		emit(classify.Match{Class: "payment.pan", Start: loc[0], End: loc[1], Confidence: 0.95, Signals: []classify.Signal{{Kind: "format", Detail: "marker", Weight: 1}}})
+		m := classify.Match{Class: "payment.pan", Start: loc[0], End: loc[1], Confidence: 0.95, Signals: []classify.Signal{{Kind: "format", Detail: "marker", Weight: 1}}}
+		if in.Text[loc[0]:loc[1]] == "CARD-999" {
+			// The marker's stand-in for a value that belongs to nobody.
+			m.State = classify.StateUnattributed
+			m.Contrary = []classify.Signal{{Kind: classify.SignalOrganisation, Detail: "printed for an organisation"}}
+		}
+		emit(m)
 	}
 }
 
@@ -196,6 +202,23 @@ func TestChangesResolveAndReopen(t *testing.T) {
 	f.run(t, "full")
 	if _, _, tier, _, open := f.object(t, "exports/pay.txt"); tier != "restricted" || open != 1 {
 		t.Fatalf("a returning finding must reopen: %q %d", tier, open)
+	}
+}
+
+func TestUnattributedValuesAreStoredAndRaiseNoLevel(t *testing.T) {
+	reset()
+	f := newFixture(t, "full")
+	store.Set(func(m *connectortest.Memory) { m.Files["exports/office.txt"] = "Branch line CARD-999" })
+	f.run(t, "full")
+	if _, _, tier, _, open := f.object(t, "exports/office.txt"); tier != "internal" || open != 1 {
+		t.Fatalf("tier %q with %d open findings", tier, open)
+	}
+	var state string
+	f.tx(t, func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, "SELECT f.data_state FROM findings f JOIN objects o ON o.id = f.object_id WHERE o.path = 'exports/office.txt'").Scan(&state)
+	})
+	if state != "unattributed" {
+		t.Errorf("stored state %q", state)
 	}
 }
 

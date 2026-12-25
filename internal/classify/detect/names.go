@@ -164,7 +164,7 @@ func (c *ctx) nameCands() []nameCand {
 	}
 	// Label and salutation led names.
 	for _, h := range c.hitsOf(ctxSet(class)) {
-		if c.chatSpeaker(h.Start, h.End) {
+		if c.chatSpeaker(h.Start, h.End) && !c.dictionaryNameAfter(h.End) {
 			continue
 		}
 		p := skipSep(h.End)
@@ -386,6 +386,10 @@ func nameRun(c *ctx, emit func(classify.Match)) {
 		}
 		if biz {
 			e.neg("negative_term", "contains an organisation or place word", 3.8)
+		}
+		if !cd.record && c.namesAThing(cd.start, cd.end) {
+			e.neg("negative_term", "the text says the name is a company, a product, a ship or a room", 5.0)
+			e.labelled = false
 		}
 		if testNames[lw] {
 			e.test("test_value", "well-known placeholder name")
@@ -610,4 +614,17 @@ func (c *ctx) productText(pos int) bool {
 		}
 	}
 	return false
+}
+
+// dictionaryNameAfter reports a given name from the dictionary right after a
+// speaker's label: then the message begins with a person.
+func (c *ctx) dictionaryNameAfter(p int) bool {
+	for p < len(c.text) && (c.text[p] == ':' || c.text[p] == ' ') {
+		p++
+	}
+	q := p
+	for q < len(c.text) && c.text[q] != ' ' && c.text[q] != ',' && c.text[q] != '\n' && q-p < 40 {
+		q++
+	}
+	return q > p && names().first[c.s.Lower[p:q]]
 }

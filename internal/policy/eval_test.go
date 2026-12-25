@@ -45,6 +45,39 @@ rules:
     match: {fact: channel, op: eq, value: sdk}
 `
 
+// TestTheAddressOfACompanyDoesNotRaiseTheLevel sends a letter with the address of
+// a company in its footer, one with somebody's own address, and one with a
+// company's address and somebody's own.
+func TestTheAddressOfACompanyDoesNotRaiseTheLevel(t *testing.T) {
+	p := mustCompile(t, `
+schema: datactl.policy/v1
+id: levels
+rules:
+  - {id: hold-confidential, tier: guardrail, effect: hold, match: {fact: content.max_tier, op: gte, value: confidential}}
+  - {id: strip-addresses, effect: allow, obligations: [{type: redact, classes: [personal.address]}], match: {all: [{fact: action, op: eq, value: model.submit}, {fact: content.classes, op: has_any, value: [personal.address]}]}}
+  - {id: rest, effect: allow, match: {fact: action, op: eq, value: model.submit}}
+`)
+	address := func(state string) decision.ClassSummary {
+		return decision.ClassSummary{Class: "personal.address", Tier: "confidential", Count: 1, MaxConfidence: 0.9, State: state}
+	}
+	health := decision.ClassSummary{Class: "health.condition", Tier: "restricted", Count: 1, MaxConfidence: 0.9, State: "unknown"}
+	for name, c := range map[string]struct {
+		classes []decision.ClassSummary
+		rule    string
+	}{
+		"the footer of a company": {[]decision.ClassSummary{address("unattributed")}, "strip-addresses"}, // still found, so a rule for the class works
+		"somebody's address":      {[]decision.ClassSummary{address("unknown")}, "hold-confidential"},
+		"called a test":           {[]decision.ClassSummary{address("test")}, "hold-confidential"}, // whoever sends it could claim that
+		"a health record too":     {[]decision.ClassSummary{address("unattributed"), health}, "hold-confidential"},
+	} {
+		req := baseReq()
+		req.Content.Classes = c.classes
+		if d := p.Evaluate(req); d.Reasons[0].RuleID != c.rule {
+			t.Errorf("%s: rule %q decided, want %q", name, d.Reasons[0].RuleID, c.rule)
+		}
+	}
+}
+
 func TestPrecedence(t *testing.T) {
 	p := mustCompile(t, precedencePolicy)
 	cases := []struct {

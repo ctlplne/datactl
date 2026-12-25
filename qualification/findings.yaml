@@ -602,12 +602,13 @@ findings:
   - id: F-0045
     title: "The scan command has no test"
     severity: low
-    status: open
+    status: fixed_unreplayed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "Search internal/cli for a test of scan."
     expected: "Every command has a test"
     observed: "datactl scan has none"
     impact: "It can break without notice"
-    remaining: "Add a test."
+    fix: "e180e42"
+    remaining: "The test runs the command on a folder of invented files; no operator has replayed it. It found that a path that could not be opened ended with exit code 0, that a file that could not be listed was left out, and that --fail-on passed a file that had not been read."
     capabilities: [scan.cli.ondemand]

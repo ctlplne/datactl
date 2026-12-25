@@ -63,6 +63,19 @@ type DocumentReport struct {
 	Unasserted map[string]int      `json:"unasserted"`
 	Misses     map[string][]string `json:"misses,omitempty"`
 	Extras     map[string][]string `json:"extras,omitempty"`
+	// Bands counts, per class and threshold, what was found at or above it.
+	Bands map[string][]Count `json:"bands,omitempty"`
+	// Unattributed counts, per class, the files where a contact point was
+	// reported only as unattributed: where the labels expect the class (it
+	// counts as missed), forbid it, or say nothing.
+	Unattributed map[string]*Unattributed `json:"unattributed,omitempty"`
+}
+
+// Unattributed counts files that hold a class only as unattributed values.
+type Unattributed struct {
+	Expected   int `json:"expected"`
+	Forbidden  int `json:"forbidden"`
+	Unasserted int `json:"unasserted"`
 }
 
 // MeasureDocuments scans the files of a corpus as a worker does and compares
@@ -75,7 +88,7 @@ func MeasureDocuments(ctx context.Context, eng *classify.Engine, files, labels s
 	}
 	defer func() { _ = f.Close() }()
 	r := &DocumentReport{Engine: eng.Version(), Languages: map[string]*Slice{}, Formats: map[string]*Slice{}, Tiers: map[string]int{}, Counts: map[string]int{}, Unasserted: map[string]int{},
-		Misses: map[string][]string{}, Extras: map[string][]string{}}
+		Misses: map[string][]string{}, Extras: map[string][]string{}, Bands: map[string][]Count{}, Unattributed: map[string]*Unattributed{}}
 	type tally struct{ pos, tp, fp, look int }
 	t := map[string]*tally{}
 	get := func(c string) *tally {
@@ -111,8 +124,16 @@ func MeasureDocuments(ctx context.Context, eng *classify.Engine, files, labels s
 			r.Unreadable++
 		}
 		found := map[string]int64{}
+		sure := map[string]float64{}
+		kept := map[string]bool{}
 		for _, x := range report.Findings {
+			if x.State == classify.StateUnattributed {
+				// Kept and shown, but not counted as sensitive: scored apart.
+				kept[x.Class] = true
+				continue
+			}
 			found[x.Class] += x.Occurrences
+			sure[x.Class] = max(sure[x.Class], x.Confidence)
 		}
 		tier := string((&report).Tier())
 		lang, format := slice(r.Languages, l.Language), slice(r.Formats, l.Format)
@@ -148,6 +169,24 @@ func MeasureDocuments(ctx context.Context, eng *classify.Engine, files, labels s
 				forbidden[m.Class] = true
 			}
 		}
+		for c := range kept {
+			if _, ok := found[c]; ok {
+				continue
+			}
+			a := r.Unattributed[c]
+			if a == nil {
+				a = &Unattributed{}
+				r.Unattributed[c] = a
+			}
+			switch {
+			case wanted[c]:
+				a.Expected++
+			case forbidden[c]:
+				a.Forbidden++
+			default:
+				a.Unasserted++
+			}
+		}
 		for c := range forbidden {
 			x := get(c)
 			x.look++
@@ -161,6 +200,19 @@ func MeasureDocuments(ctx context.Context, eng *classify.Engine, files, labels s
 		for c := range found {
 			if !wanted[c] && !forbidden[c] {
 				r.Unasserted[c]++
+				continue
+			}
+			if r.Bands[c] == nil {
+				r.Bands[c] = make([]Count, len(Thresholds))
+			}
+			for i, from := range Thresholds {
+				switch {
+				case sure[c] < from:
+				case wanted[c]:
+					r.Bands[c][i].True++
+				default:
+					r.Bands[c][i].False++
+				}
 			}
 		}
 		if len(l.Expected) == 0 {

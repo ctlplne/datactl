@@ -75,9 +75,6 @@ func panDetector() *detector {
 			if !pass && !c.field.hasClass(class) && !c.near(ctxSet(class), d.start, d.end) {
 				continue
 			}
-			if !okIssuer && !c.field.hasClass(class) && !c.near(ctxSet(class), d.start, d.end) {
-				continue
-			}
 			e := newEv(priorBareDigits + 0.1)
 			if grouped {
 				e.pos("format", "grouped in blocks the way cards are printed", wGrouping+1.0)
@@ -107,6 +104,12 @@ func panDetector() *detector {
 				e.setState(classify.StateTokenized)
 			}
 			c.stateContext(e, d.start, d.end)
+			// A number outside every issuer's range, or with the check digit of
+			// an article number, is a card only when its own label or column
+			// says so: the word "card" somewhere nearby does not.
+			if (!okIssuer || len(digits) == 13 && ean13Valid(digits)) && !c.field.hasClass(class) && !e.adjacent {
+				continue
+			}
 			c.report(emit, class, d.start, d.end, e, 0)
 		}
 	})
@@ -269,6 +272,9 @@ func ibanDetector() *detector {
 			}
 			c.testValueEv(e, v, testIBANs)
 			c.testFieldEv(e)
+			if c.publishedAccount(ic.start, end) {
+				e.organisation = "an account that an appeal for donations prints"
+			}
 			c.report(emit, class, ic.start, end, e, 0)
 		}
 	})

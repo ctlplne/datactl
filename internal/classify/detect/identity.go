@@ -233,6 +233,7 @@ func ageDetector() *detector {
 			c.report(emit, class, g.Start, g.End, e, 0)
 		}
 		gs := c.s.Groups
+		c.agesInProse(emit)
 		for _, sp := range c.valueSpans(class) {
 			a, b := sp.a, sp.b
 			if i, ok := searchGroup(gs, a); ok && gs[i].Start == a && (gs[i].End == b || b-gs[i].End <= 12 && !strings.ContainsAny(c.text[gs[i].End:b], "0123456789")) {
@@ -592,15 +593,15 @@ func addressDetector() *detector {
 			}
 			c.fieldEv(e, class, false)
 			c.ctxEv(e, class, start, full)
-			if c.bizPlace(start) {
-				e.neg("negative_term", "the text says where the organisation is: an office or shop address, not a person's", 3.6)
-				e.labelled = false
+			if c.bizPlace(start) && !c.personEvidence(start, full) {
+				e.organisation = "the text says where the organisation is: an office or shop address"
 			}
 			if c.neighborIs("personal.name") {
 				e.pos("structure", "the record also holds a name field", 0.4)
 			}
 			c.testFieldEv(e)
 			c.stateContext(e, start, full)
+			c.whose(e, e.organisation, start, full, true)
 			c.report(emit, class, start, full, e, 0.9)
 		}
 		for _, sp := range c.valueSpans(class) {
@@ -611,10 +612,15 @@ func addressDetector() *detector {
 				if loc := postalRe.FindStringIndex(t[a:b]); loc != nil || containsAny(c.s.Lower[a:b], "street", "road", "avenue", "straße", "strasse", "rue ", "calle", "via ", "rua ", "straat") {
 					e.pos("structure", "contains a street type or postal code", 1.2)
 				}
+				org := ""
 				if h, ok := c.nearHit("neg.premises", a, b); ok {
-					e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" says this is where a business can be found", 5.5)
+					org = "nearby term \"" + c.s.Lower[h.Start:h.End] + "\" says this is where a business can be found"
 				}
 				c.testFieldEv(e)
+				if org == "" && c.organisationContact(a, b) {
+					org = "the text gives it to an organisation or a place"
+				}
+				e.organisation = org
 				c.report(emit, class, a, b, e, 0.95)
 			}
 		}
@@ -702,6 +708,7 @@ var base64ish = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{32,}$`)
 func biometricDetector() *detector {
 	class := "personal.biometric"
 	return newDetector(class+"/template", "context", "Biometric template", "An opaque encoded value in a biometric field, or next to wording such as \"fingerprint template\".", 0, []string{class}, func(c *ctx, emit func(classify.Match)) {
+		c.templateTokens(emit)
 		for _, sp := range c.valueSpans(class) {
 			a, b := sp.a, sp.b
 			if b-a >= 24 {
@@ -834,4 +841,91 @@ func (c *ctx) bizPlace(start int) bool {
 		}
 	}
 	return false
+}
+
+// approxWords stand before an estimated age.
+var approxWords = []string{"approx ", "approx. ", "about ", "around ", "circa ", "ca. ", "environ ", "aproximadamente ", "ongeveer ", "etwa ", "około ", "ungefär "}
+
+// yearWords follow an age.
+var yearWords = []string{" years", " yrs", " ans", " jahre", " años", " anni", " anos", " jaar", " år", " lat"}
+
+// agesInProse reads the two ways prose gives an age without the word for it:
+// "approx 44 years" and, after a person's name, "Mabel Roscoe, 46, ...".
+func (c *ctx) agesInProse(emit func(classify.Match)) {
+	const class = "personal.age"
+	t := c.text
+	if len(t) < 8 || len(t) > 1<<16 {
+		return
+	}
+	for _, g := range c.s.Groups {
+		if g.N != 2 || g.Wide || atoi(t[g.Start:g.End]) < 16 {
+			continue
+		}
+		why := ""
+		if strings.HasPrefix(c.s.Lower[g.End:], ",") && g.Start >= 2 && t[g.Start-2:g.Start] == ", " {
+			for _, m := range c.namesFrom(g.Start - 80) {
+				if m.Start >= g.Start {
+					break
+				}
+				if m.End == g.Start-2 && (m.Confidence >= classify.DefaultFloor || c.givenNameLeads(m.Start, m.End)) {
+					why = "the number follows a person's name between commas"
+				}
+			}
+		}
+		if why == "" {
+			for _, y := range yearWords {
+				if strings.HasPrefix(c.s.Lower[g.End:], y) {
+					head := c.s.Lower[max(0, g.Start-16):g.Start]
+					for _, a := range approxWords {
+						if strings.HasSuffix(head, a) {
+							why = "an estimate of years stands as an age"
+						}
+					}
+				}
+			}
+		}
+		if why == "" {
+			continue
+		}
+		e := newEv(-1.0)
+		e.pos("structure", why, 2.2)
+		e.labelled = true
+		c.testFieldEv(e)
+		c.report(emit, class, g.Start, g.End, e, 0)
+	}
+}
+
+// templatePrefixes begin the identifier that a biometric system gives an
+// enrolled template: the sensor or modality, a separator, an opaque value.
+var templatePrefixes = []string{"iris-", "iris_", "faceid:", "face-", "face_", "voiceprint_", "voiceprint-", "vp_", "fpt_", "fpt-", "fp_template_", "fingerprint_"}
+
+func (c *ctx) templateTokens(emit func(classify.Match)) {
+	const class = "personal.biometric"
+	t := c.text
+	for _, p := range templatePrefixes {
+		for from := 0; from < len(t); {
+			k := strings.Index(t[from:], p)
+			if k < 0 {
+				break
+			}
+			a := from + k
+			e := a + len(p)
+			digit, lower, upper := false, false, false
+			for e < len(t) && e-a < 200 && (isAlnum(t[e]) || t[e] == '+' || t[e] == '/' || t[e] == '=') {
+				digit = digit || isDigit(t[e])
+				lower = lower || isLower(t[e])
+				upper = upper || isUpper(t[e])
+				e++
+			}
+			from = a + len(p)
+			if a > 0 && wordAt(t, a-1) || e-a-len(p) < 24 || !digit || !lower || !upper {
+				continue
+			}
+			ev := newEv(-1.0)
+			ev.pos("format", "the prefix of a biometric system and a long opaque value", 2.4)
+			ev.labelled = true
+			c.testFieldEv(ev)
+			c.report(emit, class, a, e, ev, 0)
+		}
+	}
 }

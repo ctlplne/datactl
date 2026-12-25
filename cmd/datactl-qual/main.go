@@ -18,6 +18,9 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/classify/detect"
@@ -30,7 +33,8 @@ const usage = `usage:
   datactl-qual scorecard [qualification-dir]
   datactl-qual cite RUN [qualification-dir]
   datactl-qual accuracy --corpus FILE [--mode inline|inspection] [--json]
-  datactl-qual documents --files DIR --labels FILE [--json]`
+  datactl-qual documents --files DIR --labels FILE [--json]
+  datactl-qual detectors --commit HASH --seed N --corpus NAME=FILES,LABELS ... --out FILE`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -53,6 +57,8 @@ func main() {
 		err = accuracy(ctx, os.Args[2:])
 	case "documents":
 		err = documents(ctx, os.Args[2:])
+	case "detectors":
+		err = detectors(ctx, os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -246,4 +252,46 @@ func documents(ctx context.Context, args []string) error {
 	fmt.Printf("\n\ntiers %v\ncounts %v\nfiles without anything sensitive: %d, of those reported as sensitive: %d\nunreadable: %d\n", r.Tiers, r.Counts, r.Clean, r.CleanHits, r.Unreadable)
 	fmt.Printf("%d files, split %s, engine %s: precision %.3f, recall %.3f\n", r.Files, r.Split, r.Engine, p, rec)
 	return nil
+}
+
+// detectors measures several document corpora and writes precision and recall
+// of every class by confidence, pooled over them, with 95 % Wilson bounds.
+func detectors(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("detectors", flag.ContinueOnError)
+	commit := fs.String("commit", "", "commit of the detectors measured")
+	seed := fs.Uint64("seed", 1, "seed the corpora were generated with")
+	out := fs.String("out", "", "YAML file to write")
+	var corpora []string
+	fs.Func("corpus", "NAME=FILES,LABELS; repeat for each corpus", func(v string) error {
+		corpora = append(corpora, v)
+		return nil
+	})
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *commit == "" || *out == "" || len(corpora) == 0 {
+		return errors.New("detectors needs --commit, --out and at least one --corpus")
+	}
+	eng := classify.NewEngine(classify.Options{Detectors: detect.Builtin(), Bundle: detect.BundleEvidence})
+	var runs []qual.DetectorRun
+	var reports []*qual.DocumentReport
+	for _, c := range corpora {
+		name, paths, _ := strings.Cut(c, "=")
+		files, labels, ok := strings.Cut(paths, ",")
+		if !ok {
+			return fmt.Errorf("corpus %q is not NAME=FILES,LABELS", name)
+		}
+		r, err := qual.MeasureDocuments(ctx, eng, files, labels)
+		if err != nil {
+			return err
+		}
+		runs = append(runs, qual.DetectorRun{Corpus: name, Seed: *seed, Files: r.Files})
+		reports = append(reports, r)
+	}
+	data, err := yaml.Marshal(qual.BuildDetectors(*commit, runs, reports))
+	if err != nil {
+		return err
+	}
+	header := "# Precision and recall of every class by confidence, written by\n# datactl-qual detectors and checked by datactl-qual check. Do not edit.\n"
+	return os.WriteFile(*out, append([]byte(header), data...), 0o644) //nolint:gosec // a public ledger
 }

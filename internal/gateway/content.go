@@ -120,7 +120,9 @@ const (
 // inspect classifies every part. Attachments pass through the document
 // parsers; content that cannot be read marks the whole message partial or
 // uninspectable, never clean.
-func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit, read parser, limits parse.Limits, parts []*part) *inspection {
+// seen, when given, carries the untied values of earlier inspections of the
+// same object, such as the chunks of a streamed answer.
+func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit, read parser, limits parse.Limits, parts []*part, seen ...*untiedTally) *inspection {
 	ctx, cancel := context.WithTimeout(ctx, inspectTime)
 	defer cancel()
 	in := &inspection{eng: eng}
@@ -138,6 +140,10 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 			c.State = string(classify.StateUnknown)
 		}
 	}
+	tally := &untiedTally{}
+	if len(seen) > 0 {
+		tally = seen[0]
+	}
 	fields := map[string]bool{}
 	bundle := map[string]float64{}
 	scanText := func(p *inspected, n *node, field string) {
@@ -154,6 +160,12 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 			}
 			it.matches = append(it.matches, m)
 			note(m.Class, m.Confidence, m.State)
+			if m.State == classify.StateUnattributed {
+				if classify.Untied(m) {
+					tally.add(m.Class, text[m.Start:m.End])
+				}
+				continue // a value tied to nobody makes no identifying combination
+			}
 			bundle[m.Class] = max(bundle[m.Class], m.Confidence)
 		}
 		if taint != nil {
@@ -191,7 +203,10 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 			res, err := read(ctx, p.file.name, src, limits, func(s parse.Segment) error { insp.Segment(s); return nil })
 			for _, f := range insp.Report().Findings {
 				note(f.Class, f.Confidence, f.State)
-				bundle[f.Class] = max(bundle[f.Class], f.Confidence)
+				tally.addCounted(f.Class, f.Untied)
+				if f.State != classify.StateUnattributed {
+					bundle[f.Class] = max(bundle[f.Class], f.Confidence)
+				}
 				c := classes[f.Class]
 				c.Count += f.Occurrences - 1
 			}
@@ -220,6 +235,10 @@ func inspect(ctx context.Context, eng *classify.Engine, taint func(string) []hit
 		}
 	}
 	for _, c := range classes {
+		// Each part may hold only a few, and the whole object a list.
+		if c.State == string(classify.StateUnattributed) && tally.bulk(c.Class) {
+			c.State = string(classify.StateUnknown)
+		}
 		in.summary.Classes = append(in.summary.Classes, *c)
 	}
 	slices.SortFunc(in.summary.Classes, func(a, b decision.ClassSummary) int { return cmp.Compare(a.Class, b.Class) })
@@ -514,3 +533,36 @@ func decodeBase64(data, media, name string) *attachment {
 }
 
 func digest(b []byte) string { return crypto.Digest(b) }
+
+// untiedTally counts the different values of each class that nothing ties to
+// anybody, up to the number that makes them a list. The values stay in memory.
+type untiedTally struct {
+	values  map[string]map[string]bool
+	counted map[string]int64 // different values already counted by a parser's report
+}
+
+func (t *untiedTally) add(class, value string) {
+	if t.values == nil {
+		t.values = map[string]map[string]bool{}
+	}
+	if t.values[class] == nil {
+		t.values[class] = map[string]bool{}
+	}
+	if len(t.values[class]) < classify.BulkUntied {
+		t.values[class][value] = true
+	}
+}
+
+func (t *untiedTally) addCounted(class string, n int64) {
+	if n == 0 {
+		return
+	}
+	if t.counted == nil {
+		t.counted = map[string]int64{}
+	}
+	t.counted[class] += n
+}
+
+func (t *untiedTally) bulk(class string) bool {
+	return int64(len(t.values[class]))+t.counted[class] >= classify.BulkUntied
+}

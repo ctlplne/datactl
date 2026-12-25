@@ -5918,7 +5918,7 @@ export interface components {
             /** Format: double */
             confidence: number;
             contrary: components["schemas"]["FindingSignal"][];
-            /** @description production, test, masked, tokenized, anonymized or unknown */
+            /** @description production, test, masked, tokenized, anonymized, unattributed or unknown */
             data_state: string;
             detectors: string[];
             /** Format: int64 */

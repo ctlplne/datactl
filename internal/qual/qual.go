@@ -253,6 +253,16 @@ func CheckDir(dir string) ([]Problem, error) {
 	if l.findingsOK && l.runsOK {
 		problems = append(problems, checkFindings(filepath.Join(dir, "findings.yaml"), l.findings, l, repo)...)
 	}
+	// The measured detectors are optional, but a file that is there must hold.
+	detPath := filepath.Join(dir, "detectors.yaml")
+	if _, err := os.Stat(detPath); err == nil {
+		var det Detectors
+		if err := load(detPath, &det); err != nil {
+			problems = append(problems, Problem{File: detPath, Text: err.Error()})
+		} else {
+			problems = append(problems, checkDetectors(detPath, det)...)
+		}
+	}
 	return problems, nil
 }
 

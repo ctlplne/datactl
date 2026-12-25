@@ -40,7 +40,7 @@ func shannon(s string) float64 {
 // one: template syntax, angle-bracket names, runs of x or *, and the usual
 // documentation words.
 func placeholderValue(v string) bool {
-	l := strings.ToLower(strings.Trim(v, "\"'` "))
+	l := strings.ToLower(strings.Trim(v, "\"'` .,;:"))
 	if l == "" {
 		return true
 	}

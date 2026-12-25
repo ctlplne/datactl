@@ -1,0 +1,5120 @@
+# Precision and recall of every class by confidence, written by
+# datactl-qual detectors and checked by datactl-qual check. Do not edit.
+version: 1
+commit: 5c30839
+engine: e2-shb2rh6ajs8m8
+runs:
+    - corpus: documents/practice
+      seed: 1
+      files: 2612
+    - corpus: documents/dev
+      seed: 1
+      files: 870
+    - corpus: documents/test
+      seed: 1
+      files: 870
+classes:
+    - class: business.confidential_marking
+      positives: 52
+      bands:
+        - from: 0.5
+          "true": 41
+          "false": 0
+          precision: 1
+          precision_low: 0.914
+          precision_high: 1
+          recall: 0.788
+          recall_low: 0.66
+          recall_high: 0.878
+        - from: 0.6
+          "true": 41
+          "false": 0
+          precision: 1
+          precision_low: 0.914
+          precision_high: 1
+          recall: 0.788
+          recall_low: 0.66
+          recall_high: 0.878
+        - from: 0.7
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.75
+          recall_low: 0.618
+          recall_high: 0.848
+        - from: 0.8
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 0.481
+          recall_low: 0.351
+          recall_high: 0.613
+        - from: 0.9
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.442
+          recall_low: 0.316
+          recall_high: 0.577
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.069
+      no_block: 'too few files to show it: no false report, but the lower bound with 41 correct is 0.914'
+    - class: business.financial_forecast
+      positives: 78
+      bands:
+        - from: 0.5
+          "true": 59
+          "false": 0
+          precision: 1
+          precision_low: 0.939
+          precision_high: 1
+          recall: 0.756
+          recall_low: 0.651
+          recall_high: 0.838
+        - from: 0.6
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 0.603
+          recall_low: 0.492
+          recall_high: 0.704
+        - from: 0.7
+          "true": 34
+          "false": 0
+          precision: 1
+          precision_low: 0.898
+          precision_high: 1
+          recall: 0.436
+          recall_low: 0.331
+          recall_high: 0.546
+        - from: 0.8
+          "true": 21
+          "false": 0
+          precision: 1
+          precision_low: 0.845
+          precision_high: 1
+          recall: 0.269
+          recall_low: 0.183
+          recall_high: 0.377
+        - from: 0.9
+          "true": 17
+          "false": 0
+          precision: 1
+          precision_low: 0.816
+          precision_high: 1
+          recall: 0.218
+          recall_low: 0.141
+          recall_high: 0.322
+        - from: 0.95
+          "true": 13
+          "false": 0
+          precision: 1
+          precision_low: 0.772
+          precision_high: 1
+          recall: 0.167
+          recall_low: 0.1
+          recall_high: 0.265
+      no_block: 'too few files to show it: no false report, but the lower bound with 59 correct is 0.939'
+    - class: business.merger_acquisition
+      positives: 76
+      bands:
+        - from: 0.5
+          "true": 57
+          "false": 0
+          precision: 1
+          precision_low: 0.937
+          precision_high: 1
+          recall: 0.75
+          recall_low: 0.642
+          recall_high: 0.834
+        - from: 0.6
+          "true": 50
+          "false": 0
+          precision: 1
+          precision_low: 0.929
+          precision_high: 1
+          recall: 0.658
+          recall_low: 0.546
+          recall_high: 0.755
+        - from: 0.7
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.592
+          recall_low: 0.48
+          recall_high: 0.696
+        - from: 0.8
+          "true": 35
+          "false": 0
+          precision: 1
+          precision_low: 0.901
+          precision_high: 1
+          recall: 0.461
+          recall_low: 0.353
+          recall_high: 0.572
+        - from: 0.9
+          "true": 15
+          "false": 0
+          precision: 1
+          precision_low: 0.796
+          precision_high: 1
+          recall: 0.197
+          recall_low: 0.123
+          recall_high: 0.3
+        - from: 0.95
+          "true": 2
+          "false": 0
+          precision: 1
+          precision_low: 0.342
+          precision_high: 1
+          recall: 0.026
+          recall_low: 0.007
+          recall_high: 0.091
+      no_block: 'too few files to show it: no false report, but the lower bound with 57 correct is 0.937'
+    - class: credential.ai_api_key
+      positives: 76
+      bands:
+        - from: 0.5
+          "true": 76
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 1
+          recall_low: 0.952
+          recall_high: 1
+        - from: 0.6
+          "true": 76
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 1
+          recall_low: 0.952
+          recall_high: 1
+        - from: 0.7
+          "true": 76
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 1
+          recall_low: 0.952
+          recall_high: 1
+        - from: 0.8
+          "true": 76
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 1
+          recall_low: 0.952
+          recall_high: 1
+        - from: 0.9
+          "true": 76
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 1
+          recall_low: 0.952
+          recall_high: 1
+        - from: 0.95
+          "true": 76
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 1
+          recall_low: 0.952
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 76 correct is 0.952'
+    - class: credential.aws_access_key
+      positives: 88
+      bands:
+        - from: 0.5
+          "true": 88
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 1
+          recall_low: 0.958
+          recall_high: 1
+        - from: 0.6
+          "true": 88
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 1
+          recall_low: 0.958
+          recall_high: 1
+        - from: 0.7
+          "true": 88
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 1
+          recall_low: 0.958
+          recall_high: 1
+        - from: 0.8
+          "true": 88
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 1
+          recall_low: 0.958
+          recall_high: 1
+        - from: 0.9
+          "true": 88
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 1
+          recall_low: 0.958
+          recall_high: 1
+        - from: 0.95
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 0.909
+          recall_low: 0.831
+          recall_high: 0.953
+      no_block: 'too few files to show it: no false report, but the lower bound with 88 correct is 0.958'
+    - class: credential.azure_secret
+      positives: 60
+      bands:
+        - from: 0.5
+          "true": 60
+          "false": 0
+          precision: 1
+          precision_low: 0.94
+          precision_high: 1
+          recall: 1
+          recall_low: 0.94
+          recall_high: 1
+        - from: 0.6
+          "true": 60
+          "false": 0
+          precision: 1
+          precision_low: 0.94
+          precision_high: 1
+          recall: 1
+          recall_low: 0.94
+          recall_high: 1
+        - from: 0.7
+          "true": 60
+          "false": 0
+          precision: 1
+          precision_low: 0.94
+          precision_high: 1
+          recall: 1
+          recall_low: 0.94
+          recall_high: 1
+        - from: 0.8
+          "true": 60
+          "false": 0
+          precision: 1
+          precision_low: 0.94
+          precision_high: 1
+          recall: 1
+          recall_low: 0.94
+          recall_high: 1
+        - from: 0.9
+          "true": 56
+          "false": 0
+          precision: 1
+          precision_low: 0.936
+          precision_high: 1
+          recall: 0.933
+          recall_low: 0.841
+          recall_high: 0.974
+        - from: 0.95
+          "true": 56
+          "false": 0
+          precision: 1
+          precision_low: 0.936
+          precision_high: 1
+          recall: 0.933
+          recall_low: 0.841
+          recall_high: 0.974
+      no_block: 'too few files to show it: no false report, but the lower bound with 60 correct is 0.940'
+    - class: credential.connection_string
+      positives: 100
+      bands:
+        - from: 0.5
+          "true": 100
+          "false": 1
+          precision: 0.99
+          precision_low: 0.946
+          precision_high: 0.998
+          recall: 1
+          recall_low: 0.963
+          recall_high: 1
+        - from: 0.6
+          "true": 100
+          "false": 1
+          precision: 0.99
+          precision_low: 0.946
+          precision_high: 0.998
+          recall: 1
+          recall_low: 0.963
+          recall_high: 1
+        - from: 0.7
+          "true": 100
+          "false": 1
+          precision: 0.99
+          precision_low: 0.946
+          precision_high: 0.998
+          recall: 1
+          recall_low: 0.963
+          recall_high: 1
+        - from: 0.8
+          "true": 100
+          "false": 1
+          precision: 0.99
+          precision_low: 0.946
+          precision_high: 0.998
+          recall: 1
+          recall_low: 0.963
+          recall_high: 1
+        - from: 0.9
+          "true": 100
+          "false": 1
+          precision: 0.99
+          precision_low: 0.946
+          precision_high: 0.998
+          recall: 1
+          recall_low: 0.963
+          recall_high: 1
+        - from: 0.95
+          "true": 100
+          "false": 1
+          precision: 0.99
+          precision_low: 0.946
+          precision_high: 0.998
+          recall: 1
+          recall_low: 0.963
+          recall_high: 1
+      no_block: the lower bound of precision is at most 0.946 at any confidence
+    - class: credential.gcp_service_account
+      positives: 38
+      bands:
+        - from: 0.5
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.6
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.7
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.8
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.9
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.95
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 38 correct is 0.908'
+    - class: credential.generic_secret
+      positives: 151
+      bands:
+        - from: 0.5
+          "true": 115
+          "false": 2
+          precision: 0.983
+          precision_low: 0.94
+          precision_high: 0.995
+          recall: 0.762
+          recall_low: 0.688
+          recall_high: 0.823
+        - from: 0.6
+          "true": 115
+          "false": 2
+          precision: 0.983
+          precision_low: 0.94
+          precision_high: 0.995
+          recall: 0.762
+          recall_low: 0.688
+          recall_high: 0.823
+        - from: 0.7
+          "true": 115
+          "false": 2
+          precision: 0.983
+          precision_low: 0.94
+          precision_high: 0.995
+          recall: 0.762
+          recall_low: 0.688
+          recall_high: 0.823
+        - from: 0.8
+          "true": 115
+          "false": 2
+          precision: 0.983
+          precision_low: 0.94
+          precision_high: 0.995
+          recall: 0.762
+          recall_low: 0.688
+          recall_high: 0.823
+        - from: 0.9
+          "true": 100
+          "false": 2
+          precision: 0.98
+          precision_low: 0.931
+          precision_high: 0.995
+          recall: 0.662
+          recall_low: 0.584
+          recall_high: 0.733
+        - from: 0.95
+          "true": 95
+          "false": 2
+          precision: 0.979
+          precision_low: 0.928
+          precision_high: 0.994
+          recall: 0.629
+          recall_low: 0.55
+          recall_high: 0.702
+      no_block: the lower bound of precision is at most 0.940 at any confidence
+    - class: credential.github_token
+      positives: 80
+      bands:
+        - from: 0.5
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.6
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.7
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.8
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.9
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.95
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 80 correct is 0.954'
+    - class: credential.gitlab_token
+      positives: 37
+      bands:
+        - from: 0.5
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 1
+          recall_low: 0.906
+          recall_high: 1
+        - from: 0.6
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 1
+          recall_low: 0.906
+          recall_high: 1
+        - from: 0.7
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 1
+          recall_low: 0.906
+          recall_high: 1
+        - from: 0.8
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 1
+          recall_low: 0.906
+          recall_high: 1
+        - from: 0.9
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 1
+          recall_low: 0.906
+          recall_high: 1
+        - from: 0.95
+          "true": 32
+          "false": 0
+          precision: 1
+          precision_low: 0.893
+          precision_high: 1
+          recall: 0.865
+          recall_low: 0.72
+          recall_high: 0.941
+      no_block: 'too few files to show it: no false report, but the lower bound with 37 correct is 0.906'
+    - class: credential.jwt
+      positives: 79
+      bands:
+        - from: 0.5
+          "true": 79
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.6
+          "true": 79
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.7
+          "true": 79
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.8
+          "true": 79
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.9
+          "true": 79
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+        - from: 0.95
+          "true": 79
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 1
+          recall_low: 0.954
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 79 correct is 0.954'
+    - class: credential.password
+      positives: 248
+      bands:
+        - from: 0.5
+          "true": 227
+          "false": 13
+          precision: 0.946
+          precision_low: 0.91
+          precision_high: 0.968
+          recall: 0.915
+          recall_low: 0.874
+          recall_high: 0.944
+        - from: 0.6
+          "true": 227
+          "false": 13
+          precision: 0.946
+          precision_low: 0.91
+          precision_high: 0.968
+          recall: 0.915
+          recall_low: 0.874
+          recall_high: 0.944
+        - from: 0.7
+          "true": 227
+          "false": 0
+          precision: 1
+          precision_low: 0.983
+          precision_high: 1
+          recall: 0.915
+          recall_low: 0.874
+          recall_high: 0.944
+        - from: 0.8
+          "true": 227
+          "false": 0
+          precision: 1
+          precision_low: 0.983
+          precision_high: 1
+          recall: 0.915
+          recall_low: 0.874
+          recall_high: 0.944
+        - from: 0.9
+          "true": 223
+          "false": 0
+          precision: 1
+          precision_low: 0.983
+          precision_high: 1
+          recall: 0.899
+          recall_low: 0.855
+          recall_high: 0.931
+        - from: 0.95
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.452
+          recall_low: 0.391
+          recall_high: 0.514
+      no_block: the lower bound of precision is at most 0.983 at any confidence
+    - class: credential.private_key
+      positives: 39
+      bands:
+        - from: 0.5
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 1
+          recall_low: 0.91
+          recall_high: 1
+        - from: 0.6
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 1
+          recall_low: 0.91
+          recall_high: 1
+        - from: 0.7
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 1
+          recall_low: 0.91
+          recall_high: 1
+        - from: 0.8
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 1
+          recall_low: 0.91
+          recall_high: 1
+        - from: 0.9
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 1
+          recall_low: 0.91
+          recall_high: 1
+        - from: 0.95
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 1
+          recall_low: 0.91
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 39 correct is 0.910'
+    - class: credential.slack_token
+      positives: 61
+      bands:
+        - from: 0.5
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 1
+          recall_low: 0.941
+          recall_high: 1
+        - from: 0.6
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 1
+          recall_low: 0.941
+          recall_high: 1
+        - from: 0.7
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 1
+          recall_low: 0.941
+          recall_high: 1
+        - from: 0.8
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 1
+          recall_low: 0.941
+          recall_high: 1
+        - from: 0.9
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 1
+          recall_low: 0.941
+          recall_high: 1
+        - from: 0.95
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 1
+          recall_low: 0.941
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 61 correct is 0.941'
+    - class: credential.stripe_key
+      positives: 47
+      bands:
+        - from: 0.5
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 1
+          recall_low: 0.924
+          recall_high: 1
+        - from: 0.6
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 1
+          recall_low: 0.924
+          recall_high: 1
+        - from: 0.7
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 1
+          recall_low: 0.924
+          recall_high: 1
+        - from: 0.8
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 1
+          recall_low: 0.924
+          recall_high: 1
+        - from: 0.9
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 1
+          recall_low: 0.924
+          recall_high: 1
+        - from: 0.95
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 1
+          recall_low: 0.924
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 47 correct is 0.924'
+    - class: employment.compensation
+      positives: 258
+      bands:
+        - from: 0.5
+          "true": 154
+          "false": 12
+          precision: 0.928
+          precision_low: 0.878
+          precision_high: 0.958
+          recall: 0.597
+          recall_low: 0.536
+          recall_high: 0.655
+        - from: 0.6
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.434
+          recall_low: 0.375
+          recall_high: 0.495
+        - from: 0.7
+          "true": 110
+          "false": 0
+          precision: 1
+          precision_low: 0.966
+          precision_high: 1
+          recall: 0.426
+          recall_low: 0.368
+          recall_high: 0.487
+        - from: 0.8
+          "true": 69
+          "false": 0
+          precision: 1
+          precision_low: 0.947
+          precision_high: 1
+          recall: 0.267
+          recall_low: 0.217
+          recall_high: 0.325
+        - from: 0.9
+          "true": 17
+          "false": 0
+          precision: 1
+          precision_low: 0.816
+          precision_high: 1
+          recall: 0.066
+          recall_low: 0.042
+          recall_high: 0.103
+        - from: 0.95
+          "true": 12
+          "false": 0
+          precision: 1
+          precision_low: 0.758
+          precision_high: 1
+          recall: 0.047
+          recall_low: 0.027
+          recall_high: 0.08
+      no_block: the lower bound of precision is at most 0.967 at any confidence
+    - class: employment.employee_id
+      positives: 239
+      bands:
+        - from: 0.5
+          "true": 195
+          "false": 0
+          precision: 1
+          precision_low: 0.981
+          precision_high: 1
+          recall: 0.816
+          recall_low: 0.762
+          recall_high: 0.86
+        - from: 0.6
+          "true": 136
+          "false": 0
+          precision: 1
+          precision_low: 0.973
+          precision_high: 1
+          recall: 0.569
+          recall_low: 0.506
+          recall_high: 0.63
+        - from: 0.7
+          "true": 134
+          "false": 0
+          precision: 1
+          precision_low: 0.972
+          precision_high: 1
+          recall: 0.561
+          recall_low: 0.497
+          recall_high: 0.622
+        - from: 0.8
+          "true": 67
+          "false": 0
+          precision: 1
+          precision_low: 0.946
+          precision_high: 1
+          recall: 0.28
+          recall_low: 0.227
+          recall_high: 0.34
+        - from: 0.9
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.176
+          recall_low: 0.133
+          recall_high: 0.229
+        - from: 0.95
+          "true": 14
+          "false": 0
+          precision: 1
+          precision_low: 0.785
+          precision_high: 1
+          recall: 0.059
+          recall_low: 0.035
+          recall_high: 0.096
+      no_block: 'too few files to show it: no false report, but the lower bound with 195 correct is 0.981'
+    - class: employment.performance
+      positives: 77
+      bands:
+        - from: 0.5
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 0.494
+          recall_low: 0.385
+          recall_high: 0.603
+        - from: 0.6
+          "true": 24
+          "false": 0
+          precision: 1
+          precision_low: 0.862
+          precision_high: 1
+          recall: 0.312
+          recall_low: 0.219
+          recall_high: 0.422
+        - from: 0.7
+          "true": 12
+          "false": 0
+          precision: 1
+          precision_low: 0.758
+          precision_high: 1
+          recall: 0.156
+          recall_low: 0.091
+          recall_high: 0.253
+        - from: 0.8
+          "true": 10
+          "false": 0
+          precision: 1
+          precision_low: 0.722
+          precision_high: 1
+          recall: 0.13
+          recall_low: 0.072
+          recall_high: 0.223
+        - from: 0.9
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.052
+          recall_low: 0.02
+          recall_high: 0.126
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.048
+      no_block: 'too few files to show it: no false report, but the lower bound with 38 correct is 0.908'
+    - class: financial.bank_account
+      positives: 92
+      bands:
+        - from: 0.5
+          "true": 66
+          "false": 0
+          precision: 1
+          precision_low: 0.945
+          precision_high: 1
+          recall: 0.717
+          recall_low: 0.618
+          recall_high: 0.799
+        - from: 0.6
+          "true": 66
+          "false": 0
+          precision: 1
+          precision_low: 0.945
+          precision_high: 1
+          recall: 0.717
+          recall_low: 0.618
+          recall_high: 0.799
+        - from: 0.7
+          "true": 58
+          "false": 0
+          precision: 1
+          precision_low: 0.938
+          precision_high: 1
+          recall: 0.63
+          recall_low: 0.528
+          recall_high: 0.722
+        - from: 0.8
+          "true": 22
+          "false": 0
+          precision: 1
+          precision_low: 0.851
+          precision_high: 1
+          recall: 0.239
+          recall_low: 0.164
+          recall_high: 0.336
+        - from: 0.9
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.04
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.04
+      no_block: 'too few files to show it: no false report, but the lower bound with 66 correct is 0.945'
+    - class: financial.crypto_wallet
+      positives: 57
+      bands:
+        - from: 0.5
+          "true": 51
+          "false": 0
+          precision: 1
+          precision_low: 0.93
+          precision_high: 1
+          recall: 0.895
+          recall_low: 0.789
+          recall_high: 0.951
+        - from: 0.6
+          "true": 46
+          "false": 0
+          precision: 1
+          precision_low: 0.923
+          precision_high: 1
+          recall: 0.807
+          recall_low: 0.687
+          recall_high: 0.889
+        - from: 0.7
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.789
+          recall_low: 0.667
+          recall_high: 0.875
+        - from: 0.8
+          "true": 44
+          "false": 0
+          precision: 1
+          precision_low: 0.92
+          precision_high: 1
+          recall: 0.772
+          recall_low: 0.648
+          recall_high: 0.862
+        - from: 0.9
+          "true": 31
+          "false": 0
+          precision: 1
+          precision_low: 0.89
+          precision_high: 1
+          recall: 0.544
+          recall_low: 0.416
+          recall_high: 0.666
+        - from: 0.95
+          "true": 20
+          "false": 0
+          precision: 1
+          precision_low: 0.839
+          precision_high: 1
+          recall: 0.351
+          recall_low: 0.24
+          recall_high: 0.481
+      no_block: 'too few files to show it: no false report, but the lower bound with 51 correct is 0.930'
+    - class: financial.iban
+      positives: 398
+      bands:
+        - from: 0.5
+          "true": 395
+          "false": 0
+          precision: 1
+          precision_low: 0.99
+          precision_high: 1
+          recall: 0.992
+          recall_low: 0.978
+          recall_high: 0.997
+        - from: 0.6
+          "true": 395
+          "false": 0
+          precision: 1
+          precision_low: 0.99
+          precision_high: 1
+          recall: 0.992
+          recall_low: 0.978
+          recall_high: 0.997
+        - from: 0.7
+          "true": 379
+          "false": 0
+          precision: 1
+          precision_low: 0.99
+          precision_high: 1
+          recall: 0.952
+          recall_low: 0.927
+          recall_high: 0.969
+        - from: 0.8
+          "true": 379
+          "false": 0
+          precision: 1
+          precision_low: 0.99
+          precision_high: 1
+          recall: 0.952
+          recall_low: 0.927
+          recall_high: 0.969
+        - from: 0.9
+          "true": 375
+          "false": 0
+          precision: 1
+          precision_low: 0.99
+          precision_high: 1
+          recall: 0.942
+          recall_low: 0.915
+          recall_high: 0.961
+        - from: 0.95
+          "true": 175
+          "false": 0
+          precision: 1
+          precision_low: 0.979
+          precision_high: 1
+          recall: 0.44
+          recall_low: 0.392
+          recall_high: 0.489
+      block_from: 0.5
+    - class: financial.swift_bic
+      positives: 100
+      bands:
+        - from: 0.5
+          "true": 77
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 0.77
+          recall_low: 0.678
+          recall_high: 0.842
+        - from: 0.6
+          "true": 77
+          "false": 0
+          precision: 1
+          precision_low: 0.952
+          precision_high: 1
+          recall: 0.77
+          recall_low: 0.678
+          recall_high: 0.842
+        - from: 0.7
+          "true": 71
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.71
+          recall_low: 0.615
+          recall_high: 0.79
+        - from: 0.8
+          "true": 71
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.71
+          recall_low: 0.615
+          recall_high: 0.79
+        - from: 0.9
+          "true": 71
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.71
+          recall_low: 0.615
+          recall_high: 0.79
+        - from: 0.95
+          "true": 17
+          "false": 0
+          precision: 1
+          precision_low: 0.816
+          precision_high: 1
+          recall: 0.17
+          recall_low: 0.109
+          recall_high: 0.255
+      no_block: 'too few files to show it: no false report, but the lower bound with 77 correct is 0.952'
+    - class: financial.transaction
+      positives: 102
+      bands:
+        - from: 0.5
+          "true": 24
+          "false": 0
+          precision: 1
+          precision_low: 0.862
+          precision_high: 1
+          recall: 0.235
+          recall_low: 0.164
+          recall_high: 0.326
+        - from: 0.6
+          "true": 10
+          "false": 0
+          precision: 1
+          precision_low: 0.722
+          precision_high: 1
+          recall: 0.098
+          recall_low: 0.054
+          recall_high: 0.171
+        - from: 0.7
+          "true": 10
+          "false": 0
+          precision: 1
+          precision_low: 0.722
+          precision_high: 1
+          recall: 0.098
+          recall_low: 0.054
+          recall_high: 0.171
+        - from: 0.8
+          "true": 8
+          "false": 0
+          precision: 1
+          precision_low: 0.676
+          precision_high: 1
+          recall: 0.078
+          recall_low: 0.04
+          recall_high: 0.147
+        - from: 0.9
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.039
+          recall_low: 0.015
+          recall_high: 0.097
+        - from: 0.95
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.039
+          recall_low: 0.015
+          recall_high: 0.097
+      no_block: 'too few files to show it: no false report, but the lower bound with 24 correct is 0.862'
+    - class: financial.us_routing
+      positives: 47
+      bands:
+        - from: 0.5
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.894
+          recall_low: 0.774
+          recall_high: 0.954
+        - from: 0.6
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.894
+          recall_low: 0.774
+          recall_high: 0.954
+        - from: 0.7
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.894
+          recall_low: 0.774
+          recall_high: 0.954
+        - from: 0.8
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 0.787
+          recall_low: 0.651
+          recall_high: 0.88
+        - from: 0.9
+          "true": 5
+          "false": 0
+          precision: 1
+          precision_low: 0.566
+          precision_high: 1
+          recall: 0.106
+          recall_low: 0.046
+          recall_high: 0.226
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.076
+      no_block: 'too few files to show it: no false report, but the lower bound with 42 correct is 0.916'
+    - class: health.condition
+      positives: 312
+      bands:
+        - from: 0.5
+          "true": 155
+          "false": 0
+          precision: 1
+          precision_low: 0.976
+          precision_high: 1
+          recall: 0.497
+          recall_low: 0.442
+          recall_high: 0.552
+        - from: 0.6
+          "true": 90
+          "false": 0
+          precision: 1
+          precision_low: 0.959
+          precision_high: 1
+          recall: 0.288
+          recall_low: 0.241
+          recall_high: 0.341
+        - from: 0.7
+          "true": 64
+          "false": 0
+          precision: 1
+          precision_low: 0.943
+          precision_high: 1
+          recall: 0.205
+          recall_low: 0.164
+          recall_high: 0.253
+        - from: 0.8
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.106
+          recall_low: 0.076
+          recall_high: 0.145
+        - from: 0.9
+          "true": 12
+          "false": 0
+          precision: 1
+          precision_low: 0.758
+          precision_high: 1
+          recall: 0.038
+          recall_low: 0.022
+          recall_high: 0.066
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.012
+      no_block: 'too few files to show it: no false report, but the lower bound with 155 correct is 0.976'
+    - class: health.icd10
+      positives: 126
+      bands:
+        - from: 0.5
+          "true": 103
+          "false": 0
+          precision: 1
+          precision_low: 0.964
+          precision_high: 1
+          recall: 0.817
+          recall_low: 0.741
+          recall_high: 0.875
+        - from: 0.6
+          "true": 103
+          "false": 0
+          precision: 1
+          precision_low: 0.964
+          precision_high: 1
+          recall: 0.817
+          recall_low: 0.741
+          recall_high: 0.875
+        - from: 0.7
+          "true": 87
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 0.69
+          recall_low: 0.605
+          recall_high: 0.765
+        - from: 0.8
+          "true": 85
+          "false": 0
+          precision: 1
+          precision_low: 0.957
+          precision_high: 1
+          recall: 0.675
+          recall_low: 0.589
+          recall_high: 0.75
+        - from: 0.9
+          "true": 66
+          "false": 0
+          precision: 1
+          precision_low: 0.945
+          precision_high: 1
+          recall: 0.524
+          recall_low: 0.437
+          recall_high: 0.609
+        - from: 0.95
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.31
+          recall_low: 0.235
+          recall_high: 0.395
+      no_block: 'too few files to show it: no false report, but the lower bound with 103 correct is 0.964'
+    - class: health.member_id
+      positives: 59
+      bands:
+        - from: 0.5
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 0.678
+          recall_low: 0.551
+          recall_high: 0.783
+        - from: 0.6
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 0.678
+          recall_low: 0.551
+          recall_high: 0.783
+        - from: 0.7
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 0.678
+          recall_low: 0.551
+          recall_high: 0.783
+        - from: 0.8
+          "true": 15
+          "false": 0
+          precision: 1
+          precision_low: 0.796
+          precision_high: 1
+          recall: 0.254
+          recall_low: 0.161
+          recall_high: 0.378
+        - from: 0.9
+          "true": 13
+          "false": 0
+          precision: 1
+          precision_low: 0.772
+          precision_high: 1
+          recall: 0.22
+          recall_low: 0.134
+          recall_high: 0.341
+        - from: 0.95
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.068
+          recall_low: 0.027
+          recall_high: 0.162
+      no_block: 'too few files to show it: no false report, but the lower bound with 40 correct is 0.912'
+    - class: health.mrn
+      positives: 130
+      bands:
+        - from: 0.5
+          "true": 84
+          "false": 0
+          precision: 1
+          precision_low: 0.956
+          precision_high: 1
+          recall: 0.646
+          recall_low: 0.561
+          recall_high: 0.723
+        - from: 0.6
+          "true": 84
+          "false": 0
+          precision: 1
+          precision_low: 0.956
+          precision_high: 1
+          recall: 0.646
+          recall_low: 0.561
+          recall_high: 0.723
+        - from: 0.7
+          "true": 84
+          "false": 0
+          precision: 1
+          precision_low: 0.956
+          precision_high: 1
+          recall: 0.646
+          recall_low: 0.561
+          recall_high: 0.723
+        - from: 0.8
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 0.292
+          recall_low: 0.221
+          recall_high: 0.376
+        - from: 0.9
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.223
+          recall_low: 0.16
+          recall_high: 0.302
+        - from: 0.95
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.031
+          recall_low: 0.012
+          recall_high: 0.076
+      no_block: 'too few files to show it: no false report, but the lower bound with 84 correct is 0.956'
+    - class: health.us_dea
+      positives: 46
+      bands:
+        - from: 0.5
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.913
+          recall_low: 0.797
+          recall_high: 0.966
+        - from: 0.6
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.63
+          recall_low: 0.486
+          recall_high: 0.755
+        - from: 0.7
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.63
+          recall_low: 0.486
+          recall_high: 0.755
+        - from: 0.8
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 0.543
+          recall_low: 0.402
+          recall_high: 0.678
+        - from: 0.9
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 0.391
+          recall_low: 0.264
+          recall_high: 0.535
+        - from: 0.95
+          "true": 5
+          "false": 0
+          precision: 1
+          precision_low: 0.566
+          precision_high: 1
+          recall: 0.109
+          recall_low: 0.047
+          recall_high: 0.23
+      no_block: 'too few files to show it: no false report, but the lower bound with 42 correct is 0.916'
+    - class: health.us_medicare_id
+      positives: 29
+      bands:
+        - from: 0.5
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.793
+          recall_low: 0.616
+          recall_high: 0.902
+        - from: 0.6
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.793
+          recall_low: 0.616
+          recall_high: 0.902
+        - from: 0.7
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.793
+          recall_low: 0.616
+          recall_high: 0.902
+        - from: 0.8
+          "true": 19
+          "false": 0
+          precision: 1
+          precision_low: 0.832
+          precision_high: 1
+          recall: 0.655
+          recall_low: 0.473
+          recall_high: 0.801
+        - from: 0.9
+          "true": 14
+          "false": 0
+          precision: 1
+          precision_low: 0.785
+          precision_high: 1
+          recall: 0.483
+          recall_low: 0.314
+          recall_high: 0.656
+        - from: 0.95
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.138
+          recall_low: 0.055
+          recall_high: 0.306
+      no_block: 'too few files to show it: no false report, but the lower bound with 23 correct is 0.857'
+    - class: health.us_npi
+      positives: 75
+      bands:
+        - from: 0.5
+          "true": 60
+          "false": 0
+          precision: 1
+          precision_low: 0.94
+          precision_high: 1
+          recall: 0.8
+          recall_low: 0.696
+          recall_high: 0.875
+        - from: 0.6
+          "true": 60
+          "false": 0
+          precision: 1
+          precision_low: 0.94
+          precision_high: 1
+          recall: 0.8
+          recall_low: 0.696
+          recall_high: 0.875
+        - from: 0.7
+          "true": 58
+          "false": 0
+          precision: 1
+          precision_low: 0.938
+          precision_high: 1
+          recall: 0.773
+          recall_low: 0.667
+          recall_high: 0.853
+        - from: 0.8
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 0.48
+          recall_low: 0.371
+          recall_high: 0.591
+        - from: 0.9
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.4
+          recall_low: 0.297
+          recall_high: 0.513
+        - from: 0.95
+          "true": 19
+          "false": 0
+          precision: 1
+          precision_low: 0.832
+          precision_high: 1
+          recall: 0.253
+          recall_low: 0.169
+          recall_high: 0.362
+      no_block: 'too few files to show it: no false report, but the lower bound with 60 correct is 0.940'
+    - class: ip.export_controlled
+      positives: 45
+      bands:
+        - from: 0.5
+          "true": 35
+          "false": 0
+          precision: 1
+          precision_low: 0.901
+          precision_high: 1
+          recall: 0.778
+          recall_low: 0.637
+          recall_high: 0.875
+        - from: 0.6
+          "true": 31
+          "false": 0
+          precision: 1
+          precision_low: 0.89
+          precision_high: 1
+          recall: 0.689
+          recall_low: 0.543
+          recall_high: 0.805
+        - from: 0.7
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.644
+          recall_low: 0.498
+          recall_high: 0.768
+        - from: 0.8
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 0.556
+          recall_low: 0.412
+          recall_high: 0.691
+        - from: 0.9
+          "true": 20
+          "false": 0
+          precision: 1
+          precision_low: 0.839
+          precision_high: 1
+          recall: 0.444
+          recall_low: 0.309
+          recall_high: 0.588
+        - from: 0.95
+          "true": 13
+          "false": 0
+          precision: 1
+          precision_low: 0.772
+          precision_high: 1
+          recall: 0.289
+          recall_low: 0.177
+          recall_high: 0.434
+      no_block: 'too few files to show it: no false report, but the lower bound with 35 correct is 0.901'
+    - class: ip.research
+      positives: 48
+      bands:
+        - from: 0.5
+          "true": 27
+          "false": 0
+          precision: 1
+          precision_low: 0.875
+          precision_high: 1
+          recall: 0.563
+          recall_low: 0.423
+          recall_high: 0.693
+        - from: 0.6
+          "true": 20
+          "false": 0
+          precision: 1
+          precision_low: 0.839
+          precision_high: 1
+          recall: 0.417
+          recall_low: 0.288
+          recall_high: 0.557
+        - from: 0.7
+          "true": 17
+          "false": 0
+          precision: 1
+          precision_low: 0.816
+          precision_high: 1
+          recall: 0.354
+          recall_low: 0.234
+          recall_high: 0.496
+        - from: 0.8
+          "true": 11
+          "false": 0
+          precision: 1
+          precision_low: 0.741
+          precision_high: 1
+          recall: 0.229
+          recall_low: 0.133
+          recall_high: 0.365
+        - from: 0.9
+          "true": 8
+          "false": 0
+          precision: 1
+          precision_low: 0.676
+          precision_high: 1
+          recall: 0.167
+          recall_low: 0.087
+          recall_high: 0.296
+        - from: 0.95
+          "true": 5
+          "false": 0
+          precision: 1
+          precision_low: 0.566
+          precision_high: 1
+          recall: 0.104
+          recall_low: 0.045
+          recall_high: 0.222
+      no_block: 'too few files to show it: no false report, but the lower bound with 27 correct is 0.875'
+    - class: ip.source_code
+      positives: 253
+      bands:
+        - from: 0.5
+          "true": 153
+          "false": 0
+          precision: 1
+          precision_low: 0.976
+          precision_high: 1
+          recall: 0.605
+          recall_low: 0.543
+          recall_high: 0.663
+        - from: 0.6
+          "true": 153
+          "false": 0
+          precision: 1
+          precision_low: 0.976
+          precision_high: 1
+          recall: 0.605
+          recall_low: 0.543
+          recall_high: 0.663
+        - from: 0.7
+          "true": 144
+          "false": 0
+          precision: 1
+          precision_low: 0.974
+          precision_high: 1
+          recall: 0.569
+          recall_low: 0.508
+          recall_high: 0.629
+        - from: 0.8
+          "true": 124
+          "false": 0
+          precision: 1
+          precision_low: 0.97
+          precision_high: 1
+          recall: 0.49
+          recall_low: 0.429
+          recall_high: 0.551
+        - from: 0.9
+          "true": 121
+          "false": 0
+          precision: 1
+          precision_low: 0.969
+          precision_high: 1
+          recall: 0.478
+          recall_low: 0.417
+          recall_high: 0.54
+        - from: 0.95
+          "true": 115
+          "false": 0
+          precision: 1
+          precision_low: 0.968
+          precision_high: 1
+          recall: 0.455
+          recall_low: 0.394
+          recall_high: 0.516
+      no_block: 'too few files to show it: no false report, but the lower bound with 153 correct is 0.976'
+    - class: legal.contract
+      positives: 135
+      bands:
+        - from: 0.5
+          "true": 97
+          "false": 0
+          precision: 1
+          precision_low: 0.962
+          precision_high: 1
+          recall: 0.719
+          recall_low: 0.637
+          recall_high: 0.788
+        - from: 0.6
+          "true": 87
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 0.644
+          recall_low: 0.561
+          recall_high: 0.72
+        - from: 0.7
+          "true": 73
+          "false": 0
+          precision: 1
+          precision_low: 0.95
+          precision_high: 1
+          recall: 0.541
+          recall_low: 0.457
+          recall_high: 0.623
+        - from: 0.8
+          "true": 65
+          "false": 0
+          precision: 1
+          precision_low: 0.944
+          precision_high: 1
+          recall: 0.481
+          recall_low: 0.399
+          recall_high: 0.565
+        - from: 0.9
+          "true": 35
+          "false": 0
+          precision: 1
+          precision_low: 0.901
+          precision_high: 1
+          recall: 0.259
+          recall_low: 0.193
+          recall_high: 0.339
+        - from: 0.95
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 0.133
+          recall_low: 0.086
+          recall_high: 0.201
+      no_block: 'too few files to show it: no false report, but the lower bound with 97 correct is 0.962'
+    - class: legal.privileged
+      positives: 67
+      bands:
+        - from: 0.5
+          "true": 62
+          "false": 0
+          precision: 1
+          precision_low: 0.942
+          precision_high: 1
+          recall: 0.925
+          recall_low: 0.837
+          recall_high: 0.968
+        - from: 0.6
+          "true": 62
+          "false": 0
+          precision: 1
+          precision_low: 0.942
+          precision_high: 1
+          recall: 0.925
+          recall_low: 0.837
+          recall_high: 0.968
+        - from: 0.7
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 0.91
+          recall_low: 0.818
+          recall_high: 0.958
+        - from: 0.8
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.672
+          recall_low: 0.553
+          recall_high: 0.772
+        - from: 0.9
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.433
+          recall_low: 0.321
+          recall_high: 0.552
+        - from: 0.95
+          "true": 20
+          "false": 0
+          precision: 1
+          precision_low: 0.839
+          precision_high: 1
+          recall: 0.299
+          recall_low: 0.202
+          recall_high: 0.417
+      no_block: 'too few files to show it: no false report, but the lower bound with 62 correct is 0.942'
+    - class: network.device_config
+      positives: 116
+      bands:
+        - from: 0.5
+          "true": 52
+          "false": 0
+          precision: 1
+          precision_low: 0.931
+          precision_high: 1
+          recall: 0.448
+          recall_low: 0.361
+          recall_high: 0.539
+        - from: 0.6
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 0.405
+          recall_low: 0.32
+          recall_high: 0.496
+        - from: 0.7
+          "true": 22
+          "false": 0
+          precision: 1
+          precision_low: 0.851
+          precision_high: 1
+          recall: 0.19
+          recall_low: 0.129
+          recall_high: 0.27
+        - from: 0.8
+          "true": 22
+          "false": 0
+          precision: 1
+          precision_low: 0.851
+          precision_high: 1
+          recall: 0.19
+          recall_low: 0.129
+          recall_high: 0.27
+        - from: 0.9
+          "true": 20
+          "false": 0
+          precision: 1
+          precision_low: 0.839
+          precision_high: 1
+          recall: 0.172
+          recall_low: 0.114
+          recall_high: 0.251
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.032
+      no_block: 'too few files to show it: no false report, but the lower bound with 52 correct is 0.931'
+    - class: network.internal_host
+      positives: 268
+      bands:
+        - from: 0.5
+          "true": 234
+          "false": 0
+          precision: 1
+          precision_low: 0.984
+          precision_high: 1
+          recall: 0.873
+          recall_low: 0.828
+          recall_high: 0.908
+        - from: 0.6
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.418
+          recall_low: 0.36
+          recall_high: 0.478
+        - from: 0.7
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.418
+          recall_low: 0.36
+          recall_high: 0.478
+        - from: 0.8
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.418
+          recall_low: 0.36
+          recall_high: 0.478
+        - from: 0.9
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.418
+          recall_low: 0.36
+          recall_high: 0.478
+        - from: 0.95
+          "true": 112
+          "false": 0
+          precision: 1
+          precision_low: 0.967
+          precision_high: 1
+          recall: 0.418
+          recall_low: 0.36
+          recall_high: 0.478
+      no_block: 'too few files to show it: no false report, but the lower bound with 234 correct is 0.984'
+    - class: network.private_ip
+      positives: 287
+      bands:
+        - from: 0.5
+          "true": 283
+          "false": 49
+          precision: 0.852
+          precision_low: 0.81
+          precision_high: 0.887
+          recall: 0.986
+          recall_low: 0.965
+          recall_high: 0.995
+        - from: 0.6
+          "true": 103
+          "false": 22
+          precision: 0.824
+          precision_low: 0.748
+          precision_high: 0.881
+          recall: 0.359
+          recall_low: 0.306
+          recall_high: 0.416
+        - from: 0.7
+          "true": 103
+          "false": 21
+          precision: 0.831
+          precision_low: 0.755
+          precision_high: 0.886
+          recall: 0.359
+          recall_low: 0.306
+          recall_high: 0.416
+        - from: 0.8
+          "true": 98
+          "false": 17
+          precision: 0.852
+          precision_low: 0.776
+          precision_high: 0.906
+          recall: 0.341
+          recall_low: 0.289
+          recall_high: 0.398
+        - from: 0.9
+          "true": 98
+          "false": 17
+          precision: 0.852
+          precision_low: 0.776
+          precision_high: 0.906
+          recall: 0.341
+          recall_low: 0.289
+          recall_high: 0.398
+        - from: 0.95
+          "true": 72
+          "false": 17
+          precision: 0.809
+          precision_low: 0.715
+          precision_high: 0.877
+          recall: 0.251
+          recall_low: 0.204
+          recall_high: 0.304
+      no_block: the lower bound of precision is at most 0.810 at any confidence
+    - class: payment.cvv
+      positives: 62
+      bands:
+        - from: 0.5
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 0.694
+          recall_low: 0.57
+          recall_high: 0.794
+        - from: 0.6
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 0.694
+          recall_low: 0.57
+          recall_high: 0.794
+        - from: 0.7
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 0.694
+          recall_low: 0.57
+          recall_high: 0.794
+        - from: 0.8
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 0.694
+          recall_low: 0.57
+          recall_high: 0.794
+        - from: 0.9
+          "true": 11
+          "false": 0
+          precision: 1
+          precision_low: 0.741
+          precision_high: 1
+          recall: 0.177
+          recall_low: 0.102
+          recall_high: 0.29
+        - from: 0.95
+          "true": 11
+          "false": 0
+          precision: 1
+          precision_low: 0.741
+          precision_high: 1
+          recall: 0.177
+          recall_low: 0.102
+          recall_high: 0.29
+      no_block: 'too few files to show it: no false report, but the lower bound with 43 correct is 0.918'
+    - class: payment.expiry
+      positives: 93
+      bands:
+        - from: 0.5
+          "true": 72
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.774
+          recall_low: 0.679
+          recall_high: 0.847
+        - from: 0.6
+          "true": 72
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.774
+          recall_low: 0.679
+          recall_high: 0.847
+        - from: 0.7
+          "true": 72
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.774
+          recall_low: 0.679
+          recall_high: 0.847
+        - from: 0.8
+          "true": 72
+          "false": 0
+          precision: 1
+          precision_low: 0.949
+          precision_high: 1
+          recall: 0.774
+          recall_low: 0.679
+          recall_high: 0.847
+        - from: 0.9
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 0.269
+          recall_low: 0.189
+          recall_high: 0.367
+        - from: 0.95
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 0.269
+          recall_low: 0.189
+          recall_high: 0.367
+      no_block: 'too few files to show it: no false report, but the lower bound with 72 correct is 0.949'
+    - class: payment.pan
+      positives: 167
+      bands:
+        - from: 0.5
+          "true": 165
+          "false": 59
+          precision: 0.737
+          precision_low: 0.675
+          precision_high: 0.79
+          recall: 0.988
+          recall_low: 0.957
+          recall_high: 0.997
+        - from: 0.6
+          "true": 164
+          "false": 50
+          precision: 0.766
+          precision_low: 0.705
+          precision_high: 0.818
+          recall: 0.982
+          recall_low: 0.949
+          recall_high: 0.994
+        - from: 0.7
+          "true": 162
+          "false": 50
+          precision: 0.764
+          precision_low: 0.703
+          precision_high: 0.816
+          recall: 0.97
+          recall_low: 0.932
+          recall_high: 0.987
+        - from: 0.8
+          "true": 160
+          "false": 50
+          precision: 0.762
+          precision_low: 0.7
+          precision_high: 0.814
+          recall: 0.958
+          recall_low: 0.916
+          recall_high: 0.98
+        - from: 0.9
+          "true": 141
+          "false": 32
+          precision: 0.815
+          precision_low: 0.751
+          precision_high: 0.866
+          recall: 0.844
+          recall_low: 0.782
+          recall_high: 0.891
+        - from: 0.95
+          "true": 126
+          "false": 29
+          precision: 0.813
+          precision_low: 0.744
+          precision_high: 0.866
+          recall: 0.754
+          recall_low: 0.684
+          recall_high: 0.814
+      no_block: the lower bound of precision is at most 0.751 at any confidence
+    - class: payment.track_data
+      positives: 45
+      bands:
+        - from: 0.5
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 1
+          recall_low: 0.921
+          recall_high: 1
+        - from: 0.6
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 1
+          recall_low: 0.921
+          recall_high: 1
+        - from: 0.7
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.933
+          recall_low: 0.821
+          recall_high: 0.977
+        - from: 0.8
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.933
+          recall_low: 0.821
+          recall_high: 0.977
+        - from: 0.9
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.933
+          recall_low: 0.821
+          recall_high: 0.977
+        - from: 0.95
+          "true": 21
+          "false": 0
+          precision: 1
+          precision_low: 0.845
+          precision_high: 1
+          recall: 0.467
+          recall_low: 0.329
+          recall_high: 0.609
+      no_block: 'too few files to show it: no false report, but the lower bound with 45 correct is 0.921'
+    - class: personal.address
+      positives: 796
+      bands:
+        - from: 0.5
+          "true": 743
+          "false": 69
+          precision: 0.915
+          precision_low: 0.894
+          precision_high: 0.932
+          recall: 0.933
+          recall_low: 0.914
+          recall_high: 0.949
+        - from: 0.6
+          "true": 741
+          "false": 69
+          precision: 0.915
+          precision_low: 0.894
+          precision_high: 0.932
+          recall: 0.931
+          recall_low: 0.911
+          recall_high: 0.947
+        - from: 0.7
+          "true": 721
+          "false": 69
+          precision: 0.913
+          precision_low: 0.891
+          precision_high: 0.93
+          recall: 0.906
+          recall_low: 0.883
+          recall_high: 0.924
+        - from: 0.8
+          "true": 704
+          "false": 69
+          precision: 0.911
+          precision_low: 0.889
+          precision_high: 0.929
+          recall: 0.884
+          recall_low: 0.86
+          recall_high: 0.905
+        - from: 0.9
+          "true": 370
+          "false": 25
+          precision: 0.937
+          precision_low: 0.908
+          precision_high: 0.957
+          recall: 0.465
+          recall_low: 0.43
+          recall_high: 0.5
+        - from: 0.95
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 0.045
+          recall_low: 0.033
+          recall_high: 0.062
+      no_block: the lower bound of precision is at most 0.908 at any confidence
+    - class: personal.age
+      positives: 84
+      bands:
+        - from: 0.5
+          "true": 56
+          "false": 0
+          precision: 1
+          precision_low: 0.936
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.561
+          recall_high: 0.758
+        - from: 0.6
+          "true": 56
+          "false": 0
+          precision: 1
+          precision_low: 0.936
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.561
+          recall_high: 0.758
+        - from: 0.7
+          "true": 48
+          "false": 0
+          precision: 1
+          precision_low: 0.926
+          precision_high: 1
+          recall: 0.571
+          recall_low: 0.465
+          recall_high: 0.672
+        - from: 0.8
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 0.429
+          recall_low: 0.328
+          recall_high: 0.535
+        - from: 0.9
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.083
+          recall_low: 0.041
+          recall_high: 0.162
+        - from: 0.95
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.083
+          recall_low: 0.041
+          recall_high: 0.162
+      no_block: 'too few files to show it: no false report, but the lower bound with 56 correct is 0.936'
+    - class: personal.biometric
+      positives: 45
+      bands:
+        - from: 0.5
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.521
+          recall_high: 0.786
+        - from: 0.6
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.521
+          recall_high: 0.786
+        - from: 0.7
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.521
+          recall_high: 0.786
+        - from: 0.8
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.521
+          recall_high: 0.786
+        - from: 0.9
+          "true": 6
+          "false": 0
+          precision: 1
+          precision_low: 0.61
+          precision_high: 1
+          recall: 0.133
+          recall_low: 0.063
+          recall_high: 0.262
+        - from: 0.95
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 0.022
+          recall_low: 0.004
+          recall_high: 0.116
+      no_block: 'too few files to show it: no false report, but the lower bound with 30 correct is 0.886'
+    - class: personal.device_id
+      positives: 107
+      bands:
+        - from: 0.5
+          "true": 87
+          "false": 0
+          precision: 1
+          precision_low: 0.958
+          precision_high: 1
+          recall: 0.813
+          recall_low: 0.729
+          recall_high: 0.876
+        - from: 0.6
+          "true": 83
+          "false": 0
+          precision: 1
+          precision_low: 0.956
+          precision_high: 1
+          recall: 0.776
+          recall_low: 0.688
+          recall_high: 0.844
+        - from: 0.7
+          "true": 73
+          "false": 0
+          precision: 1
+          precision_low: 0.95
+          precision_high: 1
+          recall: 0.682
+          recall_low: 0.589
+          recall_high: 0.763
+        - from: 0.8
+          "true": 69
+          "false": 0
+          precision: 1
+          precision_low: 0.947
+          precision_high: 1
+          recall: 0.645
+          recall_low: 0.551
+          recall_high: 0.729
+        - from: 0.9
+          "true": 55
+          "false": 0
+          precision: 1
+          precision_low: 0.935
+          precision_high: 1
+          recall: 0.514
+          recall_low: 0.42
+          recall_high: 0.607
+        - from: 0.95
+          "true": 44
+          "false": 0
+          precision: 1
+          precision_low: 0.92
+          precision_high: 1
+          recall: 0.411
+          recall_low: 0.323
+          recall_high: 0.506
+      no_block: 'too few files to show it: no false report, but the lower bound with 87 correct is 0.958'
+    - class: personal.dob
+      positives: 585
+      bands:
+        - from: 0.5
+          "true": 553
+          "false": 0
+          precision: 1
+          precision_low: 0.993
+          precision_high: 1
+          recall: 0.945
+          recall_low: 0.924
+          recall_high: 0.961
+        - from: 0.6
+          "true": 553
+          "false": 0
+          precision: 1
+          precision_low: 0.993
+          precision_high: 1
+          recall: 0.945
+          recall_low: 0.924
+          recall_high: 0.961
+        - from: 0.7
+          "true": 553
+          "false": 0
+          precision: 1
+          precision_low: 0.993
+          precision_high: 1
+          recall: 0.945
+          recall_low: 0.924
+          recall_high: 0.961
+        - from: 0.8
+          "true": 553
+          "false": 0
+          precision: 1
+          precision_low: 0.993
+          precision_high: 1
+          recall: 0.945
+          recall_low: 0.924
+          recall_high: 0.961
+        - from: 0.9
+          "true": 540
+          "false": 0
+          precision: 1
+          precision_low: 0.993
+          precision_high: 1
+          recall: 0.923
+          recall_low: 0.899
+          recall_high: 0.942
+        - from: 0.95
+          "true": 232
+          "false": 0
+          precision: 1
+          precision_low: 0.984
+          precision_high: 1
+          recall: 0.397
+          recall_low: 0.358
+          recall_high: 0.437
+      block_from: 0.5
+    - class: personal.email
+      positives: 1241
+      bands:
+        - from: 0.5
+          "true": 1225
+          "false": 63
+          precision: 0.951
+          precision_low: 0.938
+          precision_high: 0.962
+          recall: 0.987
+          recall_low: 0.979
+          recall_high: 0.992
+        - from: 0.6
+          "true": 1225
+          "false": 63
+          precision: 0.951
+          precision_low: 0.938
+          precision_high: 0.962
+          recall: 0.987
+          recall_low: 0.979
+          recall_high: 0.992
+        - from: 0.7
+          "true": 1225
+          "false": 63
+          precision: 0.951
+          precision_low: 0.938
+          precision_high: 0.962
+          recall: 0.987
+          recall_low: 0.979
+          recall_high: 0.992
+        - from: 0.8
+          "true": 1225
+          "false": 63
+          precision: 0.951
+          precision_low: 0.938
+          precision_high: 0.962
+          recall: 0.987
+          recall_low: 0.979
+          recall_high: 0.992
+        - from: 0.9
+          "true": 402
+          "false": 16
+          precision: 0.962
+          precision_low: 0.939
+          precision_high: 0.976
+          recall: 0.324
+          recall_low: 0.298
+          recall_high: 0.35
+        - from: 0.95
+          "true": 398
+          "false": 16
+          precision: 0.961
+          precision_low: 0.938
+          precision_high: 0.976
+          recall: 0.321
+          recall_low: 0.295
+          recall_high: 0.347
+      no_block: the lower bound of precision is at most 0.939 at any confidence
+    - class: personal.geolocation
+      positives: 90
+      bands:
+        - from: 0.5
+          "true": 89
+          "false": 0
+          precision: 1
+          precision_low: 0.959
+          precision_high: 1
+          recall: 0.989
+          recall_low: 0.94
+          recall_high: 0.998
+        - from: 0.6
+          "true": 89
+          "false": 0
+          precision: 1
+          precision_low: 0.959
+          precision_high: 1
+          recall: 0.989
+          recall_low: 0.94
+          recall_high: 0.998
+        - from: 0.7
+          "true": 89
+          "false": 0
+          precision: 1
+          precision_low: 0.959
+          precision_high: 1
+          recall: 0.989
+          recall_low: 0.94
+          recall_high: 0.998
+        - from: 0.8
+          "true": 61
+          "false": 0
+          precision: 1
+          precision_low: 0.941
+          precision_high: 1
+          recall: 0.678
+          recall_low: 0.576
+          recall_high: 0.765
+        - from: 0.9
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 0.411
+          recall_low: 0.315
+          recall_high: 0.514
+        - from: 0.95
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 0.411
+          recall_low: 0.315
+          recall_high: 0.514
+      no_block: 'too few files to show it: no false report, but the lower bound with 89 correct is 0.959'
+    - class: personal.gov_id.au_medicare
+      positives: 36
+      bands:
+        - from: 0.5
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.833
+          recall_low: 0.681
+          recall_high: 0.921
+        - from: 0.6
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.833
+          recall_low: 0.681
+          recall_high: 0.921
+        - from: 0.7
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.833
+          recall_low: 0.681
+          recall_high: 0.921
+        - from: 0.8
+          "true": 30
+          "false": 0
+          precision: 1
+          precision_low: 0.886
+          precision_high: 1
+          recall: 0.833
+          recall_low: 0.681
+          recall_high: 0.921
+        - from: 0.9
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.778
+          recall_low: 0.619
+          recall_high: 0.883
+        - from: 0.95
+          "true": 24
+          "false": 0
+          precision: 1
+          precision_low: 0.862
+          precision_high: 1
+          recall: 0.667
+          recall_low: 0.503
+          recall_high: 0.798
+      no_block: 'too few files to show it: no false report, but the lower bound with 30 correct is 0.886'
+    - class: personal.gov_id.au_tfn
+      positives: 36
+      bands:
+        - from: 0.5
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.778
+          recall_low: 0.619
+          recall_high: 0.883
+        - from: 0.6
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.778
+          recall_low: 0.619
+          recall_high: 0.883
+        - from: 0.7
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.778
+          recall_low: 0.619
+          recall_high: 0.883
+        - from: 0.8
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.778
+          recall_low: 0.619
+          recall_high: 0.883
+        - from: 0.9
+          "true": 27
+          "false": 0
+          precision: 1
+          precision_low: 0.875
+          precision_high: 1
+          recall: 0.75
+          recall_low: 0.589
+          recall_high: 0.862
+        - from: 0.95
+          "true": 22
+          "false": 0
+          precision: 1
+          precision_low: 0.851
+          precision_high: 1
+          recall: 0.611
+          recall_low: 0.449
+          recall_high: 0.752
+      no_block: 'too few files to show it: no false report, but the lower bound with 28 correct is 0.879'
+    - class: personal.gov_id.br_cnpj
+      positives: 1
+      bands:
+        - from: 0.5
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 1
+          recall_low: 0.207
+          recall_high: 1
+        - from: 0.6
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 1
+          recall_low: 0.207
+          recall_high: 1
+        - from: 0.7
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 1
+          recall_low: 0.207
+          recall_high: 1
+        - from: 0.8
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 1
+          recall_low: 0.207
+          recall_high: 1
+        - from: 0.9
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 1
+          recall_low: 0.207
+          recall_high: 1
+        - from: 0.95
+          "true": 1
+          "false": 0
+          precision: 1
+          precision_low: 0.207
+          precision_high: 1
+          recall: 1
+          recall_low: 0.207
+          recall_high: 1
+      no_block: 'too few files to show it: no false report, but the lower bound with 1 correct is 0.207'
+    - class: personal.gov_id.br_cpf
+      positives: 40
+      bands:
+        - from: 0.5
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 1
+          recall_low: 0.912
+          recall_high: 1
+        - from: 0.6
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 1
+          recall_low: 0.912
+          recall_high: 1
+        - from: 0.7
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 1
+          recall_low: 0.912
+          recall_high: 1
+        - from: 0.8
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 1
+          recall_low: 0.912
+          recall_high: 1
+        - from: 0.9
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 1
+          recall_low: 0.912
+          recall_high: 1
+        - from: 0.95
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.975
+          recall_low: 0.871
+          recall_high: 0.996
+      no_block: 'too few files to show it: no false report, but the lower bound with 40 correct is 0.912'
+    - class: personal.gov_id.ca_sin
+      positives: 36
+      bands:
+        - from: 0.5
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 1
+          recall_low: 0.904
+          recall_high: 1
+        - from: 0.6
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.917
+          recall_low: 0.782
+          recall_high: 0.971
+        - from: 0.7
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.917
+          recall_low: 0.782
+          recall_high: 0.971
+        - from: 0.8
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.917
+          recall_low: 0.782
+          recall_high: 0.971
+        - from: 0.9
+          "true": 27
+          "false": 0
+          precision: 1
+          precision_low: 0.875
+          precision_high: 1
+          recall: 0.75
+          recall_low: 0.589
+          recall_high: 0.862
+        - from: 0.95
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.639
+          recall_low: 0.476
+          recall_high: 0.775
+      no_block: 'too few files to show it: no false report, but the lower bound with 36 correct is 0.904'
+    - class: personal.gov_id.ch_ahv
+      positives: 38
+      bands:
+        - from: 0.5
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.6
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.7
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.8
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.9
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 1
+          recall_low: 0.908
+          recall_high: 1
+        - from: 0.95
+          "true": 21
+          "false": 0
+          precision: 1
+          precision_low: 0.845
+          precision_high: 1
+          recall: 0.553
+          recall_low: 0.397
+          recall_high: 0.699
+      no_block: 'too few files to show it: no false report, but the lower bound with 38 correct is 0.908'
+    - class: personal.gov_id.cn_resident_id
+      positives: 16
+      bands:
+        - from: 0.5
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 1
+          recall_low: 0.806
+          recall_high: 1
+        - from: 0.6
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 1
+          recall_low: 0.806
+          recall_high: 1
+        - from: 0.7
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 1
+          recall_low: 0.806
+          recall_high: 1
+        - from: 0.8
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 1
+          recall_low: 0.806
+          recall_high: 1
+        - from: 0.9
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 1
+          recall_low: 0.806
+          recall_high: 1
+        - from: 0.95
+          "true": 14
+          "false": 0
+          precision: 1
+          precision_low: 0.785
+          precision_high: 1
+          recall: 0.875
+          recall_low: 0.64
+          recall_high: 0.965
+      no_block: 'too few files to show it: no false report, but the lower bound with 16 correct is 0.806'
+    - class: personal.gov_id.de_tax_id
+      positives: 49
+      bands:
+        - from: 0.5
+          "true": 47
+          "false": 0
+          precision: 1
+          precision_low: 0.924
+          precision_high: 1
+          recall: 0.959
+          recall_low: 0.863
+          recall_high: 0.989
+        - from: 0.6
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.918
+          recall_low: 0.808
+          recall_high: 0.968
+        - from: 0.7
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.918
+          recall_low: 0.808
+          recall_high: 0.968
+        - from: 0.8
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 0.816
+          recall_low: 0.686
+          recall_high: 0.9
+        - from: 0.9
+          "true": 32
+          "false": 0
+          precision: 1
+          precision_low: 0.893
+          precision_high: 1
+          recall: 0.653
+          recall_low: 0.513
+          recall_high: 0.771
+        - from: 0.95
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.469
+          recall_low: 0.337
+          recall_high: 0.606
+      no_block: 'too few files to show it: no false report, but the lower bound with 47 correct is 0.924'
+    - class: personal.gov_id.es_dni
+      positives: 90
+      bands:
+        - from: 0.5
+          "true": 90
+          "false": 0
+          precision: 1
+          precision_low: 0.959
+          precision_high: 1
+          recall: 1
+          recall_low: 0.959
+          recall_high: 1
+        - from: 0.6
+          "true": 90
+          "false": 0
+          precision: 1
+          precision_low: 0.959
+          precision_high: 1
+          recall: 1
+          recall_low: 0.959
+          recall_high: 1
+        - from: 0.7
+          "true": 86
+          "false": 0
+          precision: 1
+          precision_low: 0.957
+          precision_high: 1
+          recall: 0.956
+          recall_low: 0.891
+          recall_high: 0.983
+        - from: 0.8
+          "true": 86
+          "false": 0
+          precision: 1
+          precision_low: 0.957
+          precision_high: 1
+          recall: 0.956
+          recall_low: 0.891
+          recall_high: 0.983
+        - from: 0.9
+          "true": 86
+          "false": 0
+          precision: 1
+          precision_low: 0.957
+          precision_high: 1
+          recall: 0.956
+          recall_low: 0.891
+          recall_high: 0.983
+        - from: 0.95
+          "true": 80
+          "false": 0
+          precision: 1
+          precision_low: 0.954
+          precision_high: 1
+          recall: 0.889
+          recall_low: 0.807
+          recall_high: 0.939
+      no_block: 'too few files to show it: no false report, but the lower bound with 90 correct is 0.959'
+    - class: personal.gov_id.fr_nir
+      positives: 60
+      bands:
+        - from: 0.5
+          "true": 57
+          "false": 0
+          precision: 1
+          precision_low: 0.937
+          precision_high: 1
+          recall: 0.95
+          recall_low: 0.863
+          recall_high: 0.983
+        - from: 0.6
+          "true": 57
+          "false": 0
+          precision: 1
+          precision_low: 0.937
+          precision_high: 1
+          recall: 0.95
+          recall_low: 0.863
+          recall_high: 0.983
+        - from: 0.7
+          "true": 57
+          "false": 0
+          precision: 1
+          precision_low: 0.937
+          precision_high: 1
+          recall: 0.95
+          recall_low: 0.863
+          recall_high: 0.983
+        - from: 0.8
+          "true": 52
+          "false": 0
+          precision: 1
+          precision_low: 0.931
+          precision_high: 1
+          recall: 0.867
+          recall_low: 0.758
+          recall_high: 0.931
+        - from: 0.9
+          "true": 52
+          "false": 0
+          precision: 1
+          precision_low: 0.931
+          precision_high: 1
+          recall: 0.867
+          recall_low: 0.758
+          recall_high: 0.931
+        - from: 0.95
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.7
+          recall_low: 0.575
+          recall_high: 0.801
+      no_block: 'too few files to show it: no false report, but the lower bound with 57 correct is 0.937'
+    - class: personal.gov_id.in_aadhaar
+      positives: 43
+      bands:
+        - from: 0.5
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 1
+          recall_low: 0.918
+          recall_high: 1
+        - from: 0.6
+          "true": 41
+          "false": 0
+          precision: 1
+          precision_low: 0.914
+          precision_high: 1
+          recall: 0.953
+          recall_low: 0.845
+          recall_high: 0.987
+        - from: 0.7
+          "true": 41
+          "false": 0
+          precision: 1
+          precision_low: 0.914
+          precision_high: 1
+          recall: 0.953
+          recall_low: 0.845
+          recall_high: 0.987
+        - from: 0.8
+          "true": 41
+          "false": 0
+          precision: 1
+          precision_low: 0.914
+          precision_high: 1
+          recall: 0.953
+          recall_low: 0.845
+          recall_high: 0.987
+        - from: 0.9
+          "true": 40
+          "false": 0
+          precision: 1
+          precision_low: 0.912
+          precision_high: 1
+          recall: 0.93
+          recall_low: 0.814
+          recall_high: 0.976
+        - from: 0.95
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.767
+          recall_low: 0.623
+          recall_high: 0.868
+      no_block: 'too few files to show it: no false report, but the lower bound with 43 correct is 0.918'
+    - class: personal.gov_id.in_pan
+      positives: 31
+      bands:
+        - from: 0.5
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.935
+          recall_low: 0.793
+          recall_high: 0.982
+        - from: 0.6
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.935
+          recall_low: 0.793
+          recall_high: 0.982
+        - from: 0.7
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.935
+          recall_low: 0.793
+          recall_high: 0.982
+        - from: 0.8
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.935
+          recall_low: 0.793
+          recall_high: 0.982
+        - from: 0.9
+          "true": 27
+          "false": 0
+          precision: 1
+          precision_low: 0.875
+          precision_high: 1
+          recall: 0.871
+          recall_low: 0.711
+          recall_high: 0.949
+        - from: 0.95
+          "true": 2
+          "false": 0
+          precision: 1
+          precision_low: 0.342
+          precision_high: 1
+          recall: 0.065
+          recall_low: 0.018
+          recall_high: 0.207
+      no_block: 'too few files to show it: no false report, but the lower bound with 29 correct is 0.883'
+    - class: personal.gov_id.it_cf
+      positives: 51
+      bands:
+        - from: 0.5
+          "true": 50
+          "false": 0
+          precision: 1
+          precision_low: 0.929
+          precision_high: 1
+          recall: 0.98
+          recall_low: 0.897
+          recall_high: 0.997
+        - from: 0.6
+          "true": 50
+          "false": 0
+          precision: 1
+          precision_low: 0.929
+          precision_high: 1
+          recall: 0.98
+          recall_low: 0.897
+          recall_high: 0.997
+        - from: 0.7
+          "true": 50
+          "false": 0
+          precision: 1
+          precision_low: 0.929
+          precision_high: 1
+          recall: 0.98
+          recall_low: 0.897
+          recall_high: 0.997
+        - from: 0.8
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.882
+          recall_low: 0.766
+          recall_high: 0.945
+        - from: 0.9
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.882
+          recall_low: 0.766
+          recall_high: 0.945
+        - from: 0.95
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 0.824
+          recall_low: 0.697
+          recall_high: 0.904
+      no_block: 'too few files to show it: no false report, but the lower bound with 50 correct is 0.929'
+    - class: personal.gov_id.jp_my_number
+      positives: 25
+      bands:
+        - from: 0.5
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 1
+          recall_low: 0.867
+          recall_high: 1
+        - from: 0.6
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 1
+          recall_low: 0.867
+          recall_high: 1
+        - from: 0.7
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 1
+          recall_low: 0.867
+          recall_high: 1
+        - from: 0.8
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 1
+          recall_low: 0.867
+          recall_high: 1
+        - from: 0.9
+          "true": 24
+          "false": 0
+          precision: 1
+          precision_low: 0.862
+          precision_high: 1
+          recall: 0.96
+          recall_low: 0.805
+          recall_high: 0.993
+        - from: 0.95
+          "true": 22
+          "false": 0
+          precision: 1
+          precision_low: 0.851
+          precision_high: 1
+          recall: 0.88
+          recall_low: 0.7
+          recall_high: 0.958
+      no_block: 'too few files to show it: no false report, but the lower bound with 25 correct is 0.867'
+    - class: personal.gov_id.kr_rrn
+      positives: 18
+      bands:
+        - from: 0.5
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.6
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.7
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.8
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.9
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.95
+          "true": 11
+          "false": 0
+          precision: 1
+          precision_low: 0.741
+          precision_high: 1
+          recall: 0.611
+          recall_low: 0.386
+          recall_high: 0.797
+      no_block: 'too few files to show it: no false report, but the lower bound with 18 correct is 0.824'
+    - class: personal.gov_id.mx_curp
+      positives: 18
+      bands:
+        - from: 0.5
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.6
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.7
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.8
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.9
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.95
+          "true": 6
+          "false": 0
+          precision: 1
+          precision_low: 0.61
+          precision_high: 1
+          recall: 0.333
+          recall_low: 0.163
+          recall_high: 0.563
+      no_block: 'too few files to show it: no false report, but the lower bound with 18 correct is 0.824'
+    - class: personal.gov_id.nl_bsn
+      positives: 48
+      bands:
+        - from: 0.5
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.938
+          recall_low: 0.832
+          recall_high: 0.979
+        - from: 0.6
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.938
+          recall_low: 0.832
+          recall_high: 0.979
+        - from: 0.7
+          "true": 45
+          "false": 0
+          precision: 1
+          precision_low: 0.921
+          precision_high: 1
+          recall: 0.938
+          recall_low: 0.832
+          recall_high: 0.979
+        - from: 0.8
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 0.896
+          recall_low: 0.778
+          recall_high: 0.955
+        - from: 0.9
+          "true": 9
+          "false": 0
+          precision: 1
+          precision_low: 0.701
+          precision_high: 1
+          recall: 0.188
+          recall_low: 0.102
+          recall_high: 0.319
+        - from: 0.95
+          "true": 6
+          "false": 0
+          precision: 1
+          precision_low: 0.61
+          precision_high: 1
+          recall: 0.125
+          recall_low: 0.059
+          recall_high: 0.247
+      no_block: 'too few files to show it: no false report, but the lower bound with 45 correct is 0.921'
+    - class: personal.gov_id.passport
+      positives: 154
+      bands:
+        - from: 0.5
+          "true": 107
+          "false": 0
+          precision: 1
+          precision_low: 0.965
+          precision_high: 1
+          recall: 0.695
+          recall_low: 0.618
+          recall_high: 0.762
+        - from: 0.6
+          "true": 107
+          "false": 0
+          precision: 1
+          precision_low: 0.965
+          precision_high: 1
+          recall: 0.695
+          recall_low: 0.618
+          recall_high: 0.762
+        - from: 0.7
+          "true": 107
+          "false": 0
+          precision: 1
+          precision_low: 0.965
+          precision_high: 1
+          recall: 0.695
+          recall_low: 0.618
+          recall_high: 0.762
+        - from: 0.8
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 0.234
+          recall_low: 0.174
+          recall_high: 0.307
+        - from: 0.9
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.149
+          recall_low: 0.102
+          recall_high: 0.214
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.024
+      no_block: 'too few files to show it: no false report, but the lower bound with 107 correct is 0.965'
+    - class: personal.gov_id.pl_pesel
+      positives: 53
+      bands:
+        - from: 0.5
+          "true": 52
+          "false": 1
+          precision: 0.981
+          precision_low: 0.901
+          precision_high: 0.997
+          recall: 0.981
+          recall_low: 0.901
+          recall_high: 0.997
+        - from: 0.6
+          "true": 52
+          "false": 1
+          precision: 0.981
+          precision_low: 0.901
+          precision_high: 0.997
+          recall: 0.981
+          recall_low: 0.901
+          recall_high: 0.997
+        - from: 0.7
+          "true": 52
+          "false": 1
+          precision: 0.981
+          precision_low: 0.901
+          precision_high: 0.997
+          recall: 0.981
+          recall_low: 0.901
+          recall_high: 0.997
+        - from: 0.8
+          "true": 52
+          "false": 1
+          precision: 0.981
+          precision_low: 0.901
+          precision_high: 0.997
+          recall: 0.981
+          recall_low: 0.901
+          recall_high: 0.997
+        - from: 0.9
+          "true": 52
+          "false": 1
+          precision: 0.981
+          precision_low: 0.901
+          precision_high: 0.997
+          recall: 0.981
+          recall_low: 0.901
+          recall_high: 0.997
+        - from: 0.95
+          "true": 52
+          "false": 0
+          precision: 1
+          precision_low: 0.931
+          precision_high: 1
+          recall: 0.981
+          recall_low: 0.901
+          recall_high: 0.997
+      no_block: the lower bound of precision is at most 0.931 at any confidence
+    - class: personal.gov_id.se_personnummer
+      positives: 42
+      bands:
+        - from: 0.5
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 1
+          recall_low: 0.916
+          recall_high: 1
+        - from: 0.6
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 1
+          recall_low: 0.916
+          recall_high: 1
+        - from: 0.7
+          "true": 42
+          "false": 0
+          precision: 1
+          precision_low: 0.916
+          precision_high: 1
+          recall: 1
+          recall_low: 0.916
+          recall_high: 1
+        - from: 0.8
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 0.881
+          recall_low: 0.75
+          recall_high: 0.948
+        - from: 0.9
+          "true": 37
+          "false": 0
+          precision: 1
+          precision_low: 0.906
+          precision_high: 1
+          recall: 0.881
+          recall_low: 0.75
+          recall_high: 0.948
+        - from: 0.95
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 0.857
+          recall_low: 0.722
+          recall_high: 0.933
+      no_block: 'too few files to show it: no false report, but the lower bound with 42 correct is 0.916'
+    - class: personal.gov_id.sg_nric
+      positives: 36
+      bands:
+        - from: 0.5
+          "true": 32
+          "false": 0
+          precision: 1
+          precision_low: 0.893
+          precision_high: 1
+          recall: 0.889
+          recall_low: 0.747
+          recall_high: 0.956
+        - from: 0.6
+          "true": 32
+          "false": 0
+          precision: 1
+          precision_low: 0.893
+          precision_high: 1
+          recall: 0.889
+          recall_low: 0.747
+          recall_high: 0.956
+        - from: 0.7
+          "true": 32
+          "false": 0
+          precision: 1
+          precision_low: 0.893
+          precision_high: 1
+          recall: 0.889
+          recall_low: 0.747
+          recall_high: 0.956
+        - from: 0.8
+          "true": 32
+          "false": 0
+          precision: 1
+          precision_low: 0.893
+          precision_high: 1
+          recall: 0.889
+          recall_low: 0.747
+          recall_high: 0.956
+        - from: 0.9
+          "true": 21
+          "false": 0
+          precision: 1
+          precision_low: 0.845
+          precision_high: 1
+          recall: 0.583
+          recall_low: 0.422
+          recall_high: 0.729
+        - from: 0.95
+          "true": 17
+          "false": 0
+          precision: 1
+          precision_low: 0.816
+          precision_high: 1
+          recall: 0.472
+          recall_low: 0.32
+          recall_high: 0.63
+      no_block: 'too few files to show it: no false report, but the lower bound with 32 correct is 0.893'
+    - class: personal.gov_id.uk_nhs
+      positives: 57
+      bands:
+        - from: 0.5
+          "true": 44
+          "false": 0
+          precision: 1
+          precision_low: 0.92
+          precision_high: 1
+          recall: 0.772
+          recall_low: 0.648
+          recall_high: 0.862
+        - from: 0.6
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.579
+          recall_low: 0.45
+          recall_high: 0.698
+        - from: 0.7
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.579
+          recall_low: 0.45
+          recall_high: 0.698
+        - from: 0.8
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.579
+          recall_low: 0.45
+          recall_high: 0.698
+        - from: 0.9
+          "true": 31
+          "false": 0
+          precision: 1
+          precision_low: 0.89
+          precision_high: 1
+          recall: 0.544
+          recall_low: 0.416
+          recall_high: 0.666
+        - from: 0.95
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.509
+          recall_low: 0.383
+          recall_high: 0.634
+      no_block: 'too few files to show it: no false report, but the lower bound with 44 correct is 0.920'
+    - class: personal.gov_id.uk_nino
+      positives: 55
+      bands:
+        - from: 0.5
+          "true": 46
+          "false": 0
+          precision: 1
+          precision_low: 0.923
+          precision_high: 1
+          recall: 0.836
+          recall_low: 0.717
+          recall_high: 0.911
+        - from: 0.6
+          "true": 46
+          "false": 0
+          precision: 1
+          precision_low: 0.923
+          precision_high: 1
+          recall: 0.836
+          recall_low: 0.717
+          recall_high: 0.911
+        - from: 0.7
+          "true": 46
+          "false": 0
+          precision: 1
+          precision_low: 0.923
+          precision_high: 1
+          recall: 0.836
+          recall_low: 0.717
+          recall_high: 0.911
+        - from: 0.8
+          "true": 38
+          "false": 0
+          precision: 1
+          precision_low: 0.908
+          precision_high: 1
+          recall: 0.691
+          recall_low: 0.56
+          recall_high: 0.797
+        - from: 0.9
+          "true": 36
+          "false": 0
+          precision: 1
+          precision_low: 0.904
+          precision_high: 1
+          recall: 0.655
+          recall_low: 0.523
+          recall_high: 0.766
+        - from: 0.95
+          "true": 15
+          "false": 0
+          precision: 1
+          precision_low: 0.796
+          precision_high: 1
+          recall: 0.273
+          recall_low: 0.173
+          recall_high: 0.402
+      no_block: 'too few files to show it: no false report, but the lower bound with 46 correct is 0.923'
+    - class: personal.gov_id.us_drivers_license
+      positives: 40
+      bands:
+        - from: 0.5
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.175
+          recall_low: 0.087
+          recall_high: 0.319
+        - from: 0.6
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.175
+          recall_low: 0.087
+          recall_high: 0.319
+        - from: 0.7
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.175
+          recall_low: 0.087
+          recall_high: 0.319
+        - from: 0.8
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.088
+        - from: 0.9
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.088
+        - from: 0.95
+          "true": 0
+          "false": 0
+          precision: 0
+          precision_low: 0
+          precision_high: 0
+          recall: 0
+          recall_low: 0
+          recall_high: 0.088
+      no_block: 'too few files to show it: no false report, but the lower bound with 7 correct is 0.646'
+    - class: personal.gov_id.us_ein
+      positives: 38
+      bands:
+        - from: 0.5
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.868
+          recall_low: 0.727
+          recall_high: 0.942
+        - from: 0.6
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.868
+          recall_low: 0.727
+          recall_high: 0.942
+        - from: 0.7
+          "true": 29
+          "false": 0
+          precision: 1
+          precision_low: 0.883
+          precision_high: 1
+          recall: 0.763
+          recall_low: 0.608
+          recall_high: 0.87
+        - from: 0.8
+          "true": 27
+          "false": 0
+          precision: 1
+          precision_low: 0.875
+          precision_high: 1
+          recall: 0.711
+          recall_low: 0.552
+          recall_high: 0.83
+        - from: 0.9
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 0.421
+          recall_low: 0.279
+          recall_high: 0.578
+        - from: 0.95
+          "true": 13
+          "false": 0
+          precision: 1
+          precision_low: 0.772
+          precision_high: 1
+          recall: 0.342
+          recall_low: 0.212
+          recall_high: 0.501
+      no_block: 'too few files to show it: no false report, but the lower bound with 33 correct is 0.896'
+    - class: personal.gov_id.us_itin
+      positives: 37
+      bands:
+        - from: 0.5
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.757
+          recall_low: 0.599
+          recall_high: 0.866
+        - from: 0.6
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.757
+          recall_low: 0.599
+          recall_high: 0.866
+        - from: 0.7
+          "true": 28
+          "false": 0
+          precision: 1
+          precision_low: 0.879
+          precision_high: 1
+          recall: 0.757
+          recall_low: 0.599
+          recall_high: 0.866
+        - from: 0.8
+          "true": 24
+          "false": 0
+          precision: 1
+          precision_low: 0.862
+          precision_high: 1
+          recall: 0.649
+          recall_low: 0.488
+          recall_high: 0.782
+        - from: 0.9
+          "true": 16
+          "false": 0
+          precision: 1
+          precision_low: 0.806
+          precision_high: 1
+          recall: 0.432
+          recall_low: 0.287
+          recall_high: 0.591
+        - from: 0.95
+          "true": 9
+          "false": 0
+          precision: 1
+          precision_low: 0.701
+          precision_high: 1
+          recall: 0.243
+          recall_low: 0.134
+          recall_high: 0.401
+      no_block: 'too few files to show it: no false report, but the lower bound with 28 correct is 0.879'
+    - class: personal.gov_id.us_ssn
+      positives: 52
+      bands:
+        - from: 0.5
+          "true": 46
+          "false": 0
+          precision: 1
+          precision_low: 0.923
+          precision_high: 1
+          recall: 0.885
+          recall_low: 0.77
+          recall_high: 0.946
+        - from: 0.6
+          "true": 44
+          "false": 0
+          precision: 1
+          precision_low: 0.92
+          precision_high: 1
+          recall: 0.846
+          recall_low: 0.725
+          recall_high: 0.92
+        - from: 0.7
+          "true": 43
+          "false": 0
+          precision: 1
+          precision_low: 0.918
+          precision_high: 1
+          recall: 0.827
+          recall_low: 0.703
+          recall_high: 0.906
+        - from: 0.8
+          "true": 35
+          "false": 0
+          precision: 1
+          precision_low: 0.901
+          precision_high: 1
+          recall: 0.673
+          recall_low: 0.538
+          recall_high: 0.785
+        - from: 0.9
+          "true": 25
+          "false": 0
+          precision: 1
+          precision_low: 0.867
+          precision_high: 1
+          recall: 0.481
+          recall_low: 0.351
+          recall_high: 0.613
+        - from: 0.95
+          "true": 13
+          "false": 0
+          precision: 1
+          precision_low: 0.772
+          precision_high: 1
+          recall: 0.25
+          recall_low: 0.152
+          recall_high: 0.382
+      no_block: 'too few files to show it: no false report, but the lower bound with 46 correct is 0.923'
+    - class: personal.gov_id.za_id
+      positives: 18
+      bands:
+        - from: 0.5
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.6
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.7
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.8
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.9
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 1
+          recall_low: 0.824
+          recall_high: 1
+        - from: 0.95
+          "true": 15
+          "false": 0
+          precision: 1
+          precision_low: 0.796
+          precision_high: 1
+          recall: 0.833
+          recall_low: 0.608
+          recall_high: 0.942
+      no_block: 'too few files to show it: no false report, but the lower bound with 18 correct is 0.824'
+    - class: personal.identity_bundle
+      positives: 43
+      bands:
+        - from: 0.5
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.907
+          recall_low: 0.784
+          recall_high: 0.963
+        - from: 0.6
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.907
+          recall_low: 0.784
+          recall_high: 0.963
+        - from: 0.7
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.907
+          recall_low: 0.784
+          recall_high: 0.963
+        - from: 0.8
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.907
+          recall_low: 0.784
+          recall_high: 0.963
+        - from: 0.9
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.907
+          recall_low: 0.784
+          recall_high: 0.963
+        - from: 0.95
+          "true": 4
+          "false": 0
+          precision: 1
+          precision_low: 0.51
+          precision_high: 1
+          recall: 0.093
+          recall_low: 0.037
+          recall_high: 0.216
+      no_block: 'too few files to show it: no false report, but the lower bound with 39 correct is 0.910'
+    - class: personal.ip_address
+      positives: 220
+      bands:
+        - from: 0.5
+          "true": 218
+          "false": 49
+          precision: 0.816
+          precision_low: 0.766
+          precision_high: 0.858
+          recall: 0.991
+          recall_low: 0.967
+          recall_high: 0.998
+        - from: 0.6
+          "true": 97
+          "false": 26
+          precision: 0.789
+          precision_low: 0.708
+          precision_high: 0.851
+          recall: 0.441
+          recall_low: 0.377
+          recall_high: 0.507
+        - from: 0.7
+          "true": 97
+          "false": 26
+          precision: 0.789
+          precision_low: 0.708
+          precision_high: 0.851
+          recall: 0.441
+          recall_low: 0.377
+          recall_high: 0.507
+        - from: 0.8
+          "true": 97
+          "false": 26
+          precision: 0.789
+          precision_low: 0.708
+          precision_high: 0.851
+          recall: 0.441
+          recall_low: 0.377
+          recall_high: 0.507
+        - from: 0.9
+          "true": 95
+          "false": 26
+          precision: 0.785
+          precision_low: 0.704
+          precision_high: 0.849
+          recall: 0.432
+          recall_low: 0.368
+          recall_high: 0.498
+        - from: 0.95
+          "true": 91
+          "false": 16
+          precision: 0.85
+          precision_low: 0.771
+          precision_high: 0.906
+          recall: 0.414
+          recall_low: 0.351
+          recall_high: 0.48
+      no_block: the lower bound of precision is at most 0.771 at any confidence
+    - class: personal.name
+      positives: 2219
+      bands:
+        - from: 0.5
+          "true": 1903
+          "false": 51
+          precision: 0.974
+          precision_low: 0.966
+          precision_high: 0.98
+          recall: 0.858
+          recall_low: 0.842
+          recall_high: 0.872
+        - from: 0.6
+          "true": 1823
+          "false": 41
+          precision: 0.978
+          precision_low: 0.97
+          precision_high: 0.984
+          recall: 0.822
+          recall_low: 0.805
+          recall_high: 0.837
+        - from: 0.7
+          "true": 1731
+          "false": 41
+          precision: 0.977
+          precision_low: 0.969
+          precision_high: 0.983
+          recall: 0.78
+          recall_low: 0.762
+          recall_high: 0.797
+        - from: 0.8
+          "true": 1461
+          "false": 30
+          precision: 0.98
+          precision_low: 0.971
+          precision_high: 0.986
+          recall: 0.658
+          recall_low: 0.638
+          recall_high: 0.678
+        - from: 0.9
+          "true": 482
+          "false": 7
+          precision: 0.986
+          precision_low: 0.971
+          precision_high: 0.993
+          recall: 0.217
+          recall_low: 0.201
+          recall_high: 0.235
+        - from: 0.95
+          "true": 127
+          "false": 0
+          precision: 1
+          precision_low: 0.971
+          precision_high: 1
+          recall: 0.057
+          recall_low: 0.048
+          recall_high: 0.068
+      no_block: the lower bound of precision is at most 0.971 at any confidence
+    - class: personal.nationality
+      positives: 68
+      bands:
+        - from: 0.5
+          "true": 39
+          "false": 0
+          precision: 1
+          precision_low: 0.91
+          precision_high: 1
+          recall: 0.574
+          recall_low: 0.455
+          recall_high: 0.684
+        - from: 0.6
+          "true": 33
+          "false": 0
+          precision: 1
+          precision_low: 0.896
+          precision_high: 1
+          recall: 0.485
+          recall_low: 0.371
+          recall_high: 0.602
+        - from: 0.7
+          "true": 19
+          "false": 0
+          precision: 1
+          precision_low: 0.832
+          precision_high: 1
+          recall: 0.279
+          recall_low: 0.187
+          recall_high: 0.396
+        - from: 0.8
+          "true": 19
+          "false": 0
+          precision: 1
+          precision_low: 0.832
+          precision_high: 1
+          recall: 0.279
+          recall_low: 0.187
+          recall_high: 0.396
+        - from: 0.9
+          "true": 3
+          "false": 0
+          precision: 1
+          precision_low: 0.439
+          precision_high: 1
+          recall: 0.044
+          recall_low: 0.015
+          recall_high: 0.122
+        - from: 0.95
+          "true": 2
+          "false": 0
+          precision: 1
+          precision_low: 0.342
+          precision_high: 1
+          recall: 0.029
+          recall_low: 0.008
+          recall_high: 0.101
+      no_block: 'too few files to show it: no false report, but the lower bound with 39 correct is 0.910'
+    - class: personal.orientation
+      positives: 40
+      bands:
+        - from: 0.5
+          "true": 31
+          "false": 0
+          precision: 1
+          precision_low: 0.89
+          precision_high: 1
+          recall: 0.775
+          recall_low: 0.625
+          recall_high: 0.877
+        - from: 0.6
+          "true": 22
+          "false": 0
+          precision: 1
+          precision_low: 0.851
+          precision_high: 1
+          recall: 0.55
+          recall_low: 0.398
+          recall_high: 0.693
+        - from: 0.7
+          "true": 18
+          "false": 0
+          precision: 1
+          precision_low: 0.824
+          precision_high: 1
+          recall: 0.45
+          recall_low: 0.307
+          recall_high: 0.602
+        - from: 0.8
+          "true": 11
+          "false": 0
+          precision: 1
+          precision_low: 0.741
+          precision_high: 1
+          recall: 0.275
+          recall_low: 0.161
+          recall_high: 0.428
+        - from: 0.9
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.175
+          recall_low: 0.087
+          recall_high: 0.319
+        - from: 0.95
+          "true": 5
+          "false": 0
+          precision: 1
+          precision_low: 0.566
+          precision_high: 1
+          recall: 0.125
+          recall_low: 0.055
+          recall_high: 0.261
+      no_block: 'too few files to show it: no false report, but the lower bound with 31 correct is 0.890'
+    - class: personal.phone
+      positives: 1194
+      bands:
+        - from: 0.5
+          "true": 1082
+          "false": 29
+          precision: 0.974
+          precision_low: 0.963
+          precision_high: 0.982
+          recall: 0.906
+          recall_low: 0.888
+          recall_high: 0.921
+        - from: 0.6
+          "true": 1067
+          "false": 26
+          precision: 0.976
+          precision_low: 0.965
+          precision_high: 0.984
+          recall: 0.894
+          recall_low: 0.875
+          recall_high: 0.91
+        - from: 0.7
+          "true": 970
+          "false": 19
+          precision: 0.981
+          precision_low: 0.97
+          precision_high: 0.988
+          recall: 0.812
+          recall_low: 0.789
+          recall_high: 0.834
+        - from: 0.8
+          "true": 801
+          "false": 5
+          precision: 0.994
+          precision_low: 0.986
+          precision_high: 0.997
+          recall: 0.671
+          recall_low: 0.644
+          recall_high: 0.697
+        - from: 0.9
+          "true": 561
+          "false": 5
+          precision: 0.991
+          precision_low: 0.979
+          precision_high: 0.996
+          recall: 0.47
+          recall_low: 0.442
+          recall_high: 0.498
+        - from: 0.95
+          "true": 441
+          "false": 5
+          precision: 0.989
+          precision_low: 0.974
+          precision_high: 0.995
+          recall: 0.369
+          recall_low: 0.342
+          recall_high: 0.397
+      no_block: the lower bound of precision is at most 0.986 at any confidence
+    - class: personal.political
+      positives: 45
+      bands:
+        - from: 0.5
+          "true": 21
+          "false": 0
+          precision: 1
+          precision_low: 0.845
+          precision_high: 1
+          recall: 0.467
+          recall_low: 0.329
+          recall_high: 0.609
+        - from: 0.6
+          "true": 15
+          "false": 0
+          precision: 1
+          precision_low: 0.796
+          precision_high: 1
+          recall: 0.333
+          recall_low: 0.214
+          recall_high: 0.479
+        - from: 0.7
+          "true": 15
+          "false": 0
+          precision: 1
+          precision_low: 0.796
+          precision_high: 1
+          recall: 0.333
+          recall_low: 0.214
+          recall_high: 0.479
+        - from: 0.8
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.156
+          recall_low: 0.077
+          recall_high: 0.288
+        - from: 0.9
+          "true": 7
+          "false": 0
+          precision: 1
+          precision_low: 0.646
+          precision_high: 1
+          recall: 0.156
+          recall_low: 0.077
+          recall_high: 0.288
+        - from: 0.95
+          "true": 3
+          "false": 0
+          precision: 1
+          precision_low: 0.439
+          precision_high: 1
+          recall: 0.067
+          recall_low: 0.023
+          recall_high: 0.179
+      no_block: 'too few files to show it: no false report, but the lower bound with 21 correct is 0.845'
+    - class: personal.religion
+      positives: 64
+      bands:
+        - from: 0.5
+          "true": 48
+          "false": 0
+          precision: 1
+          precision_low: 0.926
+          precision_high: 1
+          recall: 0.75
+          recall_low: 0.632
+          recall_high: 0.84
+        - from: 0.6
+          "true": 44
+          "false": 0
+          precision: 1
+          precision_low: 0.92
+          precision_high: 1
+          recall: 0.688
+          recall_low: 0.566
+          recall_high: 0.788
+        - from: 0.7
+          "true": 31
+          "false": 0
+          precision: 1
+          precision_low: 0.89
+          precision_high: 1
+          recall: 0.484
+          recall_low: 0.366
+          recall_high: 0.604
+        - from: 0.8
+          "true": 27
+          "false": 0
+          precision: 1
+          precision_low: 0.875
+          precision_high: 1
+          recall: 0.422
+          recall_low: 0.309
+          recall_high: 0.544
+        - from: 0.9
+          "true": 23
+          "false": 0
+          precision: 1
+          precision_low: 0.857
+          precision_high: 1
+          recall: 0.359
+          recall_low: 0.253
+          recall_high: 0.482
+        - from: 0.95
+          "true": 13
+          "false": 0
+          precision: 1
+          precision_low: 0.772
+          precision_high: 1
+          recall: 0.203
+          recall_low: 0.123
+          recall_high: 0.317
+      no_block: 'too few files to show it: no false report, but the lower bound with 48 correct is 0.926'
+    - class: personal.username
+      positives: 199
+      bands:
+        - from: 0.5
+          "true": 145
+          "false": 12
+          precision: 0.924
+          precision_low: 0.871
+          precision_high: 0.956
+          recall: 0.729
+          recall_low: 0.663
+          recall_high: 0.786
+        - from: 0.6
+          "true": 145
+          "false": 12
+          precision: 0.924
+          precision_low: 0.871
+          precision_high: 0.956
+          recall: 0.729
+          recall_low: 0.663
+          recall_high: 0.786
+        - from: 0.7
+          "true": 145
+          "false": 12
+          precision: 0.924
+          precision_low: 0.871
+          precision_high: 0.956
+          recall: 0.729
+          recall_low: 0.663
+          recall_high: 0.786
+        - from: 0.8
+          "true": 117
+          "false": 12
+          precision: 0.907
+          precision_low: 0.844
+          precision_high: 0.946
+          recall: 0.588
+          recall_low: 0.519
+          recall_high: 0.654
+        - from: 0.9
+          "true": 29
+          "false": 12
+          precision: 0.707
+          precision_low: 0.555
+          precision_high: 0.824
+          recall: 0.146
+          recall_low: 0.103
+          recall_high: 0.201
+        - from: 0.95
+          "true": 10
+          "false": 0
+          precision: 1
+          precision_low: 0.722
+          precision_high: 1
+          recall: 0.05
+          recall_low: 0.028
+          recall_high: 0.09
+      no_block: the lower bound of precision is at most 0.871 at any confidence

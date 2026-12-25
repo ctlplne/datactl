@@ -24,6 +24,10 @@ import (
 // tierUnknown marks a file that could not be read completely.
 const tierUnknown = taxonomy.Tier("unknown")
 
+// scanSchema names the form of the JSON output, documented in
+// docs/reference/scan-output.md. Fields are only ever added to it.
+const scanSchema = "datactl.scan/1"
+
 // errFound ends the command with its own exit code, so that scripts can tell
 // "found something" from "could not run".
 var errFound = errors.New("found")
@@ -31,16 +35,19 @@ var errFound = errors.New("found")
 // fileResult is one line of the JSON output. It never holds a value from the
 // file.
 type fileResult struct {
+	Schema   string             `json:"schema"`
 	Path     string             `json:"path"`
 	Status   parse.Status       `json:"status"`
 	Reasons  []parse.Reason     `json:"reasons,omitempty"`
 	Media    string             `json:"media_type,omitempty"`
 	Tier     taxonomy.Tier      `json:"tier"`
 	Findings []classify.Finding `json:"findings"`
+	// Unattributed counts the values in the findings of that state.
+	Unattributed int64 `json:"unattributed"`
 }
 
 func scanFiles(ctx context.Context, args []string) error {
-	fs := flagsFor("scan", "[flags] PATH...", "Classifies files on this computer without a server. Prints classes, counts and places, never values.\nExit code 3 means that a file reached the level given with --fail-on.")
+	fs := flagsFor("scan", "[flags] PATH...", "Classifies files on this computer without a server. Prints classes, counts and places, never values.\nExit code 3 means that a file reached the level given with --fail-on; a file that could not be read\ncompletely counts as reaching it.")
 	asJSON := fs.Bool("json", false, "print one JSON object per file")
 	failOn := fs.String("fail-on", "", "exit with 3 when a file is at least internal, confidential or restricted")
 	all := fs.Bool("all", false, "also list files without findings")
@@ -57,22 +64,37 @@ func scanFiles(ctx context.Context, args []string) error {
 	}
 	eng := classify.NewEngine(classify.Options{Detectors: detect.Builtin(), Bundle: detect.BundleEvidence})
 	var results []fileResult
-	unreadable := 0
+	var files, unreadable int
+	var unattributed int64
+	reached := false
 	enc := json.NewEncoder(os.Stdout)
+	record := func(r fileResult) error {
+		files++
+		if r.Status != parse.StatusComplete && r.Status != parse.StatusEmpty {
+			unreadable++
+		}
+		unattributed += r.Unattributed
+		// An unknown level counts as reaching any level: a file that was not
+		// read is not a clean file.
+		reached = reached || *failOn != "" && r.Tier.AtLeast(limit)
+		if *asJSON {
+			return enc.Encode(r)
+		}
+		results = append(results, r)
+		return nil
+	}
 	for _, root := range fs.Args() {
-		err := walkFiles(root, func(path string) error {
+		if _, err := os.Lstat(root); err != nil {
+			return fmt.Errorf("%s: cannot be opened", root)
+		}
+		err := walkFiles(root, func(path, problem string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			r := scanFile(ctx, eng, path)
-			if r.Status != parse.StatusComplete && r.Status != parse.StatusEmpty {
-				unreadable++
+			if problem != "" {
+				return record(unread(path, problem))
 			}
-			if *asJSON {
-				return enc.Encode(r)
-			}
-			results = append(results, r)
-			return nil
+			return record(scanFile(ctx, eng, path))
 		})
 		if err != nil {
 			return err
@@ -80,42 +102,53 @@ func scanFiles(ctx context.Context, args []string) error {
 	}
 	if !*asJSON {
 		printResults(os.Stdout, results, *all)
-		fmt.Printf("\n%d files, %d of them not read completely\n", len(results), unreadable)
+		fmt.Printf("\n%d files, %d of them not read completely\n", files, unreadable)
+		if unattributed > 0 {
+			fmt.Printf("%d values are unattributed: contact points given to an organisation or tied to nobody\n", unattributed)
+		}
 	}
-	if *failOn != "" && slices.ContainsFunc(results, func(r fileResult) bool { return r.Tier.Rank() >= limit.Rank() }) {
+	if reached {
 		return errFound
 	}
 	return nil
 }
 
-// walkFiles visits regular files below a path. It does not follow links, so a
-// link cannot lead the scan out of the directory that was named.
-func walkFiles(root string, visit func(path string) error) error {
+// walkFiles visits the files below a path. It does not follow links, so a
+// link cannot lead the scan out of the directory that was named. What it cannot
+// read is visited with the reason, so that nothing is left out in silence.
+func walkFiles(root string, visit func(path, problem string) error) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s: cannot be opened\n", path)
+		switch {
+		case err != nil:
+			if e := visit(path, "cannot be opened"); e != nil {
+				return e
+			}
 			if d != nil && d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
-		}
-		if d.IsDir() && d.Name() == ".git" {
+		case d.IsDir() && d.Name() == ".git":
 			return filepath.SkipDir
-		}
-		if !d.Type().IsRegular() {
+		case d.IsDir():
 			return nil
+		case !d.Type().IsRegular():
+			return visit(path, "not a regular file: links are not followed")
 		}
-		return visit(path)
+		return visit(path, "")
 	})
 }
 
+// unread is the result of a file whose content was not looked at.
+func unread(path, why string) fileResult {
+	return fileResult{Schema: scanSchema, Path: path, Status: parse.StatusUnsupported, Tier: tierUnknown, Findings: []classify.Finding{},
+		Reasons: []parse.Reason{{Code: "unreadable", Detail: why}}}
+}
+
 func scanFile(ctx context.Context, eng *classify.Engine, path string) fileResult {
-	r := fileResult{Path: path, Tier: tierUnknown, Findings: []classify.Finding{}}
+	r := fileResult{Schema: scanSchema, Path: path, Tier: tierUnknown, Findings: []classify.Finding{}}
 	f, err := os.Open(path)
 	if err != nil {
-		r.Status = parse.StatusCorrupt
-		r.Reasons = []parse.Reason{{Code: "unreadable", Detail: "the file cannot be opened"}}
-		return r
+		return unread(path, "the file cannot be opened")
 	}
 	defer func() { _ = f.Close() }()
 	in := eng.Inspect(filepath.Base(path), nil)
@@ -127,24 +160,28 @@ func scanFile(ctx context.Context, eng *classify.Engine, path string) fileResult
 	}
 	rep := in.Report()
 	r.Findings = rep.Findings
-	r.Tier = tierOf(res.Status, rep.Findings)
+	for _, x := range rep.Findings {
+		if x.State == classify.StateUnattributed {
+			r.Unattributed += x.Occurrences
+		}
+	}
+	r.Tier = tierOf(r.Status, &rep)
 	return r
 }
 
-// tierOf gives a file its level. A file that was not read completely is only
-// ever at least as sensitive as what was found, so without findings it stays
-// unknown.
-func tierOf(status parse.Status, fs []classify.Finding) taxonomy.Tier {
-	t := tierUnknown
+// tierOf gives a file its level. Harmless values, such as test data and
+// unattributed contact points, raise it no further than internal. A file that
+// was not read completely is only ever at least as sensitive as what was found,
+// and below confidential that says nothing, so it stays unknown.
+func tierOf(status parse.Status, rep *classify.Report) taxonomy.Tier {
+	found := rep.Tier()
 	if status == parse.StatusComplete || status == parse.StatusEmpty {
-		t = taxonomy.TierInternal
+		return taxonomy.MaxTier(taxonomy.TierInternal, found)
 	}
-	for _, f := range fs {
-		if f.State != classify.StateTest && f.Tier.Rank() > t.Rank() {
-			t = f.Tier
-		}
+	if found.Rank() >= taxonomy.TierConfidential.Rank() {
+		return found
 	}
-	return t
+	return tierUnknown
 }
 
 func printResults(w io.Writer, rs []fileResult, all bool) {

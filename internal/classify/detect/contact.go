@@ -10,7 +10,7 @@ import (
 )
 
 func contactDetectors() []*detector {
-	return []*detector{emailDetector(), phoneDetector(), ipDetector(), macDetector(), geoDetector(), hostDetector()}
+	return []*detector{emailDetector(), phoneDetector(), ipDetector(), macDetector(), geoDetector(), hostDetector(), homeDirectoryDetector()}
 }
 
 func isLocalByte(b byte) bool {
@@ -18,9 +18,6 @@ func isLocalByte(b byte) bool {
 }
 
 func isDomainByte(b byte) bool { return isAlnum(b) || b >= 0x80 || b == '.' || b == '-' }
-
-var roleMailboxes = toSet("noreply", "no-reply", "donotreply", "do-not-reply", "info", "support", "admin", "sales", "contact", "hello",
-	"office", "billing", "abuse", "postmaster", "webmaster", "mailer-daemon", "security", "team", "help", "service", "newsletter", "notifications", "marketing")
 
 var fileLikeTLDs = toSet("png", "jpg", "jpeg", "gif", "svg", "webp", "css", "js", "json", "html", "htm", "txt", "pdf", "zip", "gz", "tar",
 	"yml", "yaml", "xml", "csv", "log", "tmp", "bak", "ico", "woff", "woff2", "ttf", "mp3", "mp4", "wav", "lock", "map")
@@ -88,15 +85,15 @@ func emailDetector() *detector {
 			e := newEv(priorEmail)
 			e.selfEvident = true
 			e.pos("format", "local part, @ and a domain with a valid top-level label", 1.0)
-			if roleMailbox(local) {
-				e.neg("negative_term", "the local part names a role or a department, not a person", 5.0)
+			switch {
+			case placeholderMailbox(local):
+				e.test("test_value", "the local part is the words for a name, as in a sample")
+			case roleMailbox(local):
+				e.organisation = "the local part names a function or a team, not a person"
 			}
 			if strings.Contains(local, "*") {
 				e.setState(classify.StateMasked)
 				e.neg("state", "local part is partly masked", wNegContext)
-			}
-			if roleMailboxes[strings.ToLower(local)] {
-				e.neg("negative_term", "role mailbox rather than a person", 1.5)
 			}
 			if strings.ToLower(local) == "git" && de < len(t) && t[de] == ':' {
 				e.neg("negative_term", "looks like a git remote address", 3.0)
@@ -320,8 +317,7 @@ func phoneDetector() *detector {
 				e.selfEvident = pk.selfEv
 				e.pos("format", "number layout matches "+pk.name+" phone numbers", wFormat)
 				if c.switchboard(start) {
-					e.neg("negative_term", "a switchboard or reception number: the organisation's line, not a person's", 3.6)
-					e.labelled = false
+					e.organisation = "a switchboard or reception number: the organisation's line"
 				}
 				if pk.selfEv {
 					e.pos("structure", "country code, length and grouping are consistent", wStructure)
@@ -357,6 +353,7 @@ func phoneDetector() *detector {
 				}
 				c.testFieldEv(e)
 				c.stateContext(e, start, end)
+				c.whose(e, e.organisation, start, end, true)
 				c.report(emit, class, start, end, e, 0)
 				i = k
 				matched = true
@@ -472,6 +469,10 @@ func (c *ctx) versionEv(e *ev, start, end int, smallQuad bool) {
 	}
 	if tail := strings.ToLower(t[end:min(len(t), end+16)]); strings.HasPrefix(tail, " and later") || strings.HasPrefix(tail, " or later") {
 		e.neg("negative_term", "\"and later\" follows the number: a version", 3.4)
+		return
+	}
+	if f := c.in.Field; f != "" && versionField(f) {
+		e.neg("field_name", "the column names software or its version", 6.0)
 		return
 	}
 	cont := c.in.Container
@@ -681,6 +682,12 @@ func geoDetector() *detector {
 				continue
 			}
 			c.testFieldEv(e)
+			switch {
+			case c.publishedPosition(d.start, end):
+				e.organisation = "the text gives it as the position of a place"
+			case c.in.Field == "" && len(c.text) > documentSize && !c.addressAttributed(d.start, end):
+				e.untied = true
+			}
 			c.report(emit, class, d.start, end, e, 0)
 			if pair {
 				i++
@@ -688,6 +695,45 @@ func geoDetector() *detector {
 		}
 	})
 }
+
+// homeDirs are the parents of users' home directories.
+var homeDirs = []string{"/home/", "/Users/", `\Users\`}
+
+// homeDirectoryDetector reads the account name in a home directory path.
+func homeDirectoryDetector() *detector {
+	class := "personal.username"
+	return newDetector(class+"/homedir", "structure", "Account name in a home directory", "The directory under /home/ or /Users/ is named after the account.", 80, []string{class}, func(c *ctx, emit func(classify.Match)) {
+		t := c.text
+		for _, dir := range homeDirs {
+			for from := 0; from < len(t); {
+				k := strings.Index(t[from:], dir)
+				if k < 0 {
+					break
+				}
+				a := from + k + len(dir)
+				e := a
+				for e < len(t) && e-a < 33 && (isAlnum(t[e]) || t[e] == '_' || t[e] == '-' || t[e] == '.') {
+					e++
+				}
+				from = a
+				name := strings.ToLower(strings.Trim(t[a:e], "."))
+				if len(name) < 3 || !isLower(name[0]) || sharedHomes[name] {
+					continue
+				}
+				ev := newEv(-1.0)
+				ev.pos("structure", "the name of a home directory", 2.2)
+				ev.labelled = true
+				c.testFieldEv(ev)
+				c.report(emit, class, a, a+len(strings.TrimRight(t[a:e], ".")), ev, 0.8)
+			}
+		}
+	})
+}
+
+// sharedHomes are home directories that belong to no person.
+var sharedHomes = toSet("runner", "ubuntu", "ec2-user", "admin", "root", "app", "deploy", "vagrant", "node", "user", "username", "you", "yourname", "shared", "public", "default", "www", "git", "jenkins", "postgres", "linuxbrew", "docker")
+
+func isLower(b byte) bool { return b >= 'a' && b <= 'z' }
 
 func hostDetector() *detector {
 	class := "network.internal_host"
@@ -883,18 +929,39 @@ func (c *ctx) startsValue(start int) bool {
 }
 
 // roleLocalParts are mailbox names of a function: nobody's own address.
-var roleLocalParts = toSet("info", "contact", "contacts", "support", "help", "helpdesk", "sales", "press", "media", "pr", "careers", "career", "jobs", "job", "recruiting", "recruitment", "recruiter", "hr", "privacy", "dpo", "legal", "compliance", "billing", "accounts", "accounting", "finance", "admin", "administrator", "office", "hello", "hi", "team", "service", "services", "customerservice", "customer-service", "customercare", "noreply", "no-reply", "donotreply", "do-not-reply", "postmaster", "webmaster", "hostmaster", "abuse", "security", "marketing", "newsletter", "news", "feedback", "enquiries", "enquiry", "inquiries", "inquiry", "orders", "order", "booking", "bookings", "reservations", "reception", "general", "mail", "post", "kontakt", "datenschutz", "presse", "bewerbung", "bewerbungen", "karriere", "vertrieb", "kundenservice", "zentrale", "buero", "büro", "contacto", "ventas", "soporte", "rrhh", "privacidad", "prensa", "atencion", "atención", "contato", "privacidade", "imprensa", "vendas", "suporte", "contatti", "vendite", "assistenza", "stampa", "klantenservice", "persbericht", "verkoop", "biuro", "obsluga", "kundtjanst", "kundtjänst", "kontor", "お問い合わせ", "info-de", "info-fr", "mailbox", "alerts", "notifications", "notify", "status", "ops", "devops", "it", "itsupport", "security-team", "trust", "ethics", "whistleblower", "speakers", "events", "partners", "partnerships", "investors", "ir", "membership", "donations", "volunteer", "studio", "shop", "store", "reservierung", "anfragen", "empfang")
+var roleLocalParts = toSet("info", "contact", "contacts", "support", "help", "helpdesk", "sales", "press", "media", "pr", "careers", "career", "jobs", "job", "recruiting", "recruitment", "recruiter", "hr", "privacy", "dpo", "legal", "compliance", "billing", "accounts", "accounting", "finance", "admin", "administrator", "office", "hello", "hi", "team", "service", "services", "customerservice", "customer-service", "customercare", "noreply", "no-reply", "donotreply", "do-not-reply", "postmaster", "webmaster", "hostmaster", "abuse", "security", "marketing", "newsletter", "news", "feedback", "enquiries", "enquiry", "inquiries", "inquiry", "orders", "order", "booking", "bookings", "reservations", "reception", "general", "mail", "post", "kontakt", "datenschutz", "presse", "bewerbung", "bewerbungen", "karriere", "vertrieb", "kundenservice", "zentrale", "buero", "büro", "contacto", "ventas", "soporte", "rrhh", "privacidad", "prensa", "atencion", "atención", "contato", "privacidade", "imprensa", "vendas", "suporte", "contatti", "vendite", "assistenza", "stampa", "klantenservice", "persbericht", "verkoop", "biuro", "obsluga", "kundtjanst", "kundtjänst", "kontor", "お問い合わせ", "info-de", "info-fr", "mailbox", "alerts", "notifications", "notify", "status", "ops", "devops", "it", "itsupport", "security-team", "trust", "ethics", "whistleblower", "speakers", "events", "partners", "partnerships", "investors", "ir", "membership", "donations", "volunteer", "studio", "shop", "store", "reservierung", "anfragen", "empfang",
+	"returns", "return", "all", "everyone", "staff", "facilities", "payable", "receivable", "payroll", "purchasing", "procurement", "claims", "complaints", "safety", "warehouse", "logistics", "dispatch", "shipping", "comptabilite", "compta", "facturation", "rechnung", "buchhaltung", "contabilidad", "facturas", "contabilita", "fatture", "contabilidade", "boekhouding", "faktura", "fakturor", "ksiegowosc")
 
+// roleMailbox reports a local part that names a function or a team: every word
+// of it is a role word ("accounts.payable", "ops-alerts", "press+uk").
 func roleMailbox(local string) bool {
 	l := strings.ToLower(local)
+	if i := strings.IndexByte(l, '+'); i > 0 {
+		l = l[:i]
+	}
 	if roleLocalParts[l] {
 		return true
 	}
-	if i := strings.IndexAny(l, "+"); i > 0 {
-		return roleLocalParts[l[:i]]
+	words := strings.FieldsFunc(l, func(r rune) bool { return r == '.' || r == '-' || r == '_' })
+	if len(words) < 2 {
+		return false
 	}
-	return false
+	for _, w := range words {
+		if !roleLocalParts[w] && !roleWords[w] {
+			return false
+		}
+	}
+	return true
 }
+
+// roleWords complete a role in a local part of several words.
+var roleWords = toSet("payable", "receivable", "department", "dept", "group", "desk", "line", "request", "requests", "request", "service", "de", "uk", "us", "fr", "es", "it", "nl", "se", "pl", "jp", "cn", "in", "emea", "apac", "global")
+
+// placeholderMailboxes are the words that stand where a name would be in a
+// sample address.
+var placeholderMailboxes = toSet("first.last", "firstname.lastname", "firstname", "lastname", "name", "your.name", "yourname", "your.email", "youremail", "email", "user", "username", "someone", "somebody", "example", "vorname.nachname", "max.mustermann", "erika.mustermann", "prenom.nom", "jean.dupont", "nombre.apellido", "nome.cognome", "nome.sobrenome", "voornaam.achternaam", "fornamn.efternamn", "imie.nazwisko", "john.doe", "jane.doe", "test.user", "xxx")
+
+func placeholderMailbox(local string) bool { return placeholderMailboxes[strings.ToLower(local)] }
 
 // switchboard reports a word such as "Zentrale", "standard" or "reception"
 // right before a number on the same line.
@@ -937,3 +1004,18 @@ func (c *ctx) ipIntro(start int) bool {
 }
 
 var ipIntroWords = toSet("from", "to", "at", "on", "via", "host", "hostname", "ip", "addr", "address", "gateway", "server", "ssh", "ping", "dns", "src", "dst", "for", "by", "listen", "allow", "deny", "peer", "next-hop", "route", "connect", "connected", "client", "remote", "target", "scanned", "reached", "port")
+
+// versionField reports a column or key that holds software or its release.
+func versionField(f string) bool {
+	if i := strings.LastIndexByte(f, '.'); i >= 0 {
+		f = f[i+1:]
+	}
+	if containsAny(f, "version", "firmware", "software", "release", "build") {
+		return true
+	}
+	switch f {
+	case "app", "application", "sdk", "ver", "os":
+		return true
+	}
+	return false
+}

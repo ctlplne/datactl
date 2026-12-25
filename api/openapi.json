@@ -7076,7 +7076,7 @@
             ]
           },
           "data_state": {
-            "description": "production, test, masked, tokenized, anonymized or unknown",
+            "description": "production, test, masked, tokenized, anonymized, unattributed or unknown",
             "type": "string"
           },
           "detectors": {

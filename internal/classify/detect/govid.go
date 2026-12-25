@@ -20,6 +20,9 @@ type digitIDSpec struct {
 	tests                     map[string]bool
 	locales                   []string
 	wideChars                 int // longest match in characters
+	// weak marks a check digit that one number in ten passes by chance on a
+	// bare digit string of a common length.
+	weak bool
 }
 
 func (sp digitIDSpec) detector() *detector {
@@ -81,6 +84,9 @@ func (sp digitIDSpec) detector() *detector {
 			c.testValueEv(e, digits, sp.tests)
 			c.testFieldEv(e)
 			c.stateContext(e, d.start, d.end)
+			if sp.weak && !e.labelled && c.in.Field == "" && len(c.text) > documentSize && !c.addressAttributed(d.start, d.end) {
+				e.untied = true // one number in ten passes: without a label or a person it may be any number
+			}
 			c.report(emit, sp.class, d.start, d.end, e, 0)
 		}
 	})
@@ -133,7 +139,7 @@ var digitIDSpecs = []digitIDSpec{
 		ns: []int{15}, shapes: [][]int{{1, 2, 2, 2, 3, 3, 2}, {1, 2, 2, 2, 3, 3}}, seps: " -.", priorBare: priorBareDigits, check: nirValid, checkName: "NIR key", mod: 97, wideChars: 21, locales: []string{"fr"}},
 	{class: "personal.gov_id.nl_bsn", id: "personal.gov_id.nl_bsn/11test", title: "Dutch BSN", explain: "Nine digits that pass the elfproef (11 test).",
 		ns: []int{8, 9}, shapes: [][]int{{3, 3, 3}, {4, 4}}, seps: " -.", priorBare: priorBareDigits - 0.3, check: bsnValid, checkName: "BSN 11 test", mod: 11, wideChars: 11, locales: []string{"nl"}},
-	{class: "personal.gov_id.pl_pesel", id: "personal.gov_id.pl_pesel/weights", title: "Polish PESEL", explain: "Eleven digits with a valid check digit and an encoded birth date.",
+	{class: "personal.gov_id.pl_pesel", id: "personal.gov_id.pl_pesel/weights", title: "Polish PESEL", weak: true, explain: "Eleven digits with a valid check digit and an encoded birth date.",
 		ns: []int{11}, shapes: [][]int{{6, 5}}, seps: " -.", priorBare: priorBareDigits, check: peselValid, checkName: "PESEL check digit and date", mod: 10 * 12, wideChars: 11, locales: []string{"pl"}},
 	{class: "personal.gov_id.ch_ahv", id: "personal.gov_id.ch_ahv/ean13", title: "Swiss AHV number", explain: "Thirteen digits starting 756 with a valid EAN-13 check digit.",
 		ns: []int{13}, shapes: [][]int{{3, 4, 4, 2}}, seps: " -.", priorBare: priorBareDigits - 3.5, check: ahvValid, checkName: "AHV EAN-13 check", mod: 10 * 20, wideChars: 16, locales: []string{"de-CH", "fr-CH", "it-CH"}},

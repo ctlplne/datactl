@@ -1406,7 +1406,7 @@ capabilities:
     counterpart: "local files"
     surfaces:
       cli: ["datactl scan"]
-    unproven: "The command has no test. Files only: not tables or buckets."
+    unproven: "Files only: not tables or buckets."
 
   # Classification
   - id: classify.no_values

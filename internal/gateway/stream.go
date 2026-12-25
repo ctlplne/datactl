@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/decision"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 )
@@ -241,6 +242,7 @@ type streamer struct {
 	removed  []string
 	bytes    int64
 	sum      *hashWriter
+	untied   untiedTally // across the parts of the answer
 }
 
 const maxStreamText = 4 << 20
@@ -474,7 +476,7 @@ func (st *streamer) flush(ctx context.Context, ch *channel, end bool) error {
 	} else {
 		ch.nextFull = limit + fullEvery
 	}
-	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, []*part{{where: "answer", node: str(text[from:])}})
+	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, []*part{{where: "answer", node: str(text[from:])}}, &st.untied)
 	st.merge(in.summary.Classes)
 	matches := in.parts[0].texts[0].matches
 	for i := range matches {
@@ -532,7 +534,7 @@ func (st *streamer) releaseArguments(ctx context.Context, ch *channel, text stri
 	n := str(text)
 	cl := newClaims(st.s.names[st.c.agentID])
 	cl.text("tool_call", n)
-	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, cl.parts)
+	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, cl.parts, &st.untied)
 	st.merge(in.summary.Classes)
 	o := st.decide(int64(len(text)))
 	if !o.dec.Outcome.Permits() {
@@ -555,10 +557,17 @@ func (st *streamer) releaseArguments(ctx context.Context, ch *channel, text stri
 
 func (st *streamer) merge(classes []decision.ClassSummary) {
 	for _, c := range classes {
-		if x := st.classes[c.Class]; x == nil || c.Count > x.Count {
-			cp := c
-			st.classes[c.Class] = &cp
+		x := st.classes[c.Class]
+		state := c.State
+		if x != nil && x.State != c.State {
+			state = string(classify.StateUnknown) // one part saw what another did not
 		}
+		if x == nil || c.Count > x.Count {
+			cp := c
+			x = &cp
+			st.classes[c.Class] = x
+		}
+		x.State = state
 	}
 }
 
@@ -601,7 +610,7 @@ func (st *streamer) flushAll(ctx context.Context) error {
 
 // passthrough releases an event that adds no channel text.
 func (st *streamer) passthrough(ctx context.Context, name string, n *node, parts []*part) error {
-	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, parts)
+	in := inspect(ctx, st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, parts, &st.untied)
 	if len(in.summary.Classes) > 0 {
 		st.merge(in.summary.Classes)
 		o := st.decide(st.bytes)
@@ -638,7 +647,7 @@ func (st *streamer) collectWhole(n *node) {
 
 func (st *streamer) releaseWhole(w http.ResponseWriter, rc *http.ResponseController, begin func(), held []frame) error {
 	text := st.chans["whole"].text.String()
-	in := inspect(context.Background(), st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, []*part{{where: "answer", node: str(text)}})
+	in := inspect(context.Background(), st.s.eng, nil, st.g.cfg.Parse, st.g.cfg.Limits, []*part{{where: "answer", node: str(text)}}, &st.untied)
 	st.merge(in.summary.Classes)
 	o := st.decide(int64(len(text)))
 	if !o.dec.Outcome.Permits() {

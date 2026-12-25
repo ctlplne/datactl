@@ -196,7 +196,7 @@ type ClassSummary struct {
 	Tier          string  `json:"tier"`
 	Count         int64   `json:"count"`
 	MaxConfidence float64 `json:"max_confidence"`
-	State         string  `json:"state,omitempty"` // production, test, masked, tokenized, anonymized or unknown
+	State         string  `json:"state,omitempty"` // production, test, masked, tokenized, anonymized, unattributed or unknown
 }
 
 // Approval is evidence that an independent person approved exactly this

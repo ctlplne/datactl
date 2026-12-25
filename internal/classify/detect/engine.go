@@ -84,7 +84,7 @@ func buildIndex() *index {
 	for _, l := range lexicon {
 		addTerms("ctx:"+l.class, l.ctx)
 	}
-	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, genreTermDefs(), attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm, negPremisesTerm, healthLabelTerm}) {
+	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, genreTermDefs(), attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm, negPremisesTerm, healthLabelTerm, orgContactTerm, ownContactTerm, placeTerm, publishedAccountTerm, ownResidenceTerm}) {
 		addTerms(td.set, td.terms)
 	}
 	for _, d := range phraseDicts {
@@ -315,6 +315,23 @@ type ev struct {
 	published                bool // the value matched a published test list
 	adjacent                 bool // a positive label directly precedes the value
 	state                    classify.State
+	// organisation and untied give the reason why a contact point is not
+	// taken to be a person's.
+	organisation string
+	untied       bool
+}
+
+// whose records that a contact point is an organisation's, for the reason
+// given, or, without one, that nothing ties it to anybody.
+func (c *ctx) whose(e *ev, org string, start, end int, long bool) {
+	switch {
+	case org != "":
+		e.organisation = org
+	case long && c.organisationContact(start, end):
+		e.organisation = "the text gives it to an organisation or a place"
+	case long && c.in.Field == "" && len(c.text) > documentSize && !c.addressAttributed(start, end):
+		e.untied = true
+	}
 }
 
 func newEv(prior float64) *ev { return &ev{logit: prior} }
@@ -428,8 +445,8 @@ func (c *ctx) ctxEv(e *ev, class string, start, end int) {
 		}
 	}
 	if class == "personal.address" || class == "personal.phone" {
-		if h, ok := c.nearHit("neg.premises", start, end); ok {
-			e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" says this is where a business can be found", 5.5)
+		if h, ok := c.nearHit("neg.premises", start, end); ok && (c.sameLine(h.Start, h.End, start, end) || !c.personEvidence(start, end)) {
+			e.organisation = "nearby term \"" + c.s.Lower[h.Start:h.End] + "\" says this is where a business can be found"
 		}
 	}
 	if h, ok := c.nearHit("test.marker", start, end); ok && c.standaloneWord(h) && c.sameLine(h.Start, h.End, start, end) {
@@ -477,6 +494,21 @@ func (c *ctx) report(emit func(classify.Match), class string, start, end int, e 
 	}
 	if p > capMax {
 		p = capMax
+	}
+	switch {
+	// An organisation's line is unattributed even in a range reserved for
+	// fiction: that it is nobody's says more than that it is invented.
+	case e.organisation != "" && (e.state == "" || e.state == classify.StateUnknown || e.state == classify.StateTest):
+		e.state = classify.StateUnattributed
+		e.con = append(e.con, classify.Signal{Kind: classify.SignalOrganisation, Detail: e.organisation})
+	case e.untied && e.state == classify.StateTest:
+		// Invented and tied to nobody: not one of the values that make a list.
+		e.state = classify.StateUnattributed
+		e.con = append(e.con, classify.Signal{Kind: classify.SignalOrganisation, Detail: "a reserved value that nothing ties to a person"})
+	case e.state != "" && e.state != classify.StateUnknown:
+	case e.untied:
+		e.state = classify.StateUnattributed
+		e.con = append(e.con, classify.Signal{Kind: classify.SignalUntied, Detail: "nothing in the text ties it to a person"})
 	}
 	st := e.state
 	if st == "" {

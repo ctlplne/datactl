@@ -136,7 +136,7 @@ type Finding struct {
 	DistinctExact bool                `json:"distinct_exact"`
 	Examined      int64               `json:"examined"`
 	Inspection    string              `json:"inspection"`
-	DataState     string              `json:"data_state" doc:"production, test, masked, tokenized, anonymized or unknown"`
+	DataState     string              `json:"data_state" doc:"production, test, masked, tokenized, anonymized, unattributed or unknown"`
 	Signals       []classify.Signal   `json:"signals"`
 	Contrary      []classify.Signal   `json:"contrary"`
 	Detectors     []string            `json:"detectors"`
@@ -499,6 +499,8 @@ func Explain(f Finding) string {
 		b.WriteString(" The values are partly masked.")
 	case "tokenized":
 		b.WriteString(" The values look like tokens that stand for the original.")
+	case "unattributed":
+		b.WriteString(" The text gives these contact points to an organisation, or ties them to nobody, so they do not raise the level of the object.")
 	}
 	switch f.Inspection {
 	case "sampled":

@@ -94,7 +94,9 @@ func Measure(ctx context.Context, eng *classify.Engine, corpus io.Reader, mode s
 		lang := acc.Languages[r.Language]
 		if mode == "inline" {
 			found := eng.Scan(&classify.Input{Text: r.Text, Kind: "text"})
-			found = slices.DeleteFunc(found, func(m classify.Match) bool { return m.Confidence < classify.DefaultFloor })
+			found = slices.DeleteFunc(found, func(m classify.Match) bool {
+				return m.Confidence < classify.DefaultFloor || m.State == classify.StateUnattributed
+			})
 			for _, s := range r.Spans {
 				c := get(s.Class)
 				c.pos++
@@ -126,6 +128,9 @@ func Measure(ctx context.Context, eng *classify.Engine, corpus io.Reader, mode s
 			}
 			found := map[string]bool{}
 			for _, f := range insp.Report().Findings {
+				if f.State == classify.StateUnattributed {
+					continue // kept and shown, but not a report of something sensitive
+				}
 				found[f.Class] = true
 			}
 			want := map[string]bool{}

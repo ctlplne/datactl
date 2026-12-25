@@ -57,8 +57,8 @@ func (sp attrSpec) detector() *detector {
 		done := -1
 		for i := 0; i < len(hits); i++ {
 			h := hits[i]
-			if h.Start < done {
-				continue
+			if h.Start < done || sp.class == "personal.political" && numberFollows(t, h.End) {
+				continue // "partij 809453125" is a batch number, not a party
 			}
 			a, b := c.sentenceAround(h.Start, h.End)
 			if f := c.pairContaining(h.Start); f != nil {
@@ -98,7 +98,7 @@ func (sp attrSpec) detector() *detector {
 			// statement is reported on the rest of the sentence and the name on
 			// its own span.
 			as, ae := a, b
-			if ns, ne, ok := c.sentenceName(a, b); ok {
+			if ns, ne, ok := c.sentenceName(a, b); ok && !c.namesAThing(ns, ne) {
 				n := newEv(-1.0)
 				n.pos("structure", "the subject of a sentence about a sensitive characteristic", 2.6)
 				n.labelled = true
@@ -338,3 +338,16 @@ func (c *ctx) sentenceName(a, b int) (int, int, bool) {
 }
 
 var attrSetNames = []string{"attr.religion", "attr.nationality", "attr.political", "attr.orientation", "attr.health", "attr.performance", "attr.biometric", "attr.transaction"}
+
+// numberFollows reports a number of four or more digits right after the term:
+// the word numbers a thing.
+func numberFollows(t string, end int) bool {
+	for end < len(t) && (t[end] == ' ' || t[end] == ':') {
+		end++
+	}
+	n := 0
+	for end+n < len(t) && isDigit(t[end+n]) {
+		n++
+	}
+	return n >= 5 // a year does not number a thing
+}

@@ -21,11 +21,43 @@ const (
 	StateMasked     State = "masked"     // partially hidden values such as ****1111
 	StateTokenized  State = "tokenized"  // surrogate values from a known token format
 	StateAnonymized State = "anonymized" // evidence that identifiers were removed
+	// StateUnattributed is a contact point that the text gives to an
+	// organisation, or that nothing ties to a person: a company's telephone
+	// line, the door of a shop, a role mailbox, an account printed for
+	// donations. It is kept, shown and can be asked for by policy; it does not
+	// raise the level of an object.
+	StateUnattributed State = "unattributed"
 )
+
+// The kinds of the contrary signal that gives the reason for
+// StateUnattributed.
+const (
+	SignalOrganisation = "organisation" // the text gives the value to an organisation or a place
+	SignalUntied       = "untied"       // nothing in the text ties the value to anybody
+)
+
+// BulkUntied is the number of different values of one class, tied to nobody,
+// from which they are reported as ordinary findings. A company has a handful of
+// lines and doors: a footer, a masthead or a list of branches that says so.
+// A list of many numbers or addresses with nothing said about them is a list of
+// people's until somebody says otherwise. Ten is just above the most that
+// any file of half A of the practice documents held where the labels expect
+// none (eight); half B, counted afterwards, held at most one.
+const BulkUntied = 10
+
+// Untied reports a match that nothing ties to anybody.
+func Untied(m Match) bool {
+	for _, s := range m.Contrary {
+		if s.Kind == SignalUntied {
+			return true
+		}
+	}
+	return false
+}
 
 // Harmless lists the states of values that do not expose anybody. They make an
 // object internal at most.
-var Harmless = []State{StateTest, StateMasked, StateTokenized, StateAnonymized}
+var Harmless = []State{StateTest, StateMasked, StateTokenized, StateAnonymized, StateUnattributed}
 
 // Signal is one reason for or against a match. Detail must be safe to show and
 // store: it names the evidence and never quotes the matched value.

@@ -14,6 +14,7 @@ Installs and runs datactl.
 | [Secrets](operators/secrets.md) | Keep credentials in datactl or on the host |
 | [Keys](operators/keys.md) | Replace the root key and the signing keys, and what to do when one was stolen |
 | [What datactl can read](reference/file-formats.md) | Know which files are inspected, and what is reported when one is not |
+| [Scanning local files](reference/scan-output.md) | Use `datactl scan`, its exit codes, finding states and JSON output |
 | [Notifications](operators/notifications.md) | Set up mail, webhooks, chat and paging |
 | [Leaving](operators/leaving.md) | Export everything and clean up at the sources |
 | Sources: [PostgreSQL](operators/sources/postgresql.md), [MySQL and MariaDB](operators/sources/mysql.md), [MongoDB](operators/sources/mongodb.md), [Redis and Valkey](operators/sources/redis.md), [S3](operators/sources/s3.md), [files](operators/sources/files.md), [directories](operators/sources/directories.md), [Azure](operators/sources/azureblob.md), [Google Cloud Storage](operators/sources/gcs.md) | Connect a source with the least privilege |

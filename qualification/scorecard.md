@@ -75,7 +75,7 @@ Rows in total: 118.
 | critical | 0 | 0 | 0 | 0 |
 | high | 7 | 0 | 12 | 0 |
 | medium | 1 | 0 | 15 | 0 |
-| low | 3 | 4 | 3 | 0 |
+| low | 2 | 5 | 3 | 0 |
 
 ## Open findings
 
@@ -91,7 +91,6 @@ Rows in total: 118.
 | F-0025 | medium | Operator pages describe console functions that do not exist |
 | F-0033 | low | Several roles that the documents name are one process |
 | F-0039 | low | The file format page speaks of text recognition that cannot be set up |
-| F-0045 | low | The scan command has no test |
 
 ## Recorded runs
 

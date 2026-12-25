@@ -259,11 +259,19 @@ func contentSet(c *factCtx, pick func(*decision.Content) []string, partialWhenEm
 	return setVal(items, st == inspPartial)
 }
 
+// tierOfSummary is the tier that a class gives to content. The address of a
+// company in the footer of a letter does not make the letter confidential, just
+// as it does not where the letter is stored. Other states, such as test, count in
+// full here: a sender could claim them.
 func tierOfSummary(cs decision.ClassSummary) taxonomy.Tier {
-	if cs.Tier != "" {
-		return taxonomy.Tier(cs.Tier)
+	t := taxonomy.Tier(cs.Tier)
+	if t == "" {
+		t = taxonomy.TierOf(cs.Class)
 	}
-	return taxonomy.TierOf(cs.Class)
+	if cs.State == "unattributed" && t.Rank() > taxonomy.TierInternal.Rank() {
+		return taxonomy.TierInternal
+	}
+	return t
 }
 
 var factList = []*Fact{
@@ -578,7 +586,7 @@ var factList = []*Fact{
 			}, false)
 		}},
 	{Name: "content.max_tier", Type: TypeTier, Label: "the highest sensitivity tier in the content", CanBeUnknown: true,
-		Description: "The most sensitive tier among the classes found. With partial inspection it is a lower bound.",
+		Description: "The most sensitive tier among the classes found. A contact point of an organisation, or one that nothing ties to a person, counts as internal at most. With partial inspection it is a lower bound.",
 		From:        []string{"content.classes[].tier", "content.inspection"},
 		compute: func(c *factCtx) Val {
 			ct, st, why := c.inspection()
@@ -672,8 +680,8 @@ var factList = []*Fact{
 			}
 			return numVal(float64(c.req.Content.Bytes))
 		}},
-	{Name: "content.states", Type: TypeSet, Values: []string{"production", "test", "masked", "tokenized", "anonymized", "unknown"}, Label: "the data states in the content", CanBeUnknown: true,
-		Description: "States of the detected classes: production, test, masked, tokenized, anonymized or unknown.",
+	{Name: "content.states", Type: TypeSet, Values: []string{"production", "test", "masked", "tokenized", "anonymized", "unattributed", "unknown"}, Label: "the data states in the content", CanBeUnknown: true,
+		Description: "States of the detected classes: production, test, masked, tokenized, anonymized, unattributed (a contact point of an organisation, or one that nothing ties to a person) or unknown.",
 		From:        []string{"content.classes[].state", "content.inspection"},
 		compute: func(c *factCtx) Val {
 			return contentSet(c, func(ct *decision.Content) []string {

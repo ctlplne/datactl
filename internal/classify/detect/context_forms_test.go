@@ -16,14 +16,14 @@ func checkClass(t *testing.T, class string, in classify.Input, pos, neg []classC
 	t.Helper()
 	for _, c := range pos {
 		in.Text = c.text
-		if m, ok := best(findAll(in), class); !ok || m.Confidence < DefaultThreshold {
+		if m, ok := best(findAll(in), class); !ok || m.Confidence < DefaultThreshold || m.State == classify.StateUnattributed {
 			t.Errorf("%s positive (%s) %q: %.2f", class, c.lang, c.text, m.Confidence)
 		}
 	}
 	for _, c := range neg {
 		in.Text = c.text
 		for _, m := range findAll(in) {
-			if m.Class == class && m.Confidence >= DefaultThreshold && m.State != classify.StateTest {
+			if m.Class == class && m.Confidence >= DefaultThreshold && sensitive(m) {
 				t.Errorf("%s negative (%s) %q reported at %.2f: %v", class, c.lang, c.text, m.Confidence, m.Signals)
 			}
 		}
