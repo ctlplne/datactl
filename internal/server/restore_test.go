@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -32,14 +31,15 @@ func serverOn(t *testing.T, app string, root crypto.Key) (*App, *apitest.Env) {
 	if _, err := cfg.Check(); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(context.Background(), cfg, root, slog.New(slog.NewTextHandler(testWriter{t}, nil)))
+	log := &apitest.Log{}
+	a, err := New(context.Background(), cfg, root, slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{t}, log), nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(a.Close)
 	s := httptest.NewServer(a.Handler())
 	t.Cleanup(s.Close)
-	return a, &apitest.Env{Server: s, Authn: a.Authn(), Log: &bytes.Buffer{}}
+	return a, &apitest.Env{Server: s, Authn: a.Authn(), Log: log}
 }
 
 type sessionAnswer struct {

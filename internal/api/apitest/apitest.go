@@ -32,13 +32,13 @@ type Env struct {
 	Keys   *keys.Manager
 	Authn  *authn.Service
 	API    *api.API
-	Log    *bytes.Buffer
+	Log    *Log
 }
 
 // New starts an API. The build function may add extensions.
 func New(t testing.TB, build func(e *Env) []api.Extension) *Env {
 	t.Helper()
-	e := &Env{Env: dbtest.New(t), Log: &bytes.Buffer{}}
+	e := &Env{Env: dbtest.New(t), Log: &Log{}}
 	root, _ := crypto.GenerateKey()
 	km, err := keys.New(root)
 	if err != nil {
@@ -46,7 +46,7 @@ func New(t testing.TB, build func(e *Env) []api.Extension) *Env {
 	}
 	e.Keys = km
 	e.Authn = authn.New(e.DB, km, authn.DefaultConfig(), nil)
-	log := slog.New(slog.NewTextHandler(&lockedWriter{b: e.Log}, nil))
+	log := slog.New(slog.NewTextHandler(e.Log, nil))
 	mux := http.NewServeMux()
 	var ext []api.Extension
 	if build != nil {
@@ -58,24 +58,29 @@ func New(t testing.TB, build func(e *Env) []api.Extension) *Env {
 	return e
 }
 
-type lockedWriter struct {
+// Log keeps what a server logs. A test can read it while the server writes.
+type Log struct {
 	mu sync.Mutex
-	b  *bytes.Buffer
+	b  bytes.Buffer
 }
 
-func (l *lockedWriter) Write(p []byte) (int, error) {
+func (l *Log) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.Write(p)
 }
 
-// logTail returns the end of the server log for failure messages.
-func (e *Env) logTail() string {
-	b := e.Log.Bytes()
-	if len(b) > 2000 {
-		b = b[len(b)-2000:]
-	}
-	return string(b)
+// String returns everything that has been logged so far.
+func (l *Log) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// tail returns the end of the log for failure messages.
+func (l *Log) tail() string {
+	s := l.String()
+	return s[max(0, len(s)-2000):]
 }
 
 // Client is one signed-in browser or token.
@@ -165,7 +170,7 @@ func (c *Client) Do(method, path string, body, out any) (int, string) {
 func (c *Client) Must(method, path string, body, out any) {
 	c.t.Helper()
 	if status, code := c.Do(method, path, body, out); status >= 400 {
-		c.t.Fatalf("%s %s: status %d code %s\nserver log:\n%s", method, path, status, code, c.env.logTail())
+		c.t.Fatalf("%s %s: status %d code %s\nserver log:\n%s", method, path, status, code, c.env.Log.tail())
 	}
 }
 
