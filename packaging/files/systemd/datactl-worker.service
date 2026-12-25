@@ -1,0 +1,49 @@
+[Unit]
+Description=datactl worker (reads the sources of this site)
+Documentation=file:///usr/share/doc/datactl/operators/workers.md
+After=network-online.target
+Wants=network-online.target
+# Not configured yet: create /etc/datactl/worker.token (see worker.env).
+ConditionPathExists=/etc/datactl/worker.token
+
+# A start that keeps failing (for example a setting that is not valid) stops after five tries
+# instead of looping for ever: journalctl -u datactl-worker. A server that is away is no failure.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=datactl
+Group=datactl
+EnvironmentFile=/etc/datactl/worker.env
+ExecStart=/usr/bin/datactl worker --token-file /etc/datactl/worker.token --health 127.0.0.1:8471
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65536
+UMask=0077
+# It writes nothing but temporary files.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -9,6 +9,7 @@ spec:
   podSelector:
     matchLabels: {{- include "datactl.selector" . | nindent 6 }}
   policyTypes: [Ingress]
+{{- if .Values.server.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -28,11 +29,17 @@ spec:
             matchLabels: {{- include "datactl.selector" . | nindent 14 }}
               app.kubernetes.io/component: gateway
         {{- end }}
+        {{- if .Values.worker.enabled }}
+        - podSelector:
+            matchLabels: {{- include "datactl.selector" . | nindent 14 }}
+              app.kubernetes.io/component: worker
+        {{- end }}
       ports:
         - {port: 8470, protocol: TCP}
   {{- with .Values.networkPolicy.serverEgress }}
   egress: {{- toYaml . | nindent 4 }}
   {{- end }}
+{{- end }}
 {{- if .Values.gateway.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -50,7 +57,7 @@ spec:
       ports:
         - {port: 8480, protocol: TCP}
 {{- end }}
-{{- if eq .Values.database.mode "bundled" }}
+{{- if and .Values.server.enabled (eq .Values.database.mode "bundled") }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

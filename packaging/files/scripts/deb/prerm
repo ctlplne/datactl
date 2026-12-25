@@ -5,7 +5,7 @@ remove | deconfigure)
 	if [ -d /run/systemd/system ]; then
 		# Stop and disable, so that no link in /etc/systemd/system/*.wants is left dangling.
 		# An upgrade does neither: it keeps what is enabled and what runs.
-		for unit in datactl-gateway.service datactl-server.service datactl.service datactl-backup.timer datactl-backup.service; do
+		for unit in datactl-worker.service datactl-gateway.service datactl-server.service datactl.service datactl-backup.timer datactl-backup.service; do
 			systemctl stop "$unit" || true
 			systemctl disable "$unit" || true
 		done

@@ -79,8 +79,16 @@ func render(t *testing.T, extra ...string) []obj {
 	return decodeAll(t, out)
 }
 
+// withWorker adds a worker to a release, and aWorkerAlone installs one at a site
+// that has no server.
+var (
+	withWorker   = []string{"--set", "worker.enabled=true", "--set", "worker.tokenSecret=wt"}
+	aWorkerAlone = append([]string{"--set", "server.enabled=false", "--set", "worker.serverUrl=https://hq.example.com", "--set", "worker.allow={db1:5432,*.example.com:443}",
+		"--set", "worker.folders[0].name=share", "--set", "worker.folders[0].persistentVolumeClaim.claimName=files", "--set", "worker.secrets.secretName=creds", "--set", "worker.caSecretName=hq-ca"}, withWorker...)
+)
+
 func TestChartLints(t *testing.T) {
-	for _, set := range [][]string{nil, {"--set", "gateway.enabled=true", "--set", "gateway.tokenSecret=gw"}, {"--set", "database.mode=external", "--set", "database.external.existingSecret=db"}} {
+	for _, set := range [][]string{nil, {"--set", "gateway.enabled=true", "--set", "gateway.tokenSecret=gw"}, {"--set", "database.mode=external", "--set", "database.external.existingSecret=db"}, withWorker, aWorkerAlone} {
 		out, err := helm(t, append([]string{"lint", chartDir, "--strict"}, append(append([]string{}, base...), set...)...)...)
 		if err != nil {
 			t.Errorf("helm lint %v: %v\n%s", set, err, out)
@@ -100,7 +108,7 @@ func podSpecs(objs []obj) map[string]obj {
 }
 
 func TestChartPodsFollowTheRestrictedProfile(t *testing.T) {
-	for _, set := range [][]string{{"--set", "gateway.enabled=true", "--set", "gateway.tokenSecret=gw"}, {"--set", "database.mode=external", "--set", "database.external.existingSecret=db"}} {
+	for _, set := range [][]string{{"--set", "gateway.enabled=true", "--set", "gateway.tokenSecret=gw"}, {"--set", "database.mode=external", "--set", "database.external.existingSecret=db"}, withWorker, aWorkerAlone} {
 		objs := render(t, set...)
 		pods := podSpecs(objs)
 		if len(pods) < 1 {
@@ -195,6 +203,56 @@ func TestChartSeparatesServerAndGateway(t *testing.T) {
 	}
 }
 
+// A worker at another site brings no server, no database and no secret with it,
+// and nothing can reach it.
+func TestChartInstallsAWorkerWithoutAServer(t *testing.T) {
+	objs := render(t, aWorkerAlone...)
+	for _, o := range objs {
+		switch k := kind(o); {
+		case k == "Deployment" && name(o) == "rel-worker", k == "ServiceAccount", k == "NetworkPolicy" && name(o) == "rel-default-deny":
+		default:
+			t.Errorf("a worker alone brings %s %s", k, name(o))
+		}
+	}
+	pod := podSpecs(objs)["rel-worker"]
+	c := dig(pod, "containers").([]any)[0].(obj)
+	if c["ports"] != nil {
+		t.Errorf("the worker has ports: %v", c["ports"])
+	}
+	env := map[string]any{}
+	for _, e := range c["env"].([]any) {
+		env[e.(obj)["name"].(string)] = e.(obj)["value"]
+	}
+	for k, want := range map[string]string{"DATACTL_SERVER_URL": "https://hq.example.com", "DATACTL_WORKER_ALLOW": "db1:5432,*.example.com:443", "DATACTL_WORKER_ALLOW_CHANGES": "false",
+		"DATACTL_WORKER_CA": "/secrets/server-ca/ca.crt", "DATACTL_WORKER_FOLDERS": "/data", "DATACTL_WORKER_HEALTH": "127.0.0.1:8471"} {
+		if env[k] != want {
+			t.Errorf("%s is %v, want %s", k, env[k], want)
+		}
+	}
+	mounts := map[string]any{}
+	for _, m := range c["volumeMounts"].([]any) {
+		m := m.(obj)
+		mounts[m["mountPath"].(string)] = m["readOnly"]
+	}
+	for _, at := range []string{"/data/share", "/etc/datactl/secrets", "/secrets/worker", "/secrets/server-ca"} {
+		if mounts[at] != true {
+			t.Errorf("%s is not mounted read-only: %v", at, mounts)
+		}
+	}
+	// With a server in the same release the worker finds it and may reach it.
+	both := render(t, withWorker...)
+	found := false
+	for _, e := range dig(podSpecs(both)["rel-worker"], "containers").([]any)[0].(obj)["env"].([]any) {
+		found = found || e.(obj)["name"] == "DATACTL_SERVER_URL" && e.(obj)["value"] == "http://rel-server:8470"
+	}
+	if !found {
+		t.Error("the worker does not find the server of its release")
+	}
+	if podSpecs(render(t))["rel-worker"] != nil {
+		t.Error("the worker is on by default")
+	}
+}
+
 func TestChartExternalDatabase(t *testing.T) {
 	objs := render(t, "--set", "database.mode=external", "--set", "database.external.existingSecret=mydb")
 	for _, o := range objs {
@@ -217,6 +275,11 @@ func TestChartRefusesWhatCannotWork(t *testing.T) {
 		{"no public address", []string{"template", "rel", chartDir}, "publicUrl is required"},
 		{"plain http public address", []string{"template", "rel", chartDir, "--set", "publicUrl=http://x.example.com"}, "publicUrl"},
 		{"gateway without token", append(append([]string{"template", "rel", chartDir}, base...), "--set", "gateway.enabled=true"), "gateway.tokenSecret is required"},
+		{"worker without token", append(append([]string{"template", "rel", chartDir}, base...), "--set", "worker.enabled=true"), "worker.tokenSecret is required"},
+		{"worker that knows no server", append(append(append([]string{"template", "rel", chartDir}, base...), withWorker...), "--set", "server.enabled=false"), "worker.serverUrl is required"},
+		{"gateway that knows no server", append(append([]string{"template", "rel", chartDir}, base...), "--set", "server.enabled=false", "--set", "gateway.enabled=true", "--set", "gateway.tokenSecret=gw"), "gateway.serverUrl is required"},
+		{"a destination without a port", append(append(append([]string{"template", "rel", chartDir}, base...), withWorker...), "--set", "worker.allow={db1}"), "allow"},
+		{"a folder without a volume", append(append(append([]string{"template", "rel", chartDir}, base...), withWorker...), "--set", "worker.folders[0].name=share"), "folders"},
 		{"external without secret", append(append([]string{"template", "rel", chartDir}, base...), "--set", "database.mode=external"), "database.external.existingSecret is required"},
 		{"unknown value", append(append([]string{"template", "rel", chartDir}, base...), "--set", "serverr.replicas=2"), "serverr"},
 	}
@@ -412,7 +475,7 @@ func TestNetworkPoliciesOpenTheWholeMesh(t *testing.T) {
 		return map[string]string{"app.kubernetes.io/name": "datactl", "app.kubernetes.io/instance": "rel", "app.kubernetes.io/component": c}
 	}
 	objs := render(t, "--set", "gateway.enabled=true", "--set", "gateway.tokenSecret=gw", "--set", "backup.enabled=true", "--set", "backup.databaseSecret=b", "--set", "backup.recoveryKeyConfigMap=r", "--set", "backup.existingClaim=c",
-		"--set", "networkPolicy.serverIngressFrom[0].namespaceSelector.matchLabels.kubernetes\\.io/metadata\\.name=ingress-nginx")
+		"--set", "worker.enabled=true", "--set", "worker.tokenSecret=wt", "--set", "networkPolicy.serverIngressFrom[0].namespaceSelector.matchLabels.kubernetes\\.io/metadata\\.name=ingress-nginx")
 	must := []struct {
 		what   string
 		ns     string
@@ -422,6 +485,9 @@ func TestNetworkPoliciesOpenTheWholeMesh(t *testing.T) {
 		expect bool
 	}{
 		{"gateway to server", "datactl-test", comp("gateway"), "server", 8470, true},
+		{"worker to server", "datactl-test", comp("worker"), "server", 8470, true},
+		{"the worker must not reach the database", "datactl-test", comp("worker"), "postgresql", 5432, false},
+		{"nothing reaches a worker", "datactl-test", comp("server"), "worker", 8471, false},
 		{"server to its database", "datactl-test", comp("server"), "postgresql", 5432, true},
 		{"backup job to the database", "datactl-test", comp("backup"), "postgresql", 5432, true},
 		{"ingress controller to server", "ingress-nginx", map[string]string{"app": "controller"}, "server", 8470, true},

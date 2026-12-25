@@ -4,7 +4,8 @@ name: Chart on kind
 # nothing published, nothing uploaded. It enforces network policies (kindnet does since kind 0.24),
 # claims the first administrator, scans a lab database, turns on the gateway with TLS (which stays
 # unready until its group has a policy), deploys a first policy with two more people, proves that
-# the gateway refuses and allows, runs two copies of it and a backup job, upgrades and uninstalls.
+# the gateway refuses and allows, runs two copies of it, lets a worker read a database that the
+# server cannot reach, runs a backup job, upgrades and uninstalls.
 on:
   workflow_dispatch:
   push:
@@ -151,6 +152,23 @@ jobs:
           "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --state "$RUNNER_TEMP/state.json" \
             --check-gateway http://localhost:8480 --copies 2
           kubectl -n "$NS" get pods -l app.kubernetes.io/component=gateway -o wide
+      - name: A worker reads a database that the server cannot reach
+        run: |
+          "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --state "$RUNNER_TEMP/state.json" \
+            --worker-token-file "$RUNNER_TEMP/worker.token"
+          kubectl -n "$NS" create secret generic workertoken --from-file=token="$RUNNER_TEMP/worker.token"
+          kubectl -n "$NS" create secret generic labcreds --from-literal=lab-password=lab-scan-password-only
+          # From now on only a worker gets through to the lab database.
+          printf '%s\n' 'apiVersion: networking.k8s.io/v1' 'kind: NetworkPolicy' 'metadata: {name: lab}' \
+            'spec: {podSelector: {matchLabels: {app: lab}}, policyTypes: [Ingress], ingress: [{from: [{podSelector: {matchLabels: {app.kubernetes.io/component: worker}}}]}]}' | kubectl -n "$NS" apply -f -
+          helm upgrade datactl deploy/helm/datactl --namespace "$NS" --reuse-values \
+            --set worker.enabled=true --set worker.tokenSecret=workertoken --set worker.secrets.secretName=labcreds \
+            --set "worker.allow={lab.$NS.svc:5432}" --timeout 3m
+          # Ready means that the server gives it work.
+          kubectl -n "$NS" rollout status deploy/datactl-worker --timeout 4m
+          "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --state "$RUNNER_TEMP/state.json" \
+            --check-worker --lab-host "lab.$NS.svc:5432"
+          kubectl -n "$NS" logs deploy/datactl-worker | tail -5
       - name: A backup job
         run: |
           cd "$RUNNER_TEMP"

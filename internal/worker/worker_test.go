@@ -155,16 +155,29 @@ func (w *world) newSite(name, readBy string) string {
 // token enrols a service.
 func (w *world) token(kind, site string) string {
 	w.t.Helper()
+	_, token := w.enrol(kind, site)
+	return token
+}
+
+func (w *world) enrol(kind, site string) (id, token string) {
+	w.t.Helper()
 	var out struct {
+		ID    string `json:"id"`
 		Token string `json:"token"`
 	}
 	w.admin.Must("POST", "/api/v1/services", map[string]any{"kind": kind, "name": kind + " " + ids.New().String(), "site_id": site, "attributes": map[string]string{}}, &out)
-	return out.Token
+	return out.ID, out.Token
 }
 
 // person starts a worker of the site. It ends with the test or when the returned
 // function is called.
 func (w *world) worker(p *tap, change func(*worker.Config)) (stop func()) {
+	w.t.Helper()
+	_, stop = w.running(p, change)
+	return stop
+}
+
+func (w *world) running(p *tap, change func(*worker.Config)) (_ *worker.Worker, stop func()) {
 	w.t.Helper()
 	cfg := worker.Config{ServerURL: w.URL(), Token: w.token("worker", w.site), Slots: 2, Place: secretref.Place{Folders: []string{w.there}}, Detectors: detect.Builtin(), Bundle: detect.BundleEvidence,
 		Parse: parse.Parse, Limits: parse.DefaultLimits(), Log: loud(w.t), Client: &http.Client{Transport: p, Timeout: 40 * time.Second}, Beat: time.Second, Idle: -1}
@@ -181,7 +194,7 @@ func (w *world) worker(p *tap, change func(*worker.Config)) (stop func()) {
 	var once sync.Once
 	stop = func() { once.Do(func() { cancel(); <-done }) }
 	w.t.Cleanup(stop)
-	return stop
+	return wk, stop
 }
 
 func (w *world) source(kind, name, site string, settings, secrets map[string]string) string {

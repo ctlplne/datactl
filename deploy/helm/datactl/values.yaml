@@ -42,6 +42,9 @@ rootKey:
   existingSecret: ""   # a Secret with the key "root.key" (32 random bytes in base64)
 
 server:
+  # false installs only a gateway or a worker, for a cluster at another site. They then need
+  # the address of the server: gateway.serverUrl, worker.serverUrl.
+  enabled: true
   replicas: 1
   resources:
     requests: {cpu: 250m, memory: 512Mi}
@@ -95,6 +98,44 @@ gateway:
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+# Reads the sources of a site from inside that site (docs/operators/workers.md). It calls the
+# server; nothing calls it. The server reads the sources of every other site itself.
+worker:
+  enabled: false
+  replicas: 1
+  # A Secret with the key "token": the token of a service identity of the kind worker, which
+  # belongs to the site.
+  tokenSecret: ""
+  # Where the worker reaches the server. Default: the server in this release.
+  serverUrl: ""
+  # The authority that signed the server's certificate: a Secret with the key ca.crt. Default:
+  # the server's own TLS Secret when this release has a server.
+  caSecretName: ""
+  # Where sources may lead, as HOST:PORT; *.example.com:443 and 10.1.0.0/16:5432 work too.
+  # Empty: where their settings on the server say.
+  allow: []
+  # Carry out changes of permissions that were reviewed and approved in datactl.
+  allowChanges: false
+  # Steps at the same time. Each may need as much memory as the largest document it reads.
+  slots: 4
+  # A Secret whose keys become files in /etc/datactl/secrets, where sources name their
+  # credentials as file:/etc/datactl/secrets/KEY. The server then never sees them. Optional.
+  secrets:
+    secretName: ""
+  # Volumes that sources of files may read, read-only, as /data/NAME. Each is a name and a
+  # volume source of Kubernetes, for example
+  #   - {name: share, persistentVolumeClaim: {claimName: share, readOnly: true}}
+  folders: []
+  logLevel: info
+  extraEnv: []
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 4Gi}
   nodeSelector: {}
   tolerations: []
   affinity: {}

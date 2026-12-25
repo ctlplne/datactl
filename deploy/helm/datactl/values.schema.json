@@ -32,6 +32,7 @@
     "server": {
       "type": "object",
       "properties": {
+        "enabled": {"type": "boolean"},
         "replicas": {"type": "integer", "minimum": 1, "maximum": 10},
         "workerConcurrency": {"type": "integer", "minimum": 1, "maximum": 64},
         "logLevel": {"enum": ["debug", "info", "warn", "error"]}
@@ -44,6 +45,32 @@
         "replicas": {"type": "integer", "minimum": 1, "maximum": 50},
         "tokenSecret": {"type": "string"},
         "serverUrl": {"type": "string"}
+      }
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "replicas": {"type": "integer", "minimum": 1, "maximum": 50},
+        "tokenSecret": {"type": "string"},
+        "serverUrl": {"type": "string", "pattern": "^(https?://[^\\s]+)?$"},
+        "caSecretName": {"type": "string"},
+        "allow": {"type": "array", "items": {"type": "string", "pattern": "^[^\\s,]+:([0-9]+|\\*)$"}},
+        "allowChanges": {"type": "boolean"},
+        "slots": {"type": "integer", "minimum": 1, "maximum": 256},
+        "secrets": {"type": "object", "additionalProperties": false, "properties": {"secretName": {"type": "string"}}},
+        "folders": {
+          "type": "array",
+          "items": {"type": "object", "required": ["name"], "minProperties": 2, "properties": {"name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,50}[a-z0-9])?$"}}}
+        },
+        "logLevel": {"enum": ["debug", "info", "warn", "error"]},
+        "extraEnv": {"type": "array"},
+        "resources": {"type": "object"},
+        "nodeSelector": {"type": "object"},
+        "tolerations": {"type": "array"},
+        "affinity": {"type": "object"},
+        "podAnnotations": {"type": "object"}
       }
     },
     "backup": {"type": "object"},

@@ -1,0 +1,97 @@
+{{- if .Values.worker.enabled }}
+{{- $token := required "worker.tokenSecret is required when the worker is enabled: a Secret with the key token" .Values.worker.tokenSecret }}
+{{- $ca := .Values.worker.caSecretName | default (ternary .Values.server.tls.secretName "" .Values.server.enabled) }}
+# A worker reads the sources of its site. It calls the server and nothing calls it, so it has no
+# Service and no port; the probes run inside the container.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "datactl.name" . }}-worker
+  labels: {{- include "datactl.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels: {{- include "datactl.selector" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels: {{- include "datactl.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      {{- with .Values.worker.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "datactl.name" . }}
+      automountServiceAccountToken: false
+      {{- include "datactl.podSecurity" . | nindent 6 }}
+      # A step that is under way gets a moment to finish.
+      terminationGracePeriodSeconds: 30
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "datactl.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["worker"]
+          env:
+            - {name: DATACTL_SERVER_URL, value: {{ include "datactl.workerServerUrl" . | quote }}}
+            - {name: DATACTL_WORKER_TOKEN_FILE, value: /secrets/worker/token}
+            {{- if $ca }}
+            - {name: DATACTL_WORKER_CA, value: /secrets/server-ca/ca.crt}
+            {{- end }}
+            - {name: DATACTL_WORKER_ALLOW, value: {{ join "," .Values.worker.allow | quote }}}
+            - {name: DATACTL_WORKER_ALLOW_CHANGES, value: {{ .Values.worker.allowChanges | quote }}}
+            - {name: DATACTL_WORKER_SLOTS, value: {{ .Values.worker.slots | quote }}}
+            - {name: DATACTL_WORKER_SECRETS, value: /etc/datactl/secrets}
+            - {name: DATACTL_WORKER_FOLDERS, value: /data}
+            - {name: DATACTL_WORKER_LOG_LEVEL, value: {{ .Values.worker.logLevel | quote }}}
+            - {name: DATACTL_WORKER_HEALTH, value: "127.0.0.1:8471"}
+            {{- with .Values.worker.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # Ready means that the server gives this worker work. A server that is away is no reason
+          # to restart a worker, so only a process that no longer answers is replaced.
+          readinessProbe: {exec: {command: [/usr/local/bin/datactl, healthcheck, --url, "http://127.0.0.1:8471/readyz"]}, periodSeconds: 20, timeoutSeconds: 6, failureThreshold: 3}
+          livenessProbe: {exec: {command: [/usr/local/bin/datactl, healthcheck, --url, "http://127.0.0.1:8471/healthz"]}, initialDelaySeconds: 10, periodSeconds: 60, timeoutSeconds: 6, failureThreshold: 5}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "datactl.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: token, mountPath: /secrets/worker, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            {{- if $ca }}
+            - {name: server-ca, mountPath: /secrets/server-ca, readOnly: true}
+            {{- end }}
+            {{- if .Values.worker.secrets.secretName }}
+            - {name: source-secrets, mountPath: /etc/datactl/secrets, readOnly: true}
+            {{- end }}
+            {{- range .Values.worker.folders }}
+            - {name: {{ printf "folder-%s" .name | quote }}, mountPath: {{ printf "/data/%s" .name | quote }}, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: token
+          secret: {secretName: {{ $token }}, defaultMode: 0440}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        {{- if $ca }}
+        - name: server-ca
+          secret: {secretName: {{ $ca }}, defaultMode: 0440, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
+        {{- if .Values.worker.secrets.secretName }}
+        - name: source-secrets
+          secret: {secretName: {{ .Values.worker.secrets.secretName }}, defaultMode: 0440}
+        {{- end }}
+        {{- range .Values.worker.folders }}
+        - name: {{ printf "folder-%s" .name | quote }}
+          {{- toYaml (omit . "name") | nindent 10 }}
+        {{- end }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

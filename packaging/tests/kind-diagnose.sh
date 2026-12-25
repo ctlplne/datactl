@@ -41,6 +41,8 @@ for pod in $(kubectl -n "$NS" get pods -o name); do
 		fi
 	done
 done
+section "why a worker is not ready"
+kubectl -n "$NS" exec deploy/datactl-worker -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8471/readyz 2>&1 | redact
 section "why a gateway is not ready"
 kubectl -n "$NS" exec deploy/datactl-gateway -- /usr/local/bin/datactl healthcheck --url http://127.0.0.1:8480/readyz 2>&1 | redact
 exit 0

@@ -55,4 +55,7 @@ securityContext:
 {{- end }}
 {{- end -}}
 {{- define "datactl.serverScheme" -}}{{ if .Values.server.tls.secretName }}https{{ else }}http{{ end }}{{- end -}}
-{{- define "datactl.serverUrl" -}}{{ .Values.gateway.serverUrl | default (printf "%s://%s-server:%d" (include "datactl.serverScheme" .) (include "datactl.name" .) (int .Values.server.service.port)) }}{{- end -}}
+{{- /* Where the server of this release is reached. Without one, whoever needs it has to be told. */ -}}
+{{- define "datactl.ownServerUrl" -}}{{ if .Values.server.enabled }}{{ printf "%s://%s-server:%d" (include "datactl.serverScheme" .) (include "datactl.name" .) (int .Values.server.service.port) }}{{ end }}{{- end -}}
+{{- define "datactl.serverUrl" -}}{{ required "gateway.serverUrl is required when server.enabled is false: the address of the datactl server" (.Values.gateway.serverUrl | default (include "datactl.ownServerUrl" .)) }}{{- end -}}
+{{- define "datactl.workerServerUrl" -}}{{ required "worker.serverUrl is required when server.enabled is false: the address of the datactl server" (.Values.worker.serverUrl | default (include "datactl.ownServerUrl" .)) }}{{- end -}}

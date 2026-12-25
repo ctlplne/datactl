@@ -50,7 +50,7 @@ func commands() []command {
 		{name: "restore", summary: "Restore a backup into an empty database", run: restoreCommand},
 		{name: "root-key", summary: "Create the root key file of a server", run: rootKey},
 		{name: "recover-admin", summary: "Give an administrator who lost access a new invitation", run: recoverAdmin},
-		{name: "healthcheck", summary: "Exit 0 when a server or gateway is ready", run: healthcheck},
+		{name: "healthcheck", summary: "Exit 0 when a server, gateway or worker is ready", run: healthcheck},
 		{name: "version", summary: "Show the version", run: func(context.Context, []string) error {
 			v := version.Get()
 			fmt.Printf("datactl %s (commit %s, %s, %s/%s)\n", v.Version, v.Commit, v.Go, v.OS, v.Arch)
@@ -487,7 +487,7 @@ func recoverAdmin(ctx context.Context, args []string) error {
 }
 
 func healthcheck(ctx context.Context, args []string) error {
-	fs := flags("healthcheck", "Asks a server or gateway whether it is ready.")
+	fs := flags("healthcheck", "Asks a server, gateway or worker whether it is ready.")
 	addr := fs.String("url", "http://127.0.0.1:8470/readyz", "readiness address")
 	ca := fs.String("ca", "", "file with one more certificate authority to trust for an https address (added to the system and built-in roots)")
 	if err := parseFlags(fs, args); err != nil {

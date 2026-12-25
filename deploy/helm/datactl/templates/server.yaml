@@ -1,3 +1,4 @@
+{{- if .Values.server.enabled }}
 {{- $url := required "publicUrl is required: the https address people open, for example https://datactl.example.com" .Values.publicUrl }}
 apiVersion: apps/v1
 kind: Deployment
@@ -155,4 +156,5 @@ spec:
             pathType: Prefix
             backend:
               service: {name: {{ include "datactl.name" . }}-server, port: {name: http}}
+{{- end }}
 {{- end }}

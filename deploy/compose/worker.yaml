@@ -1,0 +1,60 @@
+# A datactl worker for another site: it reads the sources there and sends names,
+# permissions and what was found to the server. It needs no database, stores
+# nothing and opens no port. See docs/operators/workers.md.
+#
+#   docker load -i datactl_@VERSION@_image_oci.tar
+#   (put the worker's token into ./worker.token, readable by its user 65532 only)
+#   DATACTL_SERVER_URL=https://datactl.example.com docker compose -f worker.yaml up -d
+#
+# Settings, in the environment or a .env file next to this file:
+#   DATACTL_SERVER_URL            address of the server (required)
+#   DATACTL_WORKER_TOKEN_PATH     file with the token (default ./worker.token)
+#   DATACTL_WORKER_ALLOW          where sources may lead: HOST:PORT, separated by commas
+#   DATACTL_WORKER_ALLOW_CHANGES  true carries out reviewed changes (default false)
+#   DATACTL_WORKER_SLOTS          steps at the same time (default 4)
+#   DATACTL_WORKER_CA_PATH        file with the authority that signed the server's certificate
+#   DATACTL_SECRETS_DIR           host directory with credentials that sources name as
+#                                 file:/etc/datactl/secrets/NAME (default: an empty volume)
+#   DATACTL_FOLDERS_DIR           host directory that sources of files may read, as /data
+#                                 (default: an empty volume)
+name: datactl-worker
+
+services:
+  worker:
+    image: datactl:${DATACTL_VERSION:-@VERSION@}
+    pull_policy: never
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777,size=1g"]
+    command: ["worker"]
+    environment:
+      DATACTL_SERVER_URL: ${DATACTL_SERVER_URL:?set it to the address of the datactl server}
+      DATACTL_WORKER_TOKEN_FILE: /run/datactl/worker.token
+      DATACTL_WORKER_CA: ${DATACTL_WORKER_CA_PATH:+/run/datactl/server-ca.pem}
+      DATACTL_WORKER_ALLOW: ${DATACTL_WORKER_ALLOW:-}
+      DATACTL_WORKER_ALLOW_CHANGES: ${DATACTL_WORKER_ALLOW_CHANGES:-false}
+      DATACTL_WORKER_SLOTS: ${DATACTL_WORKER_SLOTS:-4}
+      DATACTL_WORKER_SECRETS: /etc/datactl/secrets
+      DATACTL_WORKER_FOLDERS: /data
+      DATACTL_WORKER_HEALTH: 127.0.0.1:8471
+    volumes:
+      # Without the token file Compose says so, instead of making a directory in its place.
+      - {type: bind, source: "${DATACTL_WORKER_TOKEN_PATH:-./worker.token}", target: /run/datactl/worker.token, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${DATACTL_WORKER_CA_PATH:-/dev/null}", target: /run/datactl/server-ca.pem, read_only: true, bind: {create_host_path: false}}
+      - ${DATACTL_SECRETS_DIR:-secrets}:/etc/datactl/secrets:ro
+      - ${DATACTL_FOLDERS_DIR:-folders}:/data:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/datactl", "healthcheck", "--url", "http://127.0.0.1:8471/readyz"]
+      interval: 30s
+      timeout: 6s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    # A step that is under way gets a moment to finish.
+    stop_grace_period: 30s
+
+volumes:
+  secrets:
+  folders:

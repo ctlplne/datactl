@@ -95,6 +95,8 @@ func main() {
 	receiver := flag.String("receiver", "", "with --first-policy: address of the receiving service as the gateway reaches it, for example http://receiver.datactl.svc:8080")
 	checkGW := flag.String("check-gateway", "", "with --state: address of a gateway; one request must be refused and one must reach the receiver")
 	copies := flag.Int("copies", 0, "with --check-gateway: the gateway groups view must show this many copies of the gateway")
+	newWorker := flag.String("worker-token-file", "", "with --state: add a site that workers read and an identity for its worker, and write its token to this file (mode 0600)")
+	checkWorker := flag.Bool("check-worker", false, "with --state and --lab-host: a connected worker has to read the lab database, which the server must not reach")
 	release := flag.Bool("release", false, "sign in with --state on a restored installation, release the hold and look for the findings again")
 	flag.Parse()
 	statePath = *state
@@ -105,6 +107,19 @@ func main() {
 			err = runFirstPolicy(*base, *ca, *receiver)
 		} else {
 			err = runCheckGateway(*base, *ca, *checkGW, *copies)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "datactl-smoke:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *newWorker != "" || *checkWorker {
+		var err error
+		if *newWorker != "" {
+			err = runNewWorker(*base, *ca, *newWorker)
+		} else {
+			err = runCheckWorker(*base, *ca, *labHost, *wait)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "datactl-smoke:", err)

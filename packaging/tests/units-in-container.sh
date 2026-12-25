@@ -34,7 +34,7 @@ echo "ok   upgrade keeps units enabled and restarts running ones"
 echo "== removal"
 : >"$LOG"
 if [ "$KIND" = deb ]; then dpkg -r datactl >/dev/null; else rpm -e datactl >/dev/null 2>&1; fi
-for u in datactl.service datactl-server.service datactl-gateway.service datactl-backup.timer; do
+for u in datactl.service datactl-server.service datactl-gateway.service datactl-worker.service datactl-backup.timer; do
 	grep -q "^stop $u" "$LOG" || { echo "FAIL: $u was not stopped"; exit 1; }
 	grep -q "^disable $u" "$LOG" || { echo "FAIL: $u was not disabled"; exit 1; }
 done

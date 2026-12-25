@@ -81,6 +81,10 @@ type Worker struct {
 	open  pool
 	mu    sync.Mutex
 	rules map[string]*classify.Engine
+
+	state    sync.Mutex
+	answered time.Time // when the server last answered; zero when it refuses this worker
+	trouble  string    // why the last request failed
 }
 
 // New checks the settings.
@@ -206,6 +210,14 @@ func (r *refusal) Error() string {
 }
 
 func (w *Worker) call(ctx context.Context, method, path string, in, out any) (int, error) {
+	status, err := w.send(ctx, method, path, in, out)
+	if ctx.Err() == nil {
+		w.heard(err)
+	}
+	return status, err
+}
+
+func (w *Worker) send(ctx context.Context, method, path string, in, out any) (int, error) {
 	var body io.Reader
 	if in != nil {
 		b, ok := in.([]byte)

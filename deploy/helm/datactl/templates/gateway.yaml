@@ -1,5 +1,5 @@
 {{- define "datactl.gatewayPod" }}
-{{- $ca := .Values.gateway.caSecretName | default .Values.server.tls.secretName }}
+{{- $ca := .Values.gateway.caSecretName | default (ternary .Values.server.tls.secretName "" .Values.server.enabled) }}
 metadata:
   labels: {{- include "datactl.labels" . | nindent 4 }}
     app.kubernetes.io/component: gateway

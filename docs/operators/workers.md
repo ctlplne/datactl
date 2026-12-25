@@ -11,14 +11,19 @@ Some sources cannot be reached from the server, or their content must not leave 
 
 ## Set it up
 
-1. In the console open **Sources, Sites**, add a site and let its **workers** read it. Or:
+1. Add a site that its workers read. The console has no screen for sites yet, so use the API as an administrator with a second factor:
 
    ```
    POST /api/v1/sites
-   {"name": "Lindau", "region": "de", "read_by": "workers"}
+   {"name": "Lindau", "region": "de", "read_by": "workers", "detail": "full"}
    ```
 
-2. Make an identity for the worker: **People, Service identities**, kind *worker*, and choose the site. The token is shown once. Two workers can share an identity; give each host its own if you want to stop one without the other.
+2. Make an identity for the worker, of the kind *worker* and with the ID of the site. The token is shown once. Two workers can share an identity; give each host its own if you want to stop one without the other.
+
+   ```
+   POST /api/v1/services
+   {"kind": "worker", "name": "Lindau 1", "site_id": "sit_…"}
+   ```
 
 3. On a host at the site, put the token into a file that only the worker's user can read, and start the worker:
 
@@ -26,7 +31,7 @@ Some sources cannot be reached from the server, or their content must not leave 
    datactl worker --server https://datactl.example.com --token-file /etc/datactl/worker.token --allow db1.lindau.example:5432
    ```
 
-   Add `--ca FILE` when a private authority signed the server's certificate. The page of the site shows the worker as connected within a few seconds.
+   Add `--ca FILE` when a private authority signed the server's certificate. `GET /api/v1/workers` shows the worker as connected within a few seconds. [Below](#run-it-as-a-service) is how to run it as a service.
 
 4. Add the source and choose the site. Name its credentials as files on the worker's host, for example `file:/etc/datactl/secrets/lindau-db`, so that datactl never holds them. Then check it: the check runs at the site.
 
@@ -45,6 +50,43 @@ The worker's host belongs to whoever runs the worker. These options limit what a
 | `--slots N` | At most so many steps at the same time; 4 by default |
 
 The server can ask a worker for these steps and no others: sign in, check, estimate, list objects, read permissions, read what changed since a place in a feed, read who used what, read labels, look at the content of objects and tell what was found, and, if allowed, look at, make or take back one reviewed change. A worker refuses a step that it does not know.
+
+## Run it as a service
+
+Every option can also be set in the environment: `DATACTL_WORKER_` and the name of the option in capitals with underscores, such as `DATACTL_WORKER_ALLOW_CHANGES=true`. Lists are separated by commas. The address of the server is `DATACTL_SERVER_URL`. An option on the command line wins.
+
+**From the deb or rpm package.** Put the token into `/etc/datactl/worker.token` (owner root, group datactl, mode 0640) and the settings into `/etc/datactl/worker.env`, then:
+
+```sh
+systemctl enable --now datactl-worker
+```
+
+The unit cannot read home directories. Folders that sources read have to be readable for the user `datactl`.
+
+**With Docker Compose.** The Compose bundle of a release holds `worker.yaml`. Put the token next to it as `worker.token`, readable for user 65532, then:
+
+```sh
+DATACTL_SERVER_URL=https://datactl.example.com docker compose -f worker.yaml up -d
+```
+
+**On Kubernetes.** The chart installs a worker alone, without a server and a database:
+
+```sh
+kubectl create secret generic worker-token --from-file=token=worker.token
+helm install datactl-lindau datactl-VERSION.tgz --set server.enabled=false \
+  --set worker.enabled=true --set worker.tokenSecret=worker-token \
+  --set worker.serverUrl=https://datactl.example.com --set 'worker.allow={db1.lindau.example:5432}'
+```
+
+`worker.secrets.secretName` mounts credentials of sources, `worker.folders` mounts volumes for sources of files. The worker has no Service and no port.
+
+**Is it working?** With `--health 127.0.0.1:8471` a worker answers on its own host, and only there. The unit, the Compose file and the chart turn this on.
+
+```sh
+datactl healthcheck --url http://127.0.0.1:8471/readyz
+```
+
+It is ready while the server gives it work, and says why when it does not: a wrong token, an authority it does not know, or a server that has not answered for two minutes. A server that is away is no reason to restart a worker; it goes on by itself.
 
 ## Several workers, updates and failures
 

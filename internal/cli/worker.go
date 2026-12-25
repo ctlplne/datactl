@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/netx"
@@ -22,19 +27,32 @@ import (
 
 func runWorker(ctx context.Context, args []string) error {
 	fs := flags("worker", "Reads the sources of a site where they are. It asks the server for work over HTTPS, so nothing has to be open towards this host.\nContent stays here: only names, permissions and what was found are sent. What the server may ask for is limited by the options below.")
-	srv := fs.String("server", os.Getenv("DATACTL_SERVER_URL"), "address of the server, such as https://datactl.example.com")
-	tokenFile := fs.String("token-file", "", "file with the token of the worker (or DATACTL_WORKER_TOKEN)")
-	ca := fs.String("ca", "", "file with the certificate authority that signed the server's certificate (added to the system and built-in roots)")
-	slots := fs.Int("slots", 4, "steps at the same time")
-	changes := fs.Bool("allow-changes", false, "carry out changes of permissions that were reviewed and approved in datactl")
+	// Every option can come from the environment, so that a unit or a container
+	// is set up by its settings alone. An option that is given wins.
+	set := settings{prefix: "DATACTL_WORKER_"}
+	srv := fs.String("server", os.Getenv("DATACTL_SERVER_URL"), "address of the server, such as https://datactl.example.com (or DATACTL_SERVER_URL)")
+	tokenFile := fs.String("token-file", set.text("TOKEN_FILE", ""), "file with the token of the worker (or DATACTL_WORKER_TOKEN)")
+	ca := fs.String("ca", set.text("CA", ""), "file with the certificate authority that signed the server's certificate (added to the system and built-in roots)")
+	slots := fs.Int("slots", set.number("SLOTS", 4), "steps at the same time")
+	changes := fs.Bool("allow-changes", set.yes("ALLOW_CHANGES"), "carry out changes of permissions that were reviewed and approved in datactl")
+	health := fs.String("health", set.text("HEALTH", ""), "address on this host that answers datactl healthcheck, such as 127.0.0.1:8471; none by default")
 	var secrets, folders, allow, services many
 	fs.Var(&secrets, "secrets", "directory with credentials that sources may name as file:/…; repeat it for more (default "+secretref.SystemDir+")")
 	fs.Var(&folders, "folders", "folder that sources may read; repeat it for more. Without one, sources may read every folder that this user can")
 	fs.Var(&allow, "allow", "where sources may lead, as HOST:PORT; HOST may be *.example.com or 10.1.0.0/16, and PORT may be *. Repeat it for more. Without one, a source leads where its settings say")
 	fs.Var(&services, "token-service", "HOST:PORT that a source may send a token file of this host to, besides the hosts of the cloud providers; repeat it for more")
-	level := fs.String("log-level", "info", "debug, info, warn or error")
+	level := fs.String("log-level", set.text("LOG_LEVEL", "info"), "debug, info, warn or error")
+	fs.Usage = usageWith(fs.Usage, fs.Output, "Each option can also be set in the environment: DATACTL_WORKER_ and its name, such as DATACTL_WORKER_ALLOW_CHANGES=true. Lists are separated by commas.")
 	if err := parseFlags(fs, args); err != nil {
 		return err
+	}
+	for name, list := range map[string]*many{"SECRETS": &secrets, "FOLDERS": &folders, "ALLOW": &allow, "TOKEN_SERVICE": &services} {
+		if len(*list) == 0 {
+			*list = set.list(name)
+		}
+	}
+	if set.wrong != nil {
+		return set.wrong
 	}
 	token := os.Getenv("DATACTL_WORKER_TOKEN")
 	if *tokenFile != "" {
@@ -86,10 +104,89 @@ func runWorker(ctx context.Context, args []string) error {
 	if strings.HasPrefix(*srv, "http://") && !loopback(*srv) {
 		log.Warn("the connection to the server is not encrypted; credentials of sources travel over it")
 	}
+	if *health != "" {
+		stop, err := listenHealth(ctx, *health, w.Health(), log)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
 	log.Info("worker started", "worker", w.ID(), "server", *srv, "slots", *slots, "changes", *changes)
 	w.Run(ctx)
 	log.Info("worker stopped")
 	return nil
+}
+
+// listenHealth answers probes of this host. Nothing has to reach a worker from
+// outside, so it listens on the loopback interface only.
+func listenHealth(ctx context.Context, address string, h http.Handler, log *slog.Logger) (func(), error) {
+	a, err := netip.ParseAddrPort(address)
+	if err != nil || !a.Addr().IsLoopback() {
+		return nil, errors.New("--health has to be a loopback address with a port, such as 127.0.0.1:8471: nothing needs to reach a worker from outside")
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug)}
+	go func() { _ = srv.Serve(ln) }()
+	return func() { _ = srv.Close() }, nil
+}
+
+// settings reads options from the environment. The first that cannot be read is
+// kept in wrong.
+type settings struct {
+	prefix string
+	wrong  error
+}
+
+func (s *settings) text(name, otherwise string) string {
+	if v := strings.TrimSpace(os.Getenv(s.prefix + name)); v != "" {
+		return v
+	}
+	return otherwise
+}
+
+func (s *settings) number(name string, otherwise int) int {
+	v := s.text(name, "")
+	if v == "" {
+		return otherwise
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		s.fail(name, "a number")
+	}
+	return n
+}
+
+func (s *settings) yes(name string) bool {
+	v := s.text(name, "")
+	if v == "" {
+		return false
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		s.fail(name, "true or false")
+	}
+	return b
+}
+
+// list reads names that are separated by commas or line breaks.
+func (s *settings) list(name string) []string {
+	return strings.FieldsFunc(s.text(name, ""), func(r rune) bool { return r == ',' || r == '\n' || r == ' ' })
+}
+
+func (s *settings) fail(name, want string) {
+	if s.wrong == nil {
+		s.wrong = fmt.Errorf("%s%s has to be %s", s.prefix, name, want)
+	}
+}
+
+func usageWith(usage func(), out func() io.Writer, more string) func() {
+	return func() {
+		usage()
+		fmt.Fprintf(out(), "\n%s\n", more)
+	}
 }
 
 // destinations reads where sources may lead. Nil means anywhere.

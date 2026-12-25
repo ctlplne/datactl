@@ -1,7 +1,7 @@
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload || true
 	if [ "$1" -ge 2 ]; then
-		for unit in datactl.service datactl-server.service datactl-gateway.service; do
+		for unit in datactl.service datactl-server.service datactl-gateway.service datactl-worker.service; do
 			systemctl try-restart "$unit" || true
 		done
 	fi
