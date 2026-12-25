@@ -58,7 +58,7 @@ func (s *Service) Invite(ctx context.Context, p *Principal, in InviteInput) (*In
 	if err != nil {
 		return nil, err
 	}
-	name, err := validName("name", in.Name, 200)
+	name, err := validName("name", in.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, remote, age
 			return err
 		}
 		if err := crypto.PasswordPolicy(password, email); err != nil {
-			return fmt.Errorf("%w: %s", ErrInvalid, err)
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 		hash, err := crypto.HashPassword(ctx, password)
 		if err != nil {
@@ -502,7 +502,7 @@ func (s *Service) ChangePassword(ctx context.Context, p *Principal, current, nex
 		return ErrForbidden
 	}
 	if err := crypto.PasswordPolicy(next, p.Email); err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalid, err)
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	key := s.throttleKey("password", p.Email)
 	if err := s.locked(ctx, key); err != nil {
@@ -545,7 +545,7 @@ func (s *Service) ChangePassword(ctx context.Context, p *Principal, current, nex
 
 // UpdateProfile changes the caller's own display settings.
 func (s *Service) UpdateProfile(ctx context.Context, p *Principal, name, zone string) error {
-	name, err := validName("name", name, 200)
+	name, err := validName("name", name)
 	if err != nil {
 		return err
 	}

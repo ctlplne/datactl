@@ -76,7 +76,7 @@ func (a *API) signedIn(in *authn.SignedIn) *sessionOut {
 }
 
 func (a *API) cookie(value string, expires time.Time) http.Cookie {
-	c := http.Cookie{Name: a.CookieName(), Value: value, Path: "/", HttpOnly: true, Secure: a.deps.SecureCookies, SameSite: http.SameSiteStrictMode}
+	c := http.Cookie{Name: a.CookieName(), Value: value, Path: "/", HttpOnly: true, Secure: a.deps.SecureCookies, SameSite: http.SameSiteStrictMode} //nolint:gosec // Secure is off only for loopback evaluation without TLS
 	if value == "" {
 		c.MaxAge = -1
 	} else {

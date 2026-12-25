@@ -128,7 +128,7 @@ func TestEveryTenantTableForcesRowSecurity(t *testing.T) {
 			if _, ok := global[name]; !ok {
 				t.Errorf("%s has no tenant_id; add it or document the exception here", name)
 			}
-			if anyPriv && !(rls && force) {
+			if anyPriv && (!rls || !force) {
 				t.Errorf("%s is reachable by the runtime role without row security", name)
 			}
 			continue

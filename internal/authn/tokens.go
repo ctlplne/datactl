@@ -29,7 +29,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, p *Principal, name string,
 	if p.Kind != "user" || p.Session.IsNil() {
 		return nil, "", fmt.Errorf("%w: create tokens from a signed-in session", ErrForbidden)
 	}
-	name, err := validName("token name", name, 200)
+	name, err := validName("token name", name)
 	if err != nil {
 		return nil, "", err
 	}

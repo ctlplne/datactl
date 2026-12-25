@@ -224,7 +224,8 @@ func bindingsFor(ctx context.Context, tx db.Tx, kind string, id ids.UUID) ([]aut
 	return out, rows.Err()
 }
 
-func validName(field, v string, limit int) (string, error) {
+func validName(field, v string) (string, error) {
+	const limit = 200
 	v = strings.TrimSpace(v)
 	if v == "" || len(v) > limit || strings.ContainsAny(v, "\x00\r\n") {
 		return "", fmt.Errorf("%w: %s must have between 1 and %d characters on one line", ErrInvalid, field, limit)

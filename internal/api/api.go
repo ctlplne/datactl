@@ -469,7 +469,7 @@ func Middleware(log *slog.Logger, secure bool, next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w}
 		defer func() {
 			if v := recover(); v != nil {
-				if v == http.ErrAbortHandler {
+				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(v)
 				}
 				log.ErrorContext(r.Context(), "request panicked", "request_id", id, "path", r.URL.Path, "panic", fmt.Sprintf("%T", v))

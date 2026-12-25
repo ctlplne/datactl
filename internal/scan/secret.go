@@ -13,7 +13,7 @@ import (
 func ResolveReference(ref string) (string, error) {
 	kind, rest, ok := strings.Cut(ref, ":")
 	if !ok {
-		return "", errors.New("scan: a secret reference must start with env: or file:")
+		return "", errors.New("scan: a secret reference must name an environment variable or a file")
 	}
 	switch kind {
 	case "env":
@@ -35,7 +35,7 @@ func ResolveReference(ref string) (string, error) {
 		}
 		return strings.TrimRight(string(b), "\r\n"), nil
 	}
-	return "", errors.New("scan: a secret reference must start with env: or file:")
+	return "", errors.New("scan: a secret reference must name an environment variable or a file")
 }
 
 // ValidReference checks the form of a reference without reading it.

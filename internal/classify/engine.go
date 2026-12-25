@@ -444,7 +444,7 @@ func (a *aggregate) confidence(field string, fs *fieldStats) (float64, []Signal,
 }
 
 func (a *aggregate) state() State {
-	var best State = StateUnknown
+	best := StateUnknown
 	var n int64
 	for _, s := range []State{StateMasked, StateTokenized, StateTest, StateAnonymized, StateProduction} {
 		if a.states[s] > n {

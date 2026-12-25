@@ -76,11 +76,11 @@ type SignedIn struct {
 
 // Claim finishes the installation.
 func (s *Service) Claim(ctx context.Context, in ClaimInput) (*SignedIn, error) {
-	company, err := validName("company name", in.Company, 200)
+	company, err := validName("company name", in.Company)
 	if err != nil {
 		return nil, err
 	}
-	name, err := validName("your name", in.Name, 200)
+	name, err := validName("your name", in.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (s *Service) Claim(ctx context.Context, in ClaimInput) (*SignedIn, error) {
 		return nil, err
 	}
 	if err := crypto.PasswordPolicy(in.Password, email); err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if in.Slug == "" {
 		in.Slug = Slugify(company)

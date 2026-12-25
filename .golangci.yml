@@ -21,6 +21,7 @@ linters:
       exclude-functions:
         - (io.Closer).Close
         - (*github.com/jackc/pgx/v5.Conn).Close
+        - (github.com/ctlplne/datactl/internal/connector.Session).Close
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln

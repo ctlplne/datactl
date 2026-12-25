@@ -46,7 +46,7 @@ func (s *Service) CreateService(ctx context.Context, p *Principal, in ServiceInp
 	if !slices.Contains(ServiceKinds, in.Kind) {
 		return nil, "", fmt.Errorf("%w: kind %q", ErrInvalid, in.Kind)
 	}
-	name, err := validName("name", in.Name, 200)
+	name, err := validName("name", in.Name)
 	if err != nil {
 		return nil, "", err
 	}
