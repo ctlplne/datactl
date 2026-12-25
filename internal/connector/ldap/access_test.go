@@ -259,7 +259,7 @@ func TestEmptyGroupWithHiddenMembersIsPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := collect(t, s, connector.Scope{})
-	if !errors.Is(err, connector.ErrIncomplete) {
+	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
 	du := c.principals[gid(20)]
@@ -270,10 +270,8 @@ func TestEmptyGroupWithHiddenMembersIsPartial(t *testing.T) {
 	if c.principals[gid(21)].Attributes["members_complete"] != "true" {
 		t.Errorf("Domain Computers = %+v", c.principals[gid(21)].Attributes)
 	}
-	var inc *IncompleteError
-	errors.As(err, &inc)
-	if inc.Groups != 1 {
-		t.Errorf("incomplete groups = %d", inc.Groups)
+	if len(c.gaps) != 1 || !strings.Contains(c.gaps[gid(20)], "may not read") {
+		t.Errorf("gaps = %v", c.gaps)
 	}
 }
 
@@ -287,8 +285,11 @@ func TestInterruptedRangeIsPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := collect(t, s, connector.Scope{})
-	if !errors.Is(err, connector.ErrIncomplete) {
+	if err != nil {
 		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(c.gaps[gid(25)], "interrupted after 4 members") {
+		t.Fatalf("gaps = %v", c.gaps)
 	}
 	p := c.principals[gid(25)]
 	if p.Attributes["members_complete"] != "false" || !strings.Contains(p.Attributes["members_incomplete_reason"], "interrupted after 4 members") {

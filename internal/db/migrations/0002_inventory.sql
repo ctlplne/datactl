@@ -373,6 +373,26 @@ CREATE INDEX grants_object ON datactl.grants (tenant_id, object_id);
 CREATE INDEX grants_principal ON datactl.grants (tenant_id, principal_id);
 CALL datactl.protect('datactl.grants');
 
+-- What a permission read could not look into: one object with everything inside
+-- it, or the members of one group. Facts under an open gap are not ended by a
+-- read and are shown as unconfirmed since first_seen_at.
+CREATE TABLE datactl.access_gaps (
+  tenant_id      uuid NOT NULL,
+  id             uuid NOT NULL,
+  source_id      uuid NOT NULL,
+  target_type    text NOT NULL CHECK (target_type IN ('object','group')),
+  target_id      uuid NOT NULL,   -- an object, or the principal of a group; both go only with their source
+  reason         text NOT NULL DEFAULT '',
+  first_seen_at  timestamptz NOT NULL,
+  last_seen_at   timestamptz NOT NULL,
+  ended_at       timestamptz,
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id, source_id) REFERENCES datactl.sources ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX access_gaps_current ON datactl.access_gaps (tenant_id, source_id, target_type, target_id) WHERE ended_at IS NULL;
+CREATE INDEX access_gaps_target ON datactl.access_gaps (tenant_id, target_id);
+CALL datactl.protect('datactl.access_gaps');
+
 CREATE TABLE datactl.activity (
   tenant_id     uuid NOT NULL,
   id            uuid NOT NULL,

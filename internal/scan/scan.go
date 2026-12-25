@@ -110,6 +110,9 @@ type Counts struct {
 	// said it did not cover everything (connector.ErrIncomplete). Facts it
 	// did not report again stay open, because their absence proves nothing.
 	AccessIncomplete string `json:"access_incomplete,omitempty"`
+	// AccessGaps counts the objects and groups whose permissions could not be
+	// read. What was known under them stays, shown as unconfirmed.
+	AccessGaps int64 `json:"access_gaps,omitempty"`
 	// Relisted says why a scan of changes listed everything instead:
 	// no_position, position_expired or mass_deletion_reported.
 	Relisted string `json:"relisted,omitempty"`
@@ -551,6 +554,8 @@ func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, erro
 			r.counts.Memberships++
 		case f.Grant != nil:
 			r.counts.Grants++
+		case f.Gap != nil:
+			r.counts.AccessGaps++
 		}
 		batch = append(batch, f)
 		if len(batch) >= 1000 {
@@ -918,7 +923,7 @@ func (r *run) finish(ctx context.Context, j *jobs.Job, runErr error) error {
 	status, code, detail := "succeeded", "", ""
 	// Files that are encrypted, damaged or of an unknown kind are a result, and
 	// the counts name them. What somebody can still open makes it partial.
-	if runErr == nil && (r.counts.Dangling+r.counts.Held+open > 0 || r.counts.AccessIncomplete != "") {
+	if runErr == nil && (r.counts.Dangling+r.counts.Held+open > 0 || r.counts.AccessIncomplete != "" || r.counts.AccessGaps > 0) {
 		status, code = "partial", "incomplete_coverage"
 	}
 	retry := false

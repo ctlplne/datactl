@@ -40,6 +40,7 @@ type FApp struct {
 	CertPEM  []byte
 	Roles    []string
 	Selected map[string]bool // sites granted with Sites.Selected
+	SPRoles  []string        // application permissions of the SharePoint API
 }
 
 type FPerm struct {
@@ -90,6 +91,11 @@ type FSite struct {
 	Denied   bool
 	Drives   []*FDrive
 	Lists    []*FList
+	// SharePoint's own groups and administrators, by group ID, with the login
+	// names of their users.
+	SiteGroups map[string][]string
+	Admins     []string
+	Closed     bool // SharePoint refuses to list users
 }
 
 type FUser struct {
@@ -156,9 +162,12 @@ type Fake struct {
 	Requests    []Seen
 	seq         int
 	tokens      map[string]*FApp
-	sticky      map[string]*stuck
-	Server      *httptest.Server
-	Files       *httptest.Server // the SharePoint host of downloads
+	spTokens    map[string]*FApp
+	// spPagesElsewhere makes SharePoint name its next page on another host.
+	spPagesElsewhere string
+	sticky           map[string]*stuck
+	Server           *httptest.Server
+	Files            *httptest.Server // the SharePoint host of downloads
 }
 
 type stuck struct {
@@ -167,13 +176,14 @@ type stuck struct {
 }
 
 func NewFake(t testing.TB) *Fake {
-	f := &Fake{Apps: map[string]*FApp{}, PageSize: 100, tokens: map[string]*FApp{}, sticky: map[string]*stuck{}}
+	f := &Fake{Apps: map[string]*FApp{}, PageSize: 100, tokens: map[string]*FApp{}, spTokens: map[string]*FApp{}, sticky: map[string]*stuck{}}
 	f.Apps[ScanApp] = &FApp{Secret: scanSecret, Roles: []string{"Sites.Read.All", "Files.Read.All", "User.Read.All", "GroupMember.Read.All",
 		"Team.ReadBasic.All", "Channel.ReadBasic.All", "ChannelMember.Read.All", "ChannelMessage.Read.All", "Mail.Read"}}
 	f.Apps[ChangeApp] = &FApp{Secret: chgSecret, Roles: []string{"Files.ReadWrite.All"}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	f.Files = httptest.NewServer(http.HandlerFunc(f.download))
 	t.Cleanup(func() { f.Server.Close(); f.Files.Close() })
+	sharePointHost = f.Files.URL
 	stand = &standIn{graph: f.Server.URL, login: f.Server.URL, downloads: []string{f.Files.URL}}
 	old := retryBase
 	retryBase = time.Millisecond
@@ -302,6 +312,10 @@ func (f *Fake) download(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record(r)
+	if strings.Contains(r.URL.Path, "/_api/") {
+		f.rest(w, r)
+		return
+	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) != 3 || parts[0] != "dl" || !strings.HasPrefix(r.URL.Query().Get("tempauth"), "preauth-") {
 		w.WriteHeader(http.StatusNotFound)
@@ -322,10 +336,62 @@ func (f *Fake) download(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+var restPath = regexp.MustCompile(`^/sites/([^/]+)/_api/web/(sitegroups\((\d+)\)/users|sitegroups|siteusers)$`)
+
+// rest is the part of SharePoint's REST interface that lists users of a site,
+// in the OData verbose form.
+func (f *Fake) rest(w http.ResponseWriter, r *http.Request) {
+	app := f.spTokens[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	m := restPath.FindStringSubmatch(r.URL.Path)
+	switch {
+	case app == nil || r.Method != http.MethodGet || r.Header.Get("Accept") != "application/json;odata=verbose":
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	case !slices.Contains(app.SPRoles, "Sites.FullControl.All"):
+		graphError(w, 403, "accessDenied", "")
+		return
+	}
+	i := slices.IndexFunc(f.Sites, func(s *FSite) bool { return m != nil && s.Name == m[1] })
+	if i < 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	site := f.Sites[i]
+	if site.Closed {
+		graphError(w, 403, "accessDenied", "")
+		return
+	}
+	var logins []string
+	switch {
+	case m[3] != "":
+		logins = site.SiteGroups[m[3]]
+	case m[2] == "siteusers" && r.URL.Query().Get("$filter") == "IsSiteAdmin eq true":
+		logins = site.Admins
+	}
+	skip, _ := strconv.Atoi(r.URL.Query().Get("$skiptoken"))
+	end := min(skip+f.PageSize, len(logins))
+	results := []obj{}
+	for n, l := range logins[min(skip, end):end] {
+		results = append(results, obj{"Id": skip + n + 1, "LoginName": l, "Title": "Title of " + l})
+	}
+	d := obj{"results": results}
+	if end < len(logins) {
+		q := r.URL.Query()
+		q.Set("$skiptoken", strconv.Itoa(end))
+		host := f.Files.URL
+		if f.spPagesElsewhere != "" {
+			host = f.spPagesElsewhere
+		}
+		d["__next"] = host + r.URL.Path + "?" + q.Encode()
+	}
+	answer(w, obj{"d": d})
+}
+
 func (f *Fake) token(w http.ResponseWriter, body []byte) {
 	form := parseForm(string(body))
 	app := f.Apps[form["client_id"]]
-	ok := app != nil && form["grant_type"] == "client_credentials" && form["scope"] == f.Server.URL+"/.default"
+	sharePoint := form["scope"] == f.Files.URL+"/.default"
+	ok := app != nil && form["grant_type"] == "client_credentials" && (form["scope"] == f.Server.URL+"/.default" || sharePoint)
 	if ok && form["client_assertion"] != "" {
 		ok = f.validAssertion(app, form["client_id"], form["client_assertion"])
 	} else if ok {
@@ -336,10 +402,21 @@ func (f *Fake) token(w http.ResponseWriter, body []byte) {
 		answer(w, map[string]any{"error": "invalid_client", "error_description": "AADSTS7000215 for " + form["client_secret"]})
 		return
 	}
-	claims, _ := json.Marshal(map[string]any{"roles": app.Roles, "oid": "cccccccc-0000-4000-8000-000000000003"})
+	roles := app.Roles
+	if sharePoint {
+		roles = app.SPRoles
+	}
+	claims, _ := json.Marshal(map[string]any{"roles": roles, "oid": "cccccccc-0000-4000-8000-000000000003"})
 	f.seq++
 	tok := "h." + base64.RawURLEncoding.EncodeToString(claims) + ".s" + strconv.Itoa(f.seq)
-	f.tokens[tok] = app
+	if sharePoint {
+		// SharePoint takes applications with a certificate only.
+		if form["client_assertion"] != "" {
+			f.spTokens[tok] = app
+		}
+	} else {
+		f.tokens[tok] = app
+	}
 	answer(w, map[string]any{"access_token": tok, "expires_in": 3599, "token_type": "Bearer"})
 }
 
@@ -475,8 +552,11 @@ func pageOf[T any](f *Fake, w http.ResponseWriter, r *http.Request, list []T) {
 
 type obj = map[string]any
 
+// sharePointHost is the address of the running stand-in's SharePoint host.
+var sharePointHost string
+
 func siteJSON(s *FSite) obj {
-	return obj{"id": s.ID, "name": s.Name, "displayName": s.Name, "webUrl": "https://contoso.sharepoint.com/sites/" + s.Name, "isPersonalSite": s.Personal}
+	return obj{"id": s.ID, "name": s.Name, "displayName": s.Name, "webUrl": sharePointHost + "/sites/" + s.Name, "isPersonalSite": s.Personal}
 }
 
 func (f *Fake) userByID(id string) *FUser {
@@ -590,6 +670,12 @@ func (f *Fake) delta(w http.ResponseWriter, r *http.Request, m []string, _ []byt
 		return
 	}
 	var since, offset int
+	if r.URL.Query().Get("token") == "latest" {
+		q := r.URL.Query()
+		q.Set("token", fmt.Sprintf("%d.0", max(f.seq, 1)))
+		answer(w, obj{"value": []obj{}, "@odata.deltaLink": f.Server.URL + r.URL.Path + "?" + q.Encode()})
+		return
+	}
 	if tok := r.URL.Query().Get("token"); tok != "" {
 		if _, err := fmt.Sscanf(tok, "%d.%d", &since, &offset); err != nil {
 			graphError(w, 400, "invalidRequest", "")
@@ -710,6 +796,14 @@ func init() {
 			answer(w, siteJSON(s))
 		}
 	})
+	rt("GET", "sites/[^/]+:/sites/"+seg, readSites, nil, func(f *Fake, w http.ResponseWriter, _ *http.Request, m []string, _ []byte) {
+		i := slices.IndexFunc(f.Sites, func(s *FSite) bool { return s.Name == m[0] })
+		if i < 0 {
+			graphError(w, 404, "itemNotFound", "")
+		} else if s := f.openSite(w, f.Sites[i].ID); s != nil {
+			answer(w, siteJSON(s))
+		}
+	})
 	rt("GET", "sites/"+seg+"/drives", readFiles, siteOfID, func(f *Fake, w http.ResponseWriter, r *http.Request, m []string, _ []byte) {
 		if s := f.openSite(w, m[0]); s != nil {
 			pageOf(f, w, r, drivesJSON(s.Drives))
@@ -767,6 +861,26 @@ func init() {
 			out["@microsoft.graph.downloadUrl"] = f.Files.URL + "/dl/" + d.ID + "/" + it.ID + "?tempauth=preauth-" + it.ID
 		}
 		answer(w, out)
+	})
+	rt("GET", "drives/"+seg+"/items/"+seg+"/children", readFiles, siteOfDrive, func(f *Fake, w http.ResponseWriter, r *http.Request, m []string, _ []byte) {
+		d, it := f.item(w, m)
+		if it == nil {
+			return
+		}
+		out := []obj{}
+		for _, c := range d.Items[1:] {
+			if c.Parent == it.ID && !c.deleted {
+				out = append(out, f.itemJSON(d, c, false))
+			}
+		}
+		pageOf(f, w, r, out)
+	})
+	rt("GET", "groups/"+seg+"/owners", []string{"GroupMember.Read.All"}, nil, func(f *Fake, w http.ResponseWriter, r *http.Request, m []string, _ []byte) {
+		out := []obj{}
+		if g := f.group(m[0]); g != nil && len(g.Members) > 0 {
+			out = append(out, obj{"@odata.type": "#microsoft.graph.user", "id": g.Members[0]})
+		}
+		pageOf(f, w, r, out)
 	})
 	rt("GET", "drives/"+seg+"/items/"+seg+"/permissions", readFiles, siteOfDrive, func(f *Fake, w http.ResponseWriter, r *http.Request, m []string, _ []byte) {
 		d, it := f.item(w, m)

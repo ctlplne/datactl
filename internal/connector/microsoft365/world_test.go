@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/ctlplne/datactl/internal/connector"
@@ -154,4 +155,31 @@ func sprint(v ...any) string {
 		panic(err)
 	}
 	return string(b)
+}
+
+// gapsOf are the objects and groups that a read says it could not look into. A
+// read that names them does not call itself incomplete.
+func gapsOf(t testing.TB, s *session) []string {
+	t.Helper()
+	var out []string
+	named := map[string]bool{}
+	err := s.ReadAccess(context.Background(), connector.Scope{}, func(a connector.AccessFact) error {
+		switch {
+		case a.Principal != nil:
+			named[a.Principal.Ref.ID] = true
+		case a.Gap != nil && a.Gap.Group != "":
+			if !named[a.Gap.Group] {
+				t.Errorf("a gap before its group: %s", a.Gap.Group)
+			}
+			out = append(out, "group "+a.Gap.Group)
+		case a.Gap != nil:
+			out = append(out, "object "+a.Gap.Object)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(out)
+	return out
 }

@@ -66,9 +66,10 @@ func (s *session) markIncomplete(reason string) {
 // attribute resolution=unresolved, and the edge to it is kept.
 //
 // A group whose members could not all be read carries members_complete=false
-// with members_incomplete_reason. The returned error then wraps
-// connector.ErrIncomplete, and the caller must not end any fact it did not see
-// again.
+// with members_incomplete_reason, and is reported as a gap: what was known of
+// its members stays and everything else is read as usual. Only a search that
+// the server cut short makes the whole read connector.ErrIncomplete, and then
+// the caller must not end any fact it did not see again.
 func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit func(connector.AccessFact) error) error {
 	s.incomplete, s.incompleteN = nil, 0
 	if _, err := s.rootDSE(ctx); err != nil {
@@ -350,8 +351,11 @@ func (s *session) groupPass(ctx context.Context, ix *index, scope connector.Scop
 				if len(gs.incomplete) > 0 {
 					p.Attributes["members_complete"] = "false"
 					p.Attributes["members_incomplete_reason"] = clip(strings.Join(gs.incomplete, "; "), 500)
-					s.markIncomplete("group " + clip(p.Name, 100) + ": " + gs.incomplete[0])
-					s.incompleteGroups++
+					if o != nil {
+						// An incremental read keeps its place until it can tell.
+						s.markIncomplete("group " + clip(p.Name, 100) + ": " + gs.incomplete[0])
+						s.incompleteGroups++
+					}
 				} else {
 					p.Attributes["members_complete"] = "true"
 				}
@@ -359,6 +363,11 @@ func (s *session) groupPass(ctx context.Context, ix *index, scope connector.Scop
 			}
 			if err := emit(connector.AccessFact{Principal: &p}); err != nil {
 				return err
+			}
+			// The members of this group are not all known. What was known stays;
+			// the rest of the directory was read.
+			if o == nil && len(gs.incomplete) > 0 {
+				return emit(connector.AccessFact{Gap: &connector.Gap{Group: p.Ref.ID, Reason: clip(gs.incomplete[0], 200)}})
 			}
 			return nil
 		})

@@ -791,6 +791,10 @@ func (s *Service) goalOpen(ctx context.Context, tx db.Tx, g Goal) (bool, error) 
 	if err != nil {
 		return false, err
 	}
+	// What could not be read again is not shown to be gone.
+	if _, unread := ev.Unconfirmed(); unread {
+		return true, nil
+	}
 	st := ev.StateOf(who)
 	return st == access.Allowed || st == access.Limited || st == access.Possible, nil
 }

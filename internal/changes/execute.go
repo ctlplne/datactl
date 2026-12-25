@@ -681,7 +681,10 @@ func (s *Service) compare(ctx context.Context, tx db.Tx, w *work, at time.Time) 
 		o.GoalState = string(access.None)
 		if ev := evs[object]; ev != nil {
 			o.GoalState = string(ev.StateOf(who))
-			if w.kind == RemoveAccess && complete && reachable(ev.StateOf(who)) {
+			if _, unread := ev.Unconfirmed(); unread {
+				o.GoalState = ""
+				o.Unconfirmed = append(o.Unconfirmed, "The access that this change was meant to end")
+			} else if w.kind == RemoveAccess && complete && reachable(ev.StateOf(who)) {
 				goalMet = false
 				o.StillThere = append(o.StillThere, "The access that this change was meant to end: it "+ev.Way(who))
 			}
@@ -693,6 +696,8 @@ func (s *Service) compare(ctx context.Context, tx db.Tx, w *work, at time.Time) 
 			return o, "The change was made, and a permission that should be back is not there.", false, nil
 		case !complete:
 			return o, "Only some of the permissions were put back.", false, nil
+		case len(o.Unconfirmed) > 0:
+			return o, unconfirmedOutcome(o), false, nil
 		}
 		return o, "A fresh look at the source confirms that the permissions are back.", true, nil
 	}
@@ -708,8 +713,14 @@ func (s *Service) compare(ctx context.Context, tx db.Tx, w *work, at time.Time) 
 		return o, fmt.Sprintf("The steps were done. %d accesses that should have remained are gone, by this change or by another one at the same time.", len(o.Lost)), false, nil
 	case !complete:
 		return o, "Only some of the steps were done. What was done has the expected effect.", false, nil
+	case len(o.Unconfirmed) > 0:
+		return o, unconfirmedOutcome(o), false, nil
 	}
 	return o, fmt.Sprintf("A fresh look at the source confirms the effect: %d accesses ended, and %d others were checked and remain.", o.Ended, o.Kept), true, nil
+}
+
+func unconfirmedOutcome(o *Observation) string {
+	return fmt.Sprintf("The steps were done. Their effect could not be confirmed: the source did not let datactl read %d of the places concerned again.", len(o.Unconfirmed))
 }
 
 // checkItems looks for each permission itself and settles steps whose outcome
@@ -721,9 +732,22 @@ func (s *Service) checkItems(ctx context.Context, tx db.Tx, w *work, o *Observat
 		if it.state != "done" && it.state != "already" && it.state != "uncertain" {
 			continue
 		}
-		var exists bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+factTable(it.kind)+" WHERE source_id = $1 AND change_ref = $2 AND ended_at IS NULL)", w.source.String(), it.ref).Scan(&exists); err != nil {
+		var exists, seen bool
+		if err := tx.QueryRow(ctx, "SELECT count(*) > 0, COALESCE(bool_or(last_seen_at >= $3), false) FROM "+factTable(it.kind)+" WHERE source_id = $1 AND change_ref = $2 AND ended_at IS NULL", w.source.String(), it.ref, o.At).Scan(&exists, &seen); err != nil {
 			return done, err
+		}
+		// A permission that is still on record and that the look did not see is
+		// kept because it could not be read. It says nothing about the step.
+		if exists && !seen {
+			it.observed = ""
+			if it.state == "uncertain" {
+				it.note = "Whether it happened could not be looked at."
+			}
+			if _, err := tx.Exec(ctx, "UPDATE change_items SET note = $1, observed = '' WHERE id = $2", it.note, it.id.String()); err != nil {
+				return done, err
+			}
+			o.Unconfirmed = append(o.Unconfirmed, capital(w.plan.Items[it.seq-1].Text))
+			continue
 		}
 		as := exists == (w.kind == RestoreAccess)
 		it.observed = "contradicted"
@@ -815,6 +839,10 @@ func (s *Service) comparePeople(ctx context.Context, tx db.Tx, w *work, now *acc
 	for _, p := range pairs {
 		if was[p.object] == nil || is[p.object] == nil {
 			continue // the object itself is gone, which says nothing about this change
+		}
+		if _, unread := is[p.object].Unconfirmed(); unread {
+			o.Unconfirmed = append(o.Unconfirmed, p.name+" on "+p.path)
+			continue
 		}
 		want, got := reachable(was[p.object].StateOf(p.who)), reachable(is[p.object].StateOf(p.who))
 		switch {

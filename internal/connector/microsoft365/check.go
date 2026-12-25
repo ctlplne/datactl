@@ -134,6 +134,11 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 			return r, err
 		}
 	}
+	if s.set.siteGroups && s.set.sharepoint {
+		if err := s.checkSiteGroups(ctx, p); err != nil {
+			return r, err
+		}
+	}
 	if s.set.mail {
 		if err := s.checkMail(ctx, p); err != nil {
 			return r, err
@@ -223,6 +228,36 @@ func (s *session) firstByte(ctx context.Context, driveID, itemID string) error {
 		return err
 	}
 	cloudhttp.Drain(resp)
+	return nil
+}
+
+// checkSiteGroups proves the reads of SharePoint's REST interface, which has
+// permissions of its own.
+func (s *session) checkSiteGroups(ctx context.Context, p *probe) error {
+	sites, err := s.siteList(ctx)
+	if err != nil {
+		if errors.Is(err, connector.ErrDenied) {
+			return nil // reported with the list of sites
+		}
+		return err
+	}
+	i := slices.IndexFunc(sites, func(x siteEntry) bool { return x.state == "" })
+	if i < 0 {
+		p.report.Warnings = append(p.report.Warnings, "there is no site to prove reading site groups with")
+		return nil
+	}
+	_, err = s.spUsers(ctx, sites[i].WebURL, url.Values{"$filter": {"IsSiteAdmin eq true"}}, "web", "siteusers")
+	if _, err := p.try("read site groups and administrators", "Sites.FullControl.All of the SharePoint API (not of Graph), with admin consent and a certificate", err); err != nil {
+		return err
+	}
+	if tok, err := s.sharePoint.Token(ctx); err == nil {
+		if roles, _, ok := tokenRoles(tok); ok && len(roles) > 0 {
+			p.report.Properties["sharepoint_api_permissions"] = strings.Join(roles, " ")
+			if slices.Contains(roles, "Sites.FullControl.All") {
+				p.report.Warnings = append(p.report.Warnings, "for site groups the application holds Sites.FullControl.All on the SharePoint API, which could also change and delete every site; datactl only reads with it")
+			}
+		}
+	}
 	return nil
 }
 

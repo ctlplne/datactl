@@ -58,10 +58,12 @@ type accessEmitter struct {
 	emit func(connector.AccessFact) error
 	seen map[string]bool
 	dir  *directory
-	// errs are what could not be read about objects; groupErrs about the
-	// members of groups, which are then reported as unknown.
-	errs      []error
-	groupErrs []error
+}
+
+// closed reports an object whose permissions could not be read; what was known
+// about it and about everything inside it stays.
+func (a *accessEmitter) closed(object, why string) error {
+	return a.emit(connector.AccessFact{Gap: &connector.Gap{Object: object, Reason: why}})
 }
 
 func (a *accessEmitter) principal(p connector.Principal) error {
@@ -92,6 +94,8 @@ func unknownGroup(id, name string, outside bool, extra map[string]string) connec
 	return connector.Principal{Ref: connector.Ref{ID: id}, Kind: "group", Name: name, Attributes: attrs}
 }
 
+var errGrantee = errors.New("googleworkspace: a permission of an unknown type")
+
 // grantee turns the grantee of a permission into a principal that has been
 // reported, with what stands behind it, and returns its ID.
 func (a *accessEmitter) grantee(ctx context.Context, p permission) (string, error) {
@@ -115,7 +119,7 @@ func (a *accessEmitter) grantee(ctx context.Context, p permission) (string, erro
 		}
 		return id, a.principal(connector.Principal{Ref: connector.Ref{ID: id}, Kind: "anonymous", Name: name, Attributes: map[string]string{"outside": "true"}})
 	}
-	return "", fmt.Errorf("googleworkspace: a permission of an unknown type %q", p.Type)
+	return "", fmt.Errorf("%w %q", errGrantee, p.Type)
 }
 
 // user reports a person once: what the directory says, or only the address.
@@ -188,15 +192,18 @@ func (a *accessEmitter) group(ctx context.Context, email string) error {
 	}
 	pr := connector.Principal{Ref: connector.Ref{ID: id}, Kind: "group", Name: email, Email: email, Attributes: map[string]string{"login": email, "directory_id": g.ID}}
 	members, err := a.s.groupMembers(ctx, email)
+	unread := false
 	switch {
 	case errors.Is(err, connector.ErrDenied), errors.Is(err, connector.ErrNotFound), errors.Is(err, ErrDelegation):
-		pr.Attributes["members"] = connector.MembersUnknown
-		a.groupErrs = append(a.groupErrs, fmt.Errorf("members of a group: %w", err))
+		pr.Attributes["members"], unread = connector.MembersUnknown, true
 	case err != nil:
 		return err
 	}
 	if err := a.principal(pr); err != nil {
 		return err
+	}
+	if unread {
+		return a.emit(connector.AccessFact{Gap: &connector.Gap{Group: id, Reason: "the members of the group could not be read"}})
 	}
 	for _, m := range members {
 		member := strings.ToLower(m.Email)
@@ -262,9 +269,14 @@ func (a *accessEmitter) grants(ctx context.Context, resource, fileID, subject st
 			cond = strings.TrimSpace(cond + " pending owner")
 		}
 		who, err := a.grantee(ctx, p)
-		if err != nil {
-			a.errs = append(a.errs, err)
+		if errors.Is(err, errGrantee) {
+			if err := a.closed(resource, "a permission names a kind of holder that datactl does not know"); err != nil {
+				return err
+			}
 			continue
+		}
+		if err != nil {
+			return err
 		}
 		source := "drive_permission"
 		if isDrive {
@@ -382,8 +394,7 @@ func (a *accessEmitter) mailboxGrant(email string) error {
 // they apply to it, the inherited ones of a shared drive included, so they are
 // reported again. The members of a shared drive are reported for the drive,
 // and the owner for a mailbox. Messages, labels and the folder that stands for
-// a My Drive have no permissions of their own. What cannot be read ends in
-// ErrIncomplete, and then nothing is ended.
+// a My Drive have no permissions of their own. What cannot be read is a gap.
 func (s *session) ReadObjectAccess(ctx context.Context, refs []connector.Ref, emit func(connector.AccessFact) error) error {
 	if _, err := s.scopeUsersList(ctx); err != nil {
 		return err
@@ -392,8 +403,6 @@ func (s *session) ReadObjectAccess(ctx context.Context, refs []connector.Ref, em
 	if err != nil {
 		return err
 	}
-	unread := 0
-	var why error
 	for _, ref := range refs {
 		parts := strings.Split(strings.TrimPrefix(ref.ID, s.id("")), "/")
 		if len(parts) < 2 {
@@ -429,20 +438,18 @@ func (s *session) ReadObjectAccess(ctx context.Context, refs []connector.Ref, em
 		case ctx.Err() != nil, errors.Is(err, ErrThrottled), errors.Is(err, ErrCredential):
 			return err
 		default:
-			unread, why = unread+1, err
+			if err := a.closed(ref.ID, "the permissions of the item could not be read"); err != nil {
+				return err
+			}
 		}
-	}
-	if len(a.errs) > 0 {
-		unread, why = unread+len(a.errs), a.errs[0]
-	}
-	if unread > 0 {
-		return fmt.Errorf("%w: the permissions of %d items could not be read: %w", connector.ErrIncomplete, unread, why)
 	}
 	return nil
 }
 
 // ReadAccess reports the directory and who can reach each shared drive, file
-// and mailbox. What could not be read is returned as an error after the facts.
+// and mailbox. An account, drive or file that does not let it read, such as a
+// suspended account, is reported as a gap, and so is a group whose members
+// cannot be listed.
 func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit func(connector.AccessFact) error) error {
 	a, err := s.emitter(ctx, emit)
 	if err != nil {
@@ -455,7 +462,7 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	if err != nil {
 		return err
 	}
-	reads, unread := 0, 0
+	reads := 0
 	for _, u := range us {
 		root := s.root(u)
 		if u.kind() == 'd' {
@@ -464,7 +471,9 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 			}
 		}
 		if u.note != "" {
-			a.errs = append(a.errs, fmt.Errorf("%s: %s: %w", u.label(), u.note, connector.ErrDenied))
+			if err := a.closed(root.Ref.ID, u.note); err != nil {
+				return err
+			}
 			continue
 		}
 		if u.kind() == 'm' {
@@ -489,14 +498,18 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 				perms := f.Permissions
 				if len(perms) == 0 { // shared drive items do not carry them in a listing
 					if reads >= s.set.maxPerms {
-						unread++
+						if err := a.closed(s.fileID(f.ID), "max_permission_reads was reached before the file was read"); err != nil {
+							return "", err
+						}
 						continue
 					}
 					reads++
 					var perr error
 					if perms, perr = s.drivePermissions(ctx, f.ID, u.email, false); perr != nil {
 						if errors.Is(perr, connector.ErrDenied) || errors.Is(perr, connector.ErrNotFound) {
-							a.errs = append(a.errs, fmt.Errorf("permissions of a file in %s: %w", u.label(), perr))
+							if err := a.closed(s.fileID(f.ID), "the permissions of the file could not be read"); err != nil {
+								return "", err
+							}
 							continue
 						}
 						return "", perr
@@ -510,19 +523,13 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		})
 		if err != nil {
 			if _, _, ok := stateFor(err); ok && !errors.Is(err, ErrThrottled) {
-				a.errs = append(a.errs, fmt.Errorf("%s: %w", u.label(), err))
+				if err := a.closed(root.Ref.ID, "the files could not be listed"); err != nil {
+					return err
+				}
 				continue
 			}
 			return err
 		}
-	}
-	if unread > 0 {
-		a.errs = append(a.errs, fmt.Errorf("%w: the permissions of %d files were not read (max_permission_reads)", connector.ErrIncomplete, unread))
-	}
-	if all := append(a.errs, a.groupErrs...); len(all) > 0 {
-		// Something in scope was not covered, so nothing may be ended for
-		// being absent.
-		return fmt.Errorf("%w: %w", connector.ErrIncomplete, errors.Join(all...))
 	}
 	return nil
 }

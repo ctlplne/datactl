@@ -1576,6 +1576,11 @@
           },
           "summary": {
             "type": "string"
+          },
+          "unconfirmed_since": {
+            "description": "The permissions here could not be confirmed since this time",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -1699,6 +1704,10 @@
           "total": {
             "format": "int64",
             "type": "integer"
+          },
+          "unconfirmed": {
+            "description": "Some of the permissions this rests on could not be read again, so more or fewer may lose access",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1882,6 +1891,10 @@
             "type": "string"
           },
           "tier": {
+            "type": "string"
+          },
+          "unconfirmed_since": {
+            "format": "date-time",
             "type": "string"
           }
         },
@@ -3857,6 +3870,16 @@
           },
           "still_there": {
             "description": "What should have ended and did not",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unconfirmed": {
+            "description": "What could not be looked at again, so nothing is claimed about it",
             "items": {
               "type": "string"
             },
@@ -10634,6 +10657,11 @@
           },
           "path": {
             "type": "string"
+          },
+          "unconfirmed_since": {
+            "description": "The permissions here could not be confirmed since this time; what is shown is what was last known",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -12679,6 +12707,11 @@
               "array",
               "null"
             ]
+          },
+          "members_unconfirmed_since": {
+            "description": "The members could not be read since this time; those listed are the ones last known",
+            "format": "date-time",
+            "type": "string"
           },
           "more_groups": {
             "format": "int64",

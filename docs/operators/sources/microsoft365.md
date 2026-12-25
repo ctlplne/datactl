@@ -71,6 +71,14 @@ Test-ServicePrincipalAuthorization -Identity <client id> -Resource someone@examp
 
 With RBAC the token carries no `Mail.Read` role. Changes take 30 minutes to 2 hours.
 
+### Site groups and site collection administrators (`site_groups`)
+
+Much SharePoint access goes through the site's own groups (Owners, Members, Visitors and others), which Graph does not list. With `site_groups` on, datactl reads them, and the site collection administrators, through SharePoint's REST interface.
+
+- `credential_mode` must be `client_certificate`: SharePoint accepts applications with a certificate only.
+- Add an application permission under **API permissions > Add a permission > SharePoint** (not Microsoft Graph) and grant admin consent. Microsoft does not document which permission these two reads need. Its app-only example uses `Sites.FullControl.All`, and that is what datactl names when **Check** is refused. It can change and delete every site. datactl sends only `GET`, but the certificate could do more in other hands: decide whether that is worth it.
+- Without the setting, those groups are shown with unknown members and administrators are not listed.
+
 ### The application for changes
 
 A second registration, `datactl-change`, with `Files.ReadWrite.All` and admin consent. Set `change_user` to its client ID and store its secret or certificate as `change_client_secret` or `change_client_certificate`. The one that scans is refused. `Files.ReadWrite.All` is the least permission Microsoft documents for deleting a permission; it can write every file, so give it to nothing else.
@@ -86,6 +94,7 @@ A second registration, `datactl-change`, with `Files.ReadWrite.All` and admin co
 | Teams, channels, channel members | `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMember.Read.All` |
 | Channel messages | `ChannelMessage.Read.All`. Microsoft may require an approval request before an application can call this (protected APIs); the page about it could not be read when this was written. |
 | Mail | `Mail.Read`, restricted as above |
+| Site groups and administrators (`site_groups`) | `Sites.FullControl.All` of the **SharePoint** API, certificate sign-in |
 | Changes | `Files.ReadWrite.All` on the second application |
 
 `Sites.ReadWrite.All`, `Sites.FullControl.All` and `Files.ReadWrite.All` on the scanning application are more than needed; **Check** says so for every permission beyond the settings. It reads the names from the access token, which Microsoft asks clients to treat as opaque, and uses them for that report only: what works is proven by reading.
@@ -104,6 +113,7 @@ A second registration, `datactl-change`, with `Files.ReadWrite.All` and admin co
 | `federated_token_file` | | Projected service account token, in a directory set aside for secrets. |
 | `sites` | all | Site ID or `host:/sites/name`, one per line or separated by spaces. Subsites are not followed. |
 | `sharepoint`, `lists` | `true` | |
+| `site_groups` | `false` | Read the members of SharePoint site groups and the site collection administrators through SharePoint REST. |
 | `onedrive`, `teams`, `teams_messages`, `mail` | `false` | |
 | `users` | all members | Whose OneDrive and mailbox are read. Guests only when named. |
 | `labels` | `none` | `sensitivity`, `retention` or `all`. |
@@ -122,6 +132,7 @@ Metadata, permissions and, unless the source reads metadata only, content go fro
 | Files | `drives/{id}/root/delta`, `drives/{id}/items/{id}`, the preauthenticated download address (no token is sent to it), checked again after the download |
 | Permissions | `drives/{id}/items/{id}/permissions` for every file and folder, `users`, `groups/{id}`, `groups/{id}/members` |
 | Labels | `POST .../extractSensitivityLabels` (reads; not a metered API at the time of writing), `.../retentionLabel` |
+| Site groups | `<site>/_api/web/sitegroups(<id>)/users` and `<site>/_api/web/siteusers` on your SharePoint host, with a token for that host |
 | Teams | `teams`, `allChannels`, `allMembers`, `filesFolder`, `messages` with replies. Reactions are not decoded. |
 | Mail | `users/{id}/mailFolders`, `messages` with immutable IDs, `messages/{id}/$value` (the message with its attachments) |
 
@@ -135,13 +146,22 @@ Destinations: the Graph host and the token host of the cloud, and `<name>.sharep
 | Organisation links | readers only with the link (`possible`). Guests are included. |
 | Password, expiry, download blocked | kept; a password leaves the answer open, an expired permission grants nothing |
 | Groups | members, nested groups included; unreadable or hidden ones have unknown members |
-| SharePoint site groups (Owners, Members, Visitors and others) | groups with unknown members: **Graph does not list them**. Site collection administrators are not listed at all. |
+| SharePoint site groups (Owners, Members, Visitors and others) | with `site_groups`: their members, including Entra groups, owners of Microsoft 365 groups and the audiences; otherwise unknown members |
+| Site collection administrators | with `site_groups`: a group that has every right on everything in the site, whatever single items say; otherwise not listed |
 | Lists and sites | unknown: Graph v1.0 has no permissions of lists |
 | Standard channels | the members of the team |
 | Private and shared channels | their own members, those of other organisations marked outside |
 | Mailboxes | the owner. Full access, send-as and folder delegation are not available through Graph. |
 
 SharePoint does not return where a permission is inherited from. An item whose permissions equal those of its folder in every way is taken to inherit them. An item that differs has its own; a permission it shares with its folder is shown with its origin and is not offered for removal there. Conditional access, sharing settings of the tenant or site and sensitivity label policies are not evaluated.
+
+### When something cannot be read
+
+A site, drive, item, mailbox or OneDrive that refuses, a group whose members cannot be listed, and items past `max_permission_reads` are recorded as **gaps**. What was known under a gap stays and every answer that rests on it says since when it could not be confirmed; what was removed elsewhere is still noticed. A change whose effect lies in a gap ends as `unverified`. The gap goes when the thing can be read again. Only a failure that concerns the whole tenant (the user list) makes a permission read incomplete, which ends nothing.
+
+### Scans of changes
+
+A scan of the kind `changes` follows the delta query of the drives: changed, moved and deleted files and folders, and the permissions set on those items. For a changed folder everything inside it is read again. It does not cover lists, Teams messages, mail, membership of groups and site groups, or permissions set on the root of a library or on a site: those wait for the next complete scan. A new drive or an expired token makes the scan list everything.
 
 ## Changes
 
@@ -157,7 +177,6 @@ datactl starts at 4 requests a second and 4 at a time; change the budget of the 
 
 ## Limits
 
-- Scans list again in full. The delta interface of drives is implemented and is not yet used by scheduled scans.
 - A listing that resumes continues inside a drive or folder at its last page; other containers start again.
 - Subsites of named sites, OneNote notebooks, chats, meeting recordings outside libraries, list item attachments, file versions and recycle bins are not read.
 - Deleted items disappear from the inventory after two listings without them.
@@ -175,7 +194,7 @@ datactl starts at 4 requests a second and 4 at a time; change the budget of the 
 | `ErrChanged` | The item is no longer the listed version; the next scan reads it. |
 | `ErrEncrypted` | SharePoint cannot open the file (423), for example double key encryption. |
 | `connector.ErrCursorExpired` | A delta token is too old (410); a full listing reconciles. |
-| `connector.ErrIncomplete` | Permissions were read but not all of them; the message counts what is missing. |
+| `connector.ErrIncomplete` | The users of the directory could not be listed, so nothing was ended. Smaller refusals are gaps. |
 
 Errors carry the operation, the HTTP status and Graph's error code. Messages of the provider, secrets, tokens and addresses are not repeated.
 

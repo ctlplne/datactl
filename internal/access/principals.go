@@ -36,6 +36,8 @@ type PrincipalDetail struct {
 	Members    []StepInfo        `json:"members"`
 	MoreGroups int               `json:"more_groups,omitempty"`
 	MoreMember int               `json:"more_members,omitempty"`
+	// Set for a group whose members could not be read again.
+	MembersUnconfirmedSince *time.Time `json:"members_unconfirmed_since,omitempty" doc:"The members could not be read since this time; those listed are the ones last known"`
 }
 
 // PrincipalFilter narrows the list.
@@ -158,6 +160,9 @@ func (s *Service) Principal(ctx context.Context, p *authn.Principal, id ids.UUID
 		}
 		out.MemberOf, out.MoreGroups = steps(g.up[id])
 		out.Members, out.MoreMember = steps(g.down[id])
+		if since, ok := g.UnreadSince(id); ok {
+			out.MembersUnconfirmedSince = &since
+		}
 		return nil
 	})
 	return out, err
@@ -173,6 +178,8 @@ type Reached struct {
 	Summary    string   `json:"summary"`
 	Columns    []string `json:"columns,omitempty"`
 	Conditions []string `json:"conditions,omitempty"`
+	// Set when the answer rests on permissions that could not be read again.
+	UnconfirmedSince *time.Time `json:"unconfirmed_since,omitempty"`
 }
 
 // Reach is what an identity can reach in its source.
@@ -227,6 +234,7 @@ func (s *Service) Reaches(ctx context.Context, p *authn.Principal, id ids.UUID, 
 		if !g.Complete {
 			out.Limits = append(out.Limits, "The permissions of this source were never read completely. Run an access scan.")
 		}
+		unconfirmed := false
 		for out.Examined < reachMost {
 			objs, levels, err := loadBatch(ctx, tx, source, tiers, after, reachBatch)
 			if err != nil {
@@ -250,13 +258,24 @@ func (s *Service) Reaches(ctx context.Context, p *authn.Principal, id ids.UUID, 
 			if err != nil {
 				return err
 			}
+			if err := markObjects(ctx, tx, objs, time.Time{}); err != nil {
+				return err
+			}
 			for i, o := range objs {
 				out.Examined++
 				after = o.Path + "\x00" + o.ID.String()
 				e := NewEvaluator(g, o, action, grants)
 				if a := e.For(who); a.State != None {
 					r := e.reader(a)
-					out.Items = append(out.Items, Reached{Object: ids.Format("obj", o.ID), Path: o.Path, Kind: o.Kind, Tier: levels[i], State: a.State, Summary: r.Summary, Columns: a.Columns, Conditions: r.Conditions})
+					item := Reached{Object: ids.Format("obj", o.ID), Path: o.Path, Kind: o.Kind, Tier: levels[i], State: a.State, Summary: r.Summary, Columns: a.Columns, Conditions: r.Conditions}
+					if since, ok := e.Unconfirmed(); ok {
+						item.UnconfirmedSince = &since
+						if !unconfirmed {
+							unconfirmed = true
+							out.Limits = append(out.Limits, "Some of these could not be confirmed, because the source did not let datactl read all of their permissions. They show what was last known.")
+						}
+					}
+					out.Items = append(out.Items, item)
 				}
 				if len(out.Items) == limit {
 					out.Next = after

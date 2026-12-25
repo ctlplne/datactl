@@ -22,7 +22,7 @@ func TestDiscoverListsEverySortOfObject(t *testing.T) {
 		"sites/Finance": "site", "sites/Finance/Documents": "drive", "sites/Finance/Documents/HR": "folder",
 		"sites/Finance/Documents/HR/pay.txt": "file", "sites/Finance/Documents/plan.txt": "file", "sites/Finance/Documents/Public/flyer.txt": "file",
 		"sites/Finance/lists/Contacts": "table", "sites/Locked": "site",
-		"onedrive/alice@contoso.example": "drive", "onedrive/alice@contoso.example/notes.txt": "file",
+		"onedrive/alice@contoso.example": "onedrive", "onedrive/alice@contoso.example/OneDrive": "drive", "onedrive/alice@contoso.example/OneDrive/notes.txt": "file",
 		"teams/Staff": "team", "teams/Staff/General": "channel", "teams/Staff/Deals": "channel",
 		"teams/Staff/General/messages/20260203T040506Z-100.html": "message", "teams/Staff/General/messages/20260203T040506Z-101.html": "message",
 		"mail/alice@contoso.example": "mailbox", "mail/alice@contoso.example/Inbox": "folder", "mail/alice@contoso.example/Inbox/Old": "folder",
@@ -120,15 +120,11 @@ func TestMovesRenamesDeletionsAndAnExpiredToken(t *testing.T) {
 	changes := map[string]connector.Change{}
 	collect := func(c connector.Change) error { changes[c.Object.Ref.ID] = c; return nil }
 	cursor, err := s.ReadDelta(context.Background(), connector.Scope{}, "", collect)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(changes) != 0 {
+		t.Fatalf("taking a position reports nothing: %v %v", changes, err)
 	}
 	before := discovered(t, s, connector.Scope{}, "")
 	pay, plan := before.byPath["sites/Finance/Documents/HR/pay.txt"], before.byPath["sites/Finance/Documents/plan.txt"]
-	if len(changes) != 5 || changes[pay.Ref.ID].Object.Ref.Path != pay.Ref.Path {
-		t.Fatalf("the baseline has %d items", len(changes))
-	}
-	clear(changes)
 	drive := f.Sites[0].Drives[0]
 	f.Edit(func() {
 		p := drive.Item("pay")
@@ -148,7 +144,20 @@ func TestMovesRenamesDeletionsAndAnExpiredToken(t *testing.T) {
 	if changes[plan.Ref.ID].Kind != "delete" || len(changes) != 2 {
 		t.Errorf("changes: %+v", changes)
 	}
-	f.Edit(func() { f.Expired = true })
+	// A renamed folder is named alone; what is in it gets its new path too.
+	clear(changes)
+	f.Edit(func() { p := drive.Item("pub"); p.Name = "Open"; f.Touch(p) })
+	cursor2, err = s.ReadDelta(context.Background(), connector.Scope{}, cursor2, collect)
+	if err != nil || len(changes) != 3 || changes[pay.Ref.ID].Object.Ref.Path != "sites/Finance/Documents/Open/pay-2027.txt" {
+		t.Fatalf("%v %v", changes, err)
+	}
+	// A drive that is new is something that the feed cannot tell.
+	f.Edit(func() {
+		f.Sites[0].Drives = append(f.Sites[0].Drives, &FDrive{ID: "b!new", Name: "New", Items: []*FItem{{ID: "root-n", Folder: true, Version: 1, Perms: []*FPerm{}}}})
+	})
+	_, err = s.ReadDelta(context.Background(), connector.Scope{}, cursor2, collect)
+	is(t, err, connector.ErrCursorExpired)
+	f.Edit(func() { f.Sites[0].Drives = f.Sites[0].Drives[:1]; f.Expired = true })
 	_, err = s.ReadDelta(context.Background(), connector.Scope{}, cursor2, collect)
 	is(t, err, connector.ErrCursorExpired)
 	_, err = s.ReadDelta(context.Background(), connector.Scope{}, "not a cursor", collect)
@@ -376,9 +385,9 @@ func TestStatesOfFilesAndLabels(t *testing.T) {
 // package documentation names.
 var documented = []string{
 	`POST /` + Tenant + `/oauth2/v2\.0/token`,
-	`GET /v1\.0/sites/getAllSites`, `GET /v1\.0/sites/[^/]+`, `GET /v1\.0/sites/[^/]+/drives`, `GET /v1\.0/sites/[^/]+/lists`,
+	`GET /v1\.0/sites/getAllSites`, `GET /v1\.0/sites/[^/]+:/.+`, `GET /v1\.0/sites/[^/]+`, `GET /v1\.0/sites/[^/]+/drives`, `GET /v1\.0/sites/[^/]+/lists`,
 	`GET /v1\.0/sites/[^/]+/lists/[^/]+/(columns|items)`,
-	`GET /v1\.0/drives/[^/]+/root/delta`, `GET /v1\.0/drives/[^/]+/items/[^/]+`, `GET /v1\.0/drives/[^/]+/items/[^/]+/(permissions|retentionLabel)`,
+	`GET /v1\.0/drives/[^/]+/root/delta`, `GET /v1\.0/drives/[^/]+/items/[^/]+`, `GET /v1\.0/drives/[^/]+/items/[^/]+/children`, `GET /v1\.0/drives/[^/]+/items/[^/]+/(permissions|retentionLabel)`,
 	`POST /v1\.0/drives/[^/]+/items/[^/]+/extractSensitivityLabels`,
 	`GET /v1\.0/users`, `GET /v1\.0/users/[^/]+/drives`, `GET /v1\.0/groups`, `GET /v1\.0/groups/[^/]+(/members)?`,
 	`GET /v1\.0/teams`, `GET /v1\.0/teams/[^/]+/allChannels`, `GET /v1\.0/teams/[^/]+/channels/[^/]+/(allMembers|filesFolder|messages)`,

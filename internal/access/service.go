@@ -69,7 +69,13 @@ func (s *Service) graph(ctx context.Context, tx db.Tx, tenant, source ids.UUID, 
 	s.mu.Unlock()
 	// Expiries pass while a graph is kept, so it never gets old.
 	if g != nil && time.Since(g.at) < 5*time.Minute {
-		return g, nil
+		// Gaps can appear between two complete reads, which a kept graph does
+		// not notice.
+		unread, err := groupGaps(ctx, tx, source, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		return g.withGaps(unread), nil
 	}
 	g, err := LoadGraph(ctx, tx, source, time.Time{})
 	if err != nil {
@@ -98,6 +104,9 @@ func (s *Service) evaluator(ctx context.Context, tx db.Tx, tenant ids.UUID, obje
 	}
 	g, err := s.graph(ctx, tx, tenant, source, at)
 	if err != nil {
+		return nil, err
+	}
+	if err := markObjects(ctx, tx, []*Object{o}, at); err != nil {
 		return nil, err
 	}
 	grants, err := LoadGrants(ctx, tx, objectIDs(o), at)
@@ -145,16 +154,18 @@ type Reader struct {
 
 // ObjectAccess answers who can reach an object.
 type ObjectAccess struct {
-	Object      string           `json:"object_id"`
-	Path        string           `json:"path"`
-	Action      string           `json:"action"`
-	AsOf        *time.Time       `json:"as_of,omitempty"`
-	CollectedAt *time.Time       `json:"collected_at,omitempty" doc:"When the permissions were last read; absent means never"`
-	Everybody   bool             `json:"everybody" doc:"A grant to everybody of the source applies"`
-	Limits      []string         `json:"limits" doc:"What this answer cannot see"`
-	Counts      map[string]int64 `json:"counts" doc:"Identities by state, and by kind for those who can reach the object"`
-	Items       []Reader         `json:"items"`
-	Next        string           `json:"next,omitempty"`
+	Object      string     `json:"object_id"`
+	Path        string     `json:"path"`
+	Action      string     `json:"action"`
+	AsOf        *time.Time `json:"as_of,omitempty"`
+	CollectedAt *time.Time `json:"collected_at,omitempty" doc:"When the permissions were last read; absent means never"`
+	// Set when the answer rests on permissions that could not be read again.
+	UnconfirmedSince *time.Time       `json:"unconfirmed_since,omitempty" doc:"The permissions here could not be confirmed since this time; what is shown is what was last known"`
+	Everybody        bool             `json:"everybody" doc:"A grant to everybody of the source applies"`
+	Limits           []string         `json:"limits" doc:"What this answer cannot see"`
+	Counts           map[string]int64 `json:"counts" doc:"Identities by state, and by kind for those who can reach the object"`
+	Items            []Reader         `json:"items"`
+	Next             string           `json:"next,omitempty"`
 }
 
 // visible checks that the caller may see an object's source.
@@ -237,6 +248,10 @@ func describeObject(e *Evaluator, object ids.UUID, q Query) *ObjectAccess {
 	}
 	if e.r.missing != "" {
 		out.Limits = append(out.Limits, e.r.missing)
+	}
+	if since, ok := e.Unconfirmed(); ok {
+		out.UnconfirmedSince = &since
+		out.Limits = append(out.Limits, unconfirmedSentence(since))
 	}
 	_, out.Everybody = e.Actors()
 	var all []Access
@@ -385,17 +400,18 @@ type PathInfo struct {
 
 // Explanation answers why one identity can or cannot reach an object.
 type Explanation struct {
-	Object    string         `json:"object_id"`
-	Path      string         `json:"path"`
-	Action    string         `json:"action"`
-	Principal PrincipalBrief `json:"principal"`
-	State     State          `json:"state" enum:"allowed,limited,possible,blocked,none"`
-	Summary   string         `json:"summary"`
-	Columns   []string       `json:"columns,omitempty"`
-	Paths     []PathInfo     `json:"paths"`
-	Denials   []PathInfo     `json:"denials"`
-	Fixes     []Fix          `json:"fixes" doc:"Single removals that end this access, those with the fewest side effects first"`
-	Limits    []string       `json:"limits"`
+	Object           string         `json:"object_id"`
+	Path             string         `json:"path"`
+	Action           string         `json:"action"`
+	Principal        PrincipalBrief `json:"principal"`
+	State            State          `json:"state" enum:"allowed,limited,possible,blocked,none"`
+	Summary          string         `json:"summary"`
+	Columns          []string       `json:"columns,omitempty"`
+	Paths            []PathInfo     `json:"paths"`
+	Denials          []PathInfo     `json:"denials"`
+	Fixes            []Fix          `json:"fixes" doc:"Single removals that end this access, those with the fewest side effects first"`
+	Limits           []string       `json:"limits"`
+	UnconfirmedSince *time.Time     `json:"unconfirmed_since,omitempty" doc:"The permissions here could not be confirmed since this time"`
 }
 
 // FixStep is one removal in a fix.
@@ -462,6 +478,10 @@ func (s *Service) Explain(ctx context.Context, p *authn.Principal, object, princ
 		}
 		if a.Missing != "" {
 			out.Limits = append(out.Limits, a.Missing)
+		}
+		if since, ok := e.Unconfirmed(); ok {
+			out.UnconfirmedSince = &since
+			out.Limits = append(out.Limits, unconfirmedSentence(since))
 		}
 		if len(a.Paths) > 0 {
 			out.Summary = who.Name + " " + e.words(a.Paths[0])

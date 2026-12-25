@@ -399,12 +399,15 @@ func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at tim
 	var grants []connector.Grant
 	refs := map[string]bool{}
 	objRefs := map[string]bool{}
+	var gaps []connector.Gap
 	for _, f := range facts {
 		switch {
 		case f.Principal != nil:
 			p := f.Principal
 			attrs := cleanMap(p.Attributes)
 			principals[p.Ref.ID] = prow{ID: ids.New().String(), ProviderID: p.Ref.ID, Kind: p.Kind, Name: clean(p.Name, 500), Email: clean(strings.ToLower(p.Email), 320), Enabled: p.Enabled, Attributes: attrs}
+		case f.Gap != nil:
+			gaps = append(gaps, *f.Gap)
 		case f.Membership != nil:
 			members = append(members, *f.Membership)
 			refs[f.Membership.Member], refs[f.Membership.Group] = true, true
@@ -559,7 +562,11 @@ func UpsertAccess(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at tim
 			return dangling, fmt.Errorf("store grants: %w", err)
 		}
 	}
-	return dangling, nil
+	unplaced, err := upsertGaps(ctx, tx, tenant, source, at, gaps)
+	if err != nil {
+		return dangling, err
+	}
+	return dangling + unplaced, nil
 }
 
 func idMap(ctx context.Context, tx db.Tx, table string, source ids.UUID, refs map[string]bool) (map[string]string, error) {
@@ -600,13 +607,21 @@ func FinishAccess(ctx context.Context, tx db.Tx, source ids.UUID, started time.T
 	if tag.RowsAffected() == 0 {
 		return 0, ErrSuperseded
 	}
+	// A gap that this read did not report is read again.
+	if _, err := tx.Exec(ctx, "UPDATE access_gaps SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2", source.String(), started); err != nil {
+		return 0, err
+	}
 	var n int64
 	for _, q := range []string{
-		"UPDATE grants SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",
-		"UPDATE memberships SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",
-		"UPDATE principals SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2",
+		`UPDATE grants SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2
+			AND NOT EXISTS (SELECT 1 FROM under WHERE under.id = grants.object_id)`,
+		`UPDATE memberships SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2
+			AND NOT EXISTS (SELECT 1 FROM held WHERE held.id = memberships.group_id AND (held.id IN (SELECT id FROM gapped)
+				OR EXISTS (SELECT 1 FROM principals p WHERE p.id = held.id AND p.last_seen_at < $2)))`,
+		`UPDATE principals SET ended_at = $2 WHERE source_id = $1 AND ended_at IS NULL AND last_seen_at < $2
+			AND NOT EXISTS (SELECT 1 FROM held WHERE held.id = principals.id)`,
 	} {
-		tag, err := tx.Exec(ctx, q, source.String(), started)
+		tag, err := tx.Exec(ctx, keptByGaps+q, source.String(), started)
 		if err != nil {
 			return n, err
 		}
@@ -615,15 +630,90 @@ func FinishAccess(ctx context.Context, tx db.Tx, source ids.UUID, started time.T
 	return n, nil
 }
 
+// keptByGaps finds what a read could not speak for, in the database, however
+// large the source is. under are the objects with a gap and everything inside
+// them. held are the principals that facts which stay still need: groups with
+// a gap, whoever has a grant under an object gap, and the members of each of
+// these that the read did not report again. $1 is the source and $2 the time of
+// the read.
+const keptByGaps = `WITH RECURSIVE under AS (
+		SELECT target_id AS id FROM access_gaps WHERE source_id = $1 AND ended_at IS NULL AND target_type = 'object'
+		UNION
+		SELECT o.id FROM objects o JOIN under u ON o.parent_id = u.id
+	), gapped AS (
+		SELECT target_id AS id FROM access_gaps WHERE source_id = $1 AND ended_at IS NULL AND target_type = 'group'
+	), held AS (
+		(SELECT id FROM gapped
+		 UNION
+		 SELECT g.principal_id FROM grants g JOIN under u ON g.object_id = u.id WHERE g.source_id = $1 AND g.ended_at IS NULL)
+		UNION
+		SELECT m.member_id FROM held h
+		JOIN principals p ON p.id = h.id
+		JOIN memberships m ON m.group_id = h.id AND m.source_id = $1 AND m.ended_at IS NULL
+		WHERE p.last_seen_at < $2 OR h.id IN (SELECT id FROM gapped)
+	)
+`
+
+// upsertGaps records what a read could not look into. A gap keeps the time it
+// was first met.
+func upsertGaps(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at time.Time, gaps []connector.Gap) (dangling int64, err error) {
+	objects, groups := map[string]string{}, map[string]string{} // provider ID to reason
+	for _, g := range gaps {
+		switch {
+		case g.Object != "":
+			objects[clean(g.Object, 2000)] = clean(g.Reason, 500)
+		case g.Group != "":
+			groups[clean(g.Group, 2000)] = clean(g.Reason, 500)
+		default:
+			dangling++
+		}
+	}
+	for _, x := range []struct {
+		table, kind string
+		list        map[string]string
+	}{{"objects", "object", objects}, {"principals", "group", groups}} {
+		if len(x.list) == 0 {
+			continue
+		}
+		var names, reasons, rows []string
+		for name, reason := range x.list {
+			names, reasons, rows = append(names, name), append(reasons, reason), append(rows, ids.New().String())
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO access_gaps AS a (tenant_id, id, source_id, target_type, target_id, reason, first_seen_at, last_seen_at)
+			SELECT $1, i.id, $2, $7, t.id, i.reason, $6, $6 FROM unnest($3::text[], $4::text[], $5::uuid[]) AS i(name, reason, id)
+			JOIN `+x.table+` t ON t.source_id = $2 AND t.provider_id = i.name
+			ON CONFLICT (tenant_id, source_id, target_type, target_id) WHERE ended_at IS NULL
+			DO UPDATE SET last_seen_at = GREATEST(a.last_seen_at, EXCLUDED.last_seen_at), reason = EXCLUDED.reason`,
+			tenant.String(), source.String(), names, reasons, rows, at, x.kind)
+		if err != nil {
+			return dangling, fmt.Errorf("store access gaps: %w", err)
+		}
+		dangling += int64(len(x.list)) - tag.RowsAffected()
+	}
+	return dangling, nil
+}
+
 // FinishObjectAccess ends the permissions on some objects that a fresh look at
-// these objects did not see. What is known about everything else stays.
+// these objects did not see. What is known about everything else stays, and so
+// does what is under an object that this look reported a gap for. A gap on an
+// object with nothing inside is closed by reading it; one on a container waits
+// for a complete read, which alone speaks for what is inside.
 func FinishObjectAccess(ctx context.Context, tx db.Tx, source ids.UUID, objects []connector.Ref, started time.Time) error {
 	list := make([]string, len(objects))
 	for i, o := range objects {
 		list[i] = o.ID
 	}
-	_, err := tx.Exec(ctx, `UPDATE grants g SET ended_at = $3 FROM objects o WHERE o.id = g.object_id AND o.source_id = $1 AND o.provider_id = ANY($2)
-		AND g.source_id = $1 AND g.ended_at IS NULL AND g.last_seen_at < $3`, source.String(), list, started)
+	if _, err := tx.Exec(ctx, `UPDATE access_gaps a SET ended_at = $3 FROM objects o WHERE a.target_type = 'object' AND o.id = a.target_id AND o.source_id = $1 AND o.provider_id = ANY($2)
+		AND a.source_id = $1 AND a.ended_at IS NULL AND a.last_seen_at < $3 AND NOT EXISTS (SELECT 1 FROM objects c WHERE c.parent_id = o.id)`, source.String(), list, started); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `WITH RECURSIVE under AS (
+			SELECT target_id AS id FROM access_gaps WHERE source_id = $1 AND ended_at IS NULL AND target_type = 'object' AND last_seen_at >= $3
+			UNION
+			SELECT o.id FROM objects o JOIN under u ON o.parent_id = u.id
+		)
+		UPDATE grants g SET ended_at = $3 FROM objects o WHERE o.id = g.object_id AND o.source_id = $1 AND o.provider_id = ANY($2)
+		AND g.source_id = $1 AND g.ended_at IS NULL AND g.last_seen_at < $3 AND NOT EXISTS (SELECT 1 FROM under WHERE under.id = o.id)`, source.String(), list, started)
 	return err
 }
 

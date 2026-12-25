@@ -220,10 +220,11 @@ type ObjectAccessReader interface {
 // ErrCursorExpired means the provider no longer accepts a delta cursor.
 var ErrCursorExpired = errors.New("connector: change cursor expired")
 
-// ErrIncomplete means a read emitted valid facts but could not cover everything
-// in scope, for example a group whose member list stopped at a server limit.
-// The caller keeps what was emitted, reports the gap, and must not conclude
-// from the absence of a fact that it no longer exists.
+// ErrIncomplete means a read emitted valid facts but broke off, so that what is
+// missing cannot be named. The caller keeps what was emitted and must not
+// conclude from the absence of a fact that it no longer exists. A read that
+// only could not look into some containers or groups reports a Gap for each and
+// returns no error.
 var ErrIncomplete = errors.New("connector: collection incomplete")
 
 // ErrDenied wraps provider refusals so callers can tell a permission problem
@@ -351,11 +352,22 @@ type ObjectVersion struct {
 	MediaType string
 }
 
+// Gap says that permissions could not be read: those of one object with
+// everything inside it, or the members of one group. What was known there stays,
+// is shown as unconfirmed and is not ended by the read. Exactly one of Object
+// and Group is set.
+type Gap struct {
+	Object string `json:"object,omitempty"` // object ID
+	Group  string `json:"group,omitempty"`  // principal ID, reported before the gap
+	Reason string `json:"reason"`           // safe text without provider messages or values
+}
+
 // AccessFact is one identity or permission statement. Exactly one field is set.
 type AccessFact struct {
 	Principal  *Principal  `json:"principal,omitempty"`
 	Membership *Membership `json:"membership,omitempty"`
 	Grant      *Grant      `json:"grant,omitempty"`
+	Gap        *Gap        `json:"gap,omitempty"`
 }
 
 // MembersUnknown is the value of the attribute "members" of a group or role

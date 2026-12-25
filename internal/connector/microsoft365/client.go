@@ -51,6 +51,10 @@ type session struct {
 	cred credential
 	hc   *cloudhttp.Client
 	tok  cloudhttp.Cached
+	// sharePoint signs in to the SharePoint REST interface, which takes a
+	// token of its own.
+	sharePoint cloudhttp.Cached
+	people0    *directory
 }
 
 var retryBase = 500 * time.Millisecond
@@ -59,8 +63,17 @@ func newSession(cfg connector.Config, set *settings, cred credential) *session {
 	hc := cloudhttp.New(cfg.Net.Transport(), cfg.Budget, defaultConcurrency, defaultRPS)
 	hc.RetryBase = retryBase
 	s := &session{cfg: cfg, set: set, cred: cred, hc: hc}
-	s.tok.Fetch = s.fetchToken
+	s.signIn()
 	return s
+}
+
+func (s *session) signIn() {
+	s.tok.Fetch = func(ctx context.Context) (cloudhttp.Token, error) {
+		return s.fetchToken(ctx, s.set.graph.String()+"/.default")
+	}
+	s.sharePoint.Fetch = func(ctx context.Context) (cloudhttp.Token, error) {
+		return s.fetchToken(ctx, s.set.downloads[0].String()+"/.default")
+	}
 }
 
 func (s *session) Close() error { s.hc.Close(); return nil }
@@ -82,9 +95,9 @@ func (s *session) secret(ctx context.Context, key string) (string, error) {
 
 // fetchToken uses the client credentials grant. Secrets are resolved here, at
 // the moment of use, and not kept.
-func (s *session) fetchToken(ctx context.Context) (cloudhttp.Token, error) {
+func (s *session) fetchToken(ctx context.Context, scope string) (cloudhttp.Token, error) {
 	endpoint := s.set.login.String() + "/" + s.set.tenant + "/oauth2/v2.0/token"
-	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {s.cred.clientID}, "scope": {s.set.graph.String() + "/.default"}}
+	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {s.cred.clientID}, "scope": {scope}}
 	const assertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 	switch s.cred.mode {
 	case ModeSecret:

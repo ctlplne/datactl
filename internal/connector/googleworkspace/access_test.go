@@ -2,7 +2,6 @@ package googleworkspace
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,6 +18,17 @@ type collected struct {
 	principals  map[string]connector.Principal
 	memberships []connector.Membership
 	grants      []connector.Grant
+	gaps        []connector.Gap
+}
+
+// gap finds the reason given for an object or a group, or "".
+func (c collected) gap(id string) string {
+	for _, g := range c.gaps {
+		if g.Object == id || g.Group == id {
+			return g.Reason
+		}
+	}
+	return ""
 }
 
 func readFacts(t *testing.T, s *session) (collected, error) {
@@ -33,6 +43,13 @@ func readFacts(t *testing.T, s *session) (collected, error) {
 			c.principals[a.Principal.Ref.ID] = *a.Principal
 		case a.Membership != nil:
 			c.memberships = append(c.memberships, *a.Membership)
+		case a.Gap != nil:
+			if a.Gap.Group != "" {
+				if _, known := c.principals[a.Gap.Group]; !known {
+					t.Errorf("a gap before its group %s", a.Gap.Group)
+				}
+			}
+			c.gaps = append(c.gaps, *a.Gap)
 		default:
 			c.grants = append(c.grants, *a.Grant)
 		}
@@ -212,27 +229,31 @@ func TestGroupsAndPermissionsThatCannotBeReadAreReported(t *testing.T) {
 	f.delegated[scanSA] = slices.DeleteFunc(slices.Clone(readScopes), func(s string) bool { return s == scopeMembers })
 	s := open(t, f, map[string]string{"shared_drives": "false"})
 	c, err := readFacts(t, s)
-	if !errors.Is(err, ErrDelegation) {
-		t.Fatalf("%v", err)
+	if err != nil || c.gap("gws:group:finance@example.test") == "" {
+		t.Fatalf("%v %+v", err, c.gaps)
 	}
 	if p := c.principals["gws:group:finance@example.test"]; p.Attributes["members"] != connector.MembersUnknown {
 		t.Fatalf("%+v", p)
 	}
 	f2 := estate(t)
 	s2 := open(t, f2, map[string]string{"max_permission_reads": "0"})
-	_, err = readFacts(t, s2)
-	if !errors.Is(err, connector.ErrIncomplete) || !strings.Contains(err.Error(), "max_permission_reads") {
-		t.Fatalf("%v", err)
+	c, err = readFacts(t, s2)
+	if err != nil || !slices.ContainsFunc(c.gaps, func(g connector.Gap) bool {
+		return strings.Contains(g.Reason, "max_permission_reads") && strings.Contains(g.Object, "/file/")
+	}) {
+		t.Fatalf("%v %+v", err, c.gaps)
 	}
 }
 
-// An account that cannot be read leaves the collection incomplete, so that
-// nothing is ended because it was not seen.
-func TestASuspendedAccountMakesTheCollectionIncomplete(t *testing.T) {
+// An account that cannot be read is a gap over what is its own: nothing of it
+// is ended because it was not seen, and everything else is read as usual.
+func TestASuspendedAccountIsAGapAndNotAnIncompleteCollection(t *testing.T) {
 	f := estate(t)
 	c, err := readFacts(t, open(t, f, nil))
-	if !errors.Is(err, connector.ErrIncomplete) || !strings.Contains(err.Error(), "suspended") {
-		t.Fatalf("%v", err)
+	if err != nil || !slices.ContainsFunc(c.gaps, func(g connector.Gap) bool {
+		return strings.Contains(g.Object, "eve@example.test") && strings.Contains(g.Reason, "suspended")
+	}) {
+		t.Fatalf("%v %+v", err, c.gaps)
 	}
 	if len(c.grants) == 0 {
 		t.Fatal("the facts of everybody else are missing")
@@ -244,8 +265,8 @@ func TestASuspendedAccountMakesTheCollectionIncomplete(t *testing.T) {
 }
 
 // The permissions of single items: every one that is set, principals before the
-// grants that name them, the same facts as a complete collection gives, and
-// ErrIncomplete for what cannot be read, after the rest.
+// grants that name them, the same facts as a complete collection gives, and a
+// gap for what cannot be read.
 func TestReadObjectAccessReportsEveryPermissionOfTheItems(t *testing.T) {
 	f := estate(t)
 	s := open(t, f, map[string]string{"mail": MailMetadata, "exclude_users": "eve@example.test"})
@@ -265,6 +286,8 @@ func TestReadObjectAccessReportsEveryPermissionOfTheItems(t *testing.T) {
 		c := collected{principals: map[string]connector.Principal{}}
 		err := open(t, f, map[string]string{"mail": MailMetadata, "exclude_users": "eve@example.test"}).ReadObjectAccess(context.Background(), refs, func(a connector.AccessFact) error {
 			switch {
+			case a.Gap != nil:
+				c.gaps = append(c.gaps, *a.Gap)
 			case a.Principal != nil:
 				c.principals[a.Principal.Ref.ID] = *a.Principal
 			case a.Membership != nil:
@@ -311,7 +334,7 @@ func TestReadObjectAccessReportsEveryPermissionOfTheItems(t *testing.T) {
 		t.Errorf("the group on the file has no members: %+v", got.memberships)
 	}
 	rest, err := read([]connector.Ref{{ID: "gws://C0test/file/nothere", Account: "ana@example.test"}, items[0], {ID: "gws://C0test/file/f9", Account: "eve@example.test"}})
-	if !errors.Is(err, connector.ErrIncomplete) || len(rest.grants) == 0 {
-		t.Fatalf("%v, %d grants", err, len(rest.grants))
+	if err != nil || len(rest.grants) == 0 || rest.gap("gws://C0test/file/f9") == "" {
+		t.Fatalf("%v, %d grants, gaps %+v", err, len(rest.grants), rest.gaps)
 	}
 }

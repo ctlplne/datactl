@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/crypto"
 )
 
 // changeRef names one permission at the place that holds it. A link is named
@@ -57,25 +58,100 @@ type collector struct {
 	ctx        context.Context
 	emit       func(connector.AccessFact) error
 	seen       map[string]bool // principals, memberships and permissions already emitted
-	members    map[string]bool // lower-case mail addresses of members, not guests
-	gaps       map[string]int  // why something could not be read, and how often
+	dir        *directory
+	broken     []string          // what broke off for the whole tenant
+	webs       map[string]string // site ID to the web address of the site
 	permReads  int
 	groupCount int
 }
 
-func (c *collector) gap(why string) { c.gaps[why]++ }
+// closed reports an object whose permissions could not be read. What was known
+// about it and about everything inside it stays.
+func (c *collector) closed(object, why string) error {
+	return c.emit(connector.AccessFact{Gap: &connector.Gap{Object: object, Reason: why}})
+}
+
+// unlisted reports a group whose members could not be read. The group has been
+// emitted before.
+func (c *collector) unlisted(group, why string) error {
+	return c.emit(connector.AccessFact{Gap: &connector.Gap{Group: group, Reason: why}})
+}
+
+// directory is what the tenant says about people: every user and the three
+// audiences. A read of everything reports all of them, a read of single objects
+// only those that something names, with the same attributes.
+type directory struct {
+	principals map[string]connector.Principal // by principal ID
+	byUPN      map[string]string              // lower-case user principal name to principal ID
+	members    map[string]bool                // lower-case mail addresses of members, not guests
+	listed     bool                           // false when the users could not be read
+}
+
+func (s *session) directory(ctx context.Context) (*directory, error) {
+	d := &directory{principals: map[string]connector.Principal{}, byUPN: map[string]string{}, members: map[string]bool{}, listed: true}
+	for _, p := range []connector.Principal{
+		{Ref: ref(whoAnonymous), Kind: "anonymous", Name: "Anyone with the link", Attributes: map[string]string{"outside": "true"}},
+		{Ref: ref(whoOrganization), Kind: "everyone", Name: "Everyone in the organisation, guests included"},
+		{Ref: ref(whoInternal), Kind: "everyone", Name: "Everyone except external users", Attributes: map[string]string{"excludes_outside": "true"}},
+	} {
+		d.principals[p.Ref.ID] = p
+	}
+	_, err := each(ctx, s, "list users", s.url(url.Values{"$select": {userSelect}, "$top": {"999"}}, "users"), nil, func(u user) error {
+		attrs := map[string]string{"upn": u.UPN}
+		if u.Type == "Guest" {
+			attrs["outside"] = "true"
+		} else {
+			for _, m := range []string{u.Mail, u.UPN} {
+				d.members[strings.ToLower(m)] = true
+			}
+		}
+		id := "m365:user:" + u.ID
+		d.byUPN[strings.ToLower(u.UPN)] = id
+		d.principals[id] = connector.Principal{Ref: ref(id), Kind: "user", Name: u.Name, Email: u.Mail, Enabled: u.Enabled, Attributes: attrs}
+		if len(d.principals) > 1_000_000 {
+			return errors.New("microsoft365: the directory has more users than this connector holds")
+		}
+		return nil
+	})
+	if err != nil {
+		if _, _, err := refused(err); err != nil {
+			return nil, err
+		}
+		d.listed = false
+	}
+	return d, nil
+}
+
+// known emits a principal of the directory when it is one.
+func (c *collector) known(id string) (bool, error) {
+	p, ok := c.dir.principals[id]
+	if !ok {
+		return false, nil
+	}
+	return true, c.principal(p)
+}
 
 // ReadAccess emits who can reach drives, files, sites, lists, channels and
-// mailboxes, and why.
+// mailboxes, and why. What one container or group does not let it read is
+// reported as a gap; only what broke off for the whole tenant makes the read
+// incomplete.
 //
 // Every permission is one group, with its holders in a second group that is its
 // only member. The one membership between the two is what a change removes, so
 // that the plan shows everybody who loses access through it, on the item and on
 // everything that inherits from it.
 func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit func(connector.AccessFact) error) error {
-	c := &collector{s: s, ctx: ctx, emit: emit, seen: map[string]bool{}, members: map[string]bool{}, gaps: map[string]int{}}
-	if err := c.directory(); err != nil {
+	c, err := s.collector(ctx, emit)
+	if err != nil {
 		return err
+	}
+	if !c.dir.listed {
+		c.broken = append(c.broken, "the users of the directory could not be listed, so guests are not told from members")
+	}
+	for _, id := range slices.Sorted(maps.Keys(c.dir.principals)) {
+		if err := c.principal(c.dir.principals[id]); err != nil {
+			return err
+		}
 	}
 	if s.set.sharepoint {
 		sites, err := s.siteList(ctx)
@@ -89,31 +165,8 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		}
 	}
 	if s.set.onedrive {
-		people, err := s.people(ctx)
-		if err != nil {
+		if err := c.oneDrives(scope); err != nil {
 			return err
-		}
-		for _, u := range people {
-			drives, err := all[drive](ctx, s, "list drives", s.url(nil, "users", u.ID, "drives"))
-			if errors.Is(err, connector.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				if _, _, err := refused(err); err != nil {
-					return err
-				}
-				c.gap("the OneDrive of a user could not be read")
-				continue
-			}
-			for _, d := range drives {
-				path := "onedrive/" + label(u.UPN)
-				if len(drives) > 1 {
-					path += "/" + label(d.Name)
-				}
-				if err := c.drive(d.ID, "user-"+u.ID, path, scope); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	if s.set.teams {
@@ -126,12 +179,62 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 			return err
 		}
 	}
-	if len(c.gaps) > 0 {
-		var why []string
-		for _, k := range slices.Sorted(maps.Keys(c.gaps)) {
-			why = append(why, fmt.Sprintf("%s (%d)", k, c.gaps[k]))
+	if len(c.broken) > 0 {
+		return fmt.Errorf("%w: %s", connector.ErrIncomplete, strings.Join(c.broken, "; "))
+	}
+	return nil
+}
+
+func (s *session) collector(ctx context.Context, emit func(connector.AccessFact) error) (*collector, error) {
+	d, err := s.cachedDirectory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &collector{s: s, ctx: ctx, emit: emit, seen: map[string]bool{}, dir: d, webs: map[string]string{}}, nil
+}
+
+// cachedDirectory reads the people once per session: a scan of changes asks
+// about objects in many small parts.
+func (s *session) cachedDirectory(ctx context.Context) (*directory, error) {
+	if s.people0 != nil {
+		return s.people0, nil
+	}
+	d, err := s.directory(ctx)
+	if err == nil {
+		s.people0 = d
+	}
+	return d, err
+}
+
+func (c *collector) oneDrives(scope connector.Scope) error {
+	s := c.s
+	people, err := s.people(c.ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range people {
+		p := "onedrive/" + label(u.UPN)
+		if !scope.MayContain(p) {
+			continue
 		}
-		return fmt.Errorf("%w: %s", connector.ErrIncomplete, strings.Join(why, "; "))
+		drives, err := all[drive](c.ctx, s, "list drives", s.url(nil, "users", u.ID, "drives"))
+		if errors.Is(err, connector.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			if _, _, err := refused(err); err != nil {
+				return err
+			}
+			if err := c.closed(s.id("onedrive", u.ID), "the drives of the user could not be listed"); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, d := range drives {
+			if err := c.drive(d.ID, "user-"+u.ID, p+"/"+label(d.Name), scope); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -162,49 +265,19 @@ func (c *collector) grant(g connector.Grant) error {
 
 func ref(id string) connector.Ref { return connector.Ref{ID: id} }
 
-// directory emits the people of the tenant and the three audiences.
-func (c *collector) directory() error {
-	for _, p := range []connector.Principal{
-		{Ref: ref(whoAnonymous), Kind: "anonymous", Name: "Anyone with the link", Attributes: map[string]string{"outside": "true"}},
-		{Ref: ref(whoOrganization), Kind: "everyone", Name: "Everyone in the organisation, guests included"},
-		{Ref: ref(whoInternal), Kind: "everyone", Name: "Everyone except external users", Attributes: map[string]string{"excludes_outside": "true"}},
-	} {
-		if err := c.principal(p); err != nil {
-			return err
-		}
-	}
-	_, err := each(c.ctx, c.s, "list users", c.s.url(url.Values{"$select": {userSelect}, "$top": {"999"}}, "users"), nil, func(u user) error {
-		attrs := map[string]string{"upn": u.UPN}
-		if u.Type == "Guest" {
-			attrs["outside"] = "true"
-		} else {
-			for _, m := range []string{u.Mail, u.UPN} {
-				c.members[strings.ToLower(m)] = true
-			}
-		}
-		return c.principal(connector.Principal{Ref: ref("m365:user:" + u.ID), Kind: "user", Name: u.Name, Email: u.Mail, Enabled: u.Enabled, Attributes: attrs})
-	})
-	if err != nil {
-		if _, _, err := refused(err); err != nil {
-			return err
-		}
-		c.gap("the users of the directory could not be listed, so guests are not told from members")
-	}
-	return nil
-}
-
 // person returns the principal of a grantee, emitting it and, for a group,
 // everybody in it.
 func (c *collector) person(g grantee) (string, error) {
 	switch g.kind {
-	case "anonymous":
-		return whoAnonymous, nil
-	case "organization":
-		return whoOrganization, nil
-	case "internal":
-		return whoInternal, nil
+	case "anonymous", "organization", "internal":
+		id := "m365:" + g.kind
+		_, err := c.known(id)
+		return id, err
 	case "user":
 		id := "m365:user:" + g.id
+		if ok, err := c.known(id); ok {
+			return id, err
+		}
 		return id, c.principal(connector.Principal{Ref: ref(id), Kind: "user", Name: g.name, Attributes: map[string]string{"directory": "unknown"}})
 	case "group":
 		return c.group(g.id, g.name)
@@ -214,14 +287,12 @@ func (c *collector) person(g grantee) (string, error) {
 	case "invite":
 		id := "m365:invite:" + g.id
 		attrs := map[string]string{"invitation": "pending"}
-		if !c.members[g.id] {
+		if !c.dir.members[g.id] {
 			attrs["outside"] = "true"
 		}
 		return id, c.principal(connector.Principal{Ref: ref(id), Kind: "external", Name: g.name, Email: g.id, Attributes: attrs})
 	case "sitegroup":
-		id := "m365:sitegroup:" + g.id
-		return id, c.principal(connector.Principal{Ref: ref(id), Kind: "group", Name: g.name,
-			Attributes: map[string]string{"members": connector.MembersUnknown, "source": "SharePoint group or claim of the site; Microsoft Graph does not list its members"}})
+		return c.siteGroup(g)
 	}
 	id := "m365:unnamed:" + g.id
 	return id, c.principal(connector.Principal{Ref: ref(id), Kind: "group", Name: g.name, Attributes: map[string]string{"members": connector.MembersUnknown}})
@@ -249,6 +320,7 @@ func (c *collector) group(id, name string) (string, error) {
 	if c.seen[pid] {
 		return pid, nil
 	}
+	why := ""
 	if c.groupCount++; c.groupCount > maxGroups {
 		return "", errors.New("microsoft365: more groups than this connector reads")
 	}
@@ -268,16 +340,22 @@ func (c *collector) group(id, name string) (string, error) {
 		if _, _, err := refused(err); err != nil {
 			return "", err
 		}
-		p.Attributes["members"] = connector.MembersUnknown
-		c.gap("the members of a group could not be read")
+		why = "the members of the group could not be read"
 	case info.Visibility == "HiddenMembership" && len(members) == 0:
 		// Without Member.Read.Hidden the list of such a group is not to be
 		// trusted to be empty.
+		why = "the group has hidden membership"
+	}
+	if why != "" {
 		p.Attributes["members"] = connector.MembersUnknown
-		c.gap("the members of a group with hidden membership are not shown")
 	}
 	if err := c.principal(p); err != nil {
 		return "", err
+	}
+	if why != "" {
+		if err := c.unlisted(pid, why); err != nil {
+			return "", err
+		}
 	}
 	for _, m := range members {
 		var mid string
@@ -286,11 +364,15 @@ func (c *collector) group(id, name string) (string, error) {
 		case "#microsoft.graph.group":
 			mid, err = c.group(m.ID, m.Name)
 		case "#microsoft.graph.user":
+			mid = "m365:user:" + m.ID
+			if ok, kerr := c.known(mid); ok {
+				err = kerr
+				break
+			}
 			attrs := map[string]string{}
 			if m.UserType == "Guest" {
 				attrs["outside"] = "true"
 			}
-			mid = "m365:user:" + m.ID
 			err = c.principal(connector.Principal{Ref: ref(mid), Kind: "user", Name: m.Name, Attributes: attrs})
 		default:
 			mid = "m365:member:" + m.ID
@@ -321,43 +403,52 @@ func (c *collector) site(x siteEntry, scope connector.Scope) error {
 	if !scope.MayContain(p) {
 		return nil
 	}
+	object := s.id("site", x.key)
 	name := "People with access to the site " + x.DisplayName
-	if err := c.unknown(s.id("site", x.ID), "site:"+x.ID, name); err != nil {
+	if err := c.unknown(object, "site:"+x.key, name); err != nil {
 		return err
 	}
 	if x.state != "" {
-		c.gap("a site could not be read")
-		return nil
+		return c.closed(object, "the site could not be read")
 	}
+	c.webs[x.ID] = x.WebURL
+	if s.set.siteGroups {
+		if err := c.admins(x, object); err != nil {
+			return err
+		}
+	}
+	why := ""
 	drives, err := all[drive](c.ctx, s, "list drives", s.url(nil, "sites", x.ID, "drives"))
 	if err != nil {
 		if _, _, err := refused(err); err != nil {
 			return err
 		}
-		c.gap("the libraries of a site could not be listed")
+		why = "the libraries of the site could not be listed"
 	}
 	for _, d := range drives {
 		if err := c.drive(d.ID, x.ID, p+"/"+label(d.Name), scope); err != nil {
 			return err
 		}
 	}
-	if !s.set.lists {
-		return nil
-	}
-	lists, err := all[list](c.ctx, s, "list lists", s.url(url.Values{"$select": {"id,displayName,list"}}, "sites", x.ID, "lists"))
-	if err != nil {
-		if _, _, err := refused(err); err != nil {
-			return err
-		}
-		c.gap("the lists of a site could not be listed")
-	}
-	for _, l := range lists {
-		if ok, _ := scope.Match(p + "/lists/" + label(l.DisplayName)); ok && !l.List.Hidden && l.List.Template != "documentLibrary" {
-			// Graph v1.0 has no permissions of lists.
-			if err := c.unknown(s.id("list", x.ID, l.ID), "site:"+x.ID, name); err != nil {
+	if s.set.lists {
+		lists, err := all[list](c.ctx, s, "list lists", s.url(url.Values{"$select": {"id,displayName,list"}}, "sites", x.ID, "lists"))
+		if err != nil {
+			if _, _, err := refused(err); err != nil {
 				return err
 			}
+			why = "the lists of the site could not be listed"
 		}
+		for _, l := range lists {
+			if ok, _ := scope.Match(p + "/lists/" + label(l.DisplayName)); ok && !l.List.Hidden && l.List.Template != "documentLibrary" {
+				// Graph v1.0 has no permissions of lists.
+				if err := c.unknown(s.id("list", x.ID, l.ID), "site:"+x.key, name); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if why != "" {
+		return c.closed(object, why)
 	}
 	return nil
 }
@@ -408,8 +499,11 @@ func (c *collector) drive(driveID, siteID, root string, scope connector.Scope) e
 			if _, _, err := refused(err); err != nil {
 				return err
 			}
-			c.gap("a drive could not be read")
-			return c.unknown(s.id("drive", siteID, driveID), "drive:"+driveID, "Readers of a drive that could not be read")
+			object := s.id("drive", siteID, driveID)
+			if err := c.closed(object, "the drive could not be read"); err != nil {
+				return err
+			}
+			return c.unknown(object, "drive:"+driveID, "Readers of a drive that could not be read")
 		}
 		items, err := tree.order(c.ctx, pg.Value)
 		if err != nil {
@@ -460,7 +554,9 @@ func (c *collector) drive(driveID, siteID, root string, scope connector.Scope) e
 			continue
 		}
 		if c.permReads >= s.set.maxPerm {
-			c.gap("max_permission_reads was reached before all items were read")
+			if err := c.closed(object, "max_permission_reads was reached before the item was read"); err != nil {
+				return err
+			}
 			if err := c.unknown(object, "unread", "Readers that were not read"); err != nil {
 				return err
 			}
@@ -476,10 +572,9 @@ func (c *collector) drive(driveID, siteID, root string, scope connector.Scope) e
 				return err
 			}
 		}
+		// Every item has at least the permissions of its site.
 		if err != nil || len(perms) == 0 {
-			// Every item has at least the permissions of its site.
-			c.gap("the permissions of an item could not be read")
-			if err := c.unknown(object, "item", "Readers that could not be read"); err != nil {
+			if err := c.unreadable(object); err != nil {
 				return err
 			}
 			continue
@@ -488,39 +583,60 @@ func (c *collector) drive(driveID, siteID, root string, scope connector.Scope) e
 		if n.root {
 			up = nil
 		}
-		inherits := up.same(perms)
-		mine := held{}
-		for i := range perms {
-			perm := &perms[i]
-			sig := perm.signature()
-			holder := n
-			origin, shared := up[sig]
-			if inherits {
-				holder = origin
-			}
-			if in := perm.Inherited; in != nil && in.ID != "" && in.ID != n.id {
-				// Where the provider does say, it is believed.
-				origin, shared = node{id: in.ID, path: "a folder above"}, true
-				holder = origin
-			}
-			mine[sig] = holder
-			// Two grants that are the same cannot be told apart, so neither is
-			// offered for removal.
-			twins := 0
-			for j := range perms {
-				if newChangeRef(driveID, n.id, perm).names(&perms[j]) {
-					twins++
-				}
-			}
-			if err := c.permission(perm, driveID, siteID, holder, object, origin, shared, twins > 1); err != nil {
-				return err
-			}
+		mine, err := c.node(driveID, siteID, n, up, perms, object)
+		if err != nil {
+			return err
 		}
 		if n.folder || n.root {
 			passes[n.id] = mine
 		}
 	}
 	return nil
+}
+
+func (c *collector) unreadable(object string) error {
+	if err := c.closed(object, "the permissions of the item could not be read"); err != nil {
+		return err
+	}
+	return c.unknown(object, "item", "Readers that could not be read")
+}
+
+// node works out which of an item's permissions are its own and which its
+// folder's, and returns what it passes on. It emits them when object is not
+// empty.
+func (c *collector) node(driveID, siteID string, n node, up held, perms []permission, object string) (held, error) {
+	inherits := up.same(perms)
+	mine := held{}
+	for i := range perms {
+		perm := &perms[i]
+		sig := perm.signature()
+		holder := n
+		origin, shared := up[sig]
+		if inherits {
+			holder = origin
+		}
+		if in := perm.Inherited; in != nil && in.ID != "" && in.ID != n.id {
+			// Where the provider does say, it is believed.
+			origin, shared = node{id: in.ID, path: "a folder above"}, true
+			holder = origin
+		}
+		mine[sig] = holder
+		if object == "" {
+			continue
+		}
+		// Two grants that are the same cannot be told apart, so neither is
+		// offered for removal.
+		twins := 0
+		for j := range perms {
+			if newChangeRef(driveID, n.id, perm).names(&perms[j]) {
+				twins++
+			}
+		}
+		if err := c.permission(perm, driveID, siteID, holder, object, origin, shared, twins > 1); err != nil {
+			return nil, err
+		}
+	}
+	return mine, nil
 }
 
 // permission emits one permission of an item: the group and holders of the
@@ -531,7 +647,13 @@ func (c *collector) permission(perm *permission, driveID, siteID string, holder 
 	if existing {
 		return nil // a link to what people can reach anyway
 	}
-	key := driveID + ":" + holder.id + ":" + perm.ID
+	// A permission whose holders change is another group, so that a read of the
+	// objects alone ends what the earlier holders had through it.
+	keys := make([]string, len(who))
+	for i := range who {
+		keys[i] = who[i].key()
+	}
+	key := driveID + ":" + holder.id + ":" + perm.ID + ":" + strings.TrimPrefix(crypto.Digest([]byte(strings.Join(keys, "\x00"))), "sha256:")[:16]
 	group, holders := "m365:perm:"+key, "m365:holders:"+key
 	if !c.seen[group] {
 		name := capital(perm.describe())
@@ -633,7 +755,9 @@ func (c *collector) teams(scope connector.Scope) error {
 			if _, _, err := refused(err); err != nil {
 				return err
 			}
-			c.gap("the channels of a team could not be listed")
+			if err := c.closed(s.id("team", t.ID), "the channels of the team could not be listed"); err != nil {
+				return err
+			}
 		}
 		for _, ch := range channels {
 			if !scope.MayContain(p + "/" + label(ch.Name)) {
@@ -661,15 +785,18 @@ func (c *collector) teams(scope connector.Scope) error {
 func (c *collector) channelMembers(t team, ch channel, group string) error {
 	members, err := all[conversationMember](c.ctx, c.s, "list channel members", c.s.url(nil, "teams", t.ID, "channels", ch.ID, "allMembers"))
 	p := connector.Principal{Ref: ref(group), Kind: "group", Name: "Members of the " + ch.Type + " channel " + ch.Name, Attributes: map[string]string{}}
+	unread := false
 	if err != nil {
 		if _, _, err := refused(err); err != nil {
 			return err
 		}
-		p.Attributes["members"] = connector.MembersUnknown
-		c.gap("the members of a channel could not be read")
+		p.Attributes["members"], unread = connector.MembersUnknown, true
 	}
 	if err := c.principal(p); err != nil {
 		return err
+	}
+	if unread {
+		return c.unlisted(group, "the members of the channel could not be read")
 	}
 	for _, m := range members {
 		if m.UserID == "" {
@@ -680,8 +807,14 @@ func (c *collector) channelMembers(t team, ch channel, group string) error {
 			attrs["outside"] = "true"
 		}
 		id := "m365:user:" + m.UserID
-		if err := c.principal(connector.Principal{Ref: ref(id), Kind: "user", Name: m.Name, Email: m.Email, Attributes: attrs}); err != nil {
+		ok, err := c.known(id)
+		if err != nil {
 			return err
+		}
+		if !ok {
+			if err := c.principal(connector.Principal{Ref: ref(id), Kind: "user", Name: m.Name, Email: m.Email, Attributes: attrs}); err != nil {
+				return err
+			}
 		}
 		if err := c.membership(connector.Membership{Member: id, Group: group}); err != nil {
 			return err
@@ -708,10 +841,17 @@ func (c *collector) mailboxes(scope connector.Scope) error {
 			if _, _, err := refused(err); err != nil {
 				return err
 			}
+			if err := c.closed(c.s.id("mailbox", u.ID), "the mailbox could not be read"); err != nil {
+				return err
+			}
 		}
 		id := "m365:user:" + u.ID
-		if err := c.principal(connector.Principal{Ref: ref(id), Kind: "user", Name: u.Name, Email: u.Mail, Enabled: u.Enabled}); err != nil {
+		if ok, err := c.known(id); err != nil {
 			return err
+		} else if !ok {
+			if err := c.principal(connector.Principal{Ref: ref(id), Kind: "user", Name: u.Name, Email: u.Mail, Enabled: u.Enabled}); err != nil {
+				return err
+			}
 		}
 		if err := c.grant(connector.Grant{Resource: c.s.id("mailbox", u.ID), Principal: id, Actions: []string{"delete", "list", "read", "write"}, Native: "mailbox owner",
 			Attributes: map[string]string{"scope": "tree"}}); err != nil {

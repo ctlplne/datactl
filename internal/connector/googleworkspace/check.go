@@ -89,7 +89,7 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 		rep.Properties["people_in_scope"] = fmt.Sprint(len(users))
 		if dir, derr := s.directoryUsers(ctx); derr == nil {
 			if n := len(s.unreadable(dir)); n > 0 {
-				rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d named accounts cannot be read (suspended, archived or unknown). While they are in scope a complete read of permissions is incomplete and ends nothing; list them in exclude_users to accept that", n))
+				rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d named accounts cannot be read (suspended, archived or unknown). While they are in scope, the permissions of what is theirs stay as they were last known and are shown as unconfirmed; list them in exclude_users to accept that", n))
 			}
 		}
 		person := func(base, path, scope string, q url.Values) func(context.Context) error {

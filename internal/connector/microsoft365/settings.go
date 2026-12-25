@@ -71,6 +71,7 @@ var descriptor = connector.Descriptor{
 		{Key: "federated_token_file", Binds: true, Host: connector.HostCredential, Title: "Federated token file", Help: "Absolute path on the server of the projected service account token, for workload_identity."},
 		{Key: "sites", Title: "Sites", Help: "Site IDs or host:/sites/name, one per line or separated by spaces. Empty lists every site of the tenant, which needs Sites.Read.All. Required with Sites.Selected."},
 		{Key: "sharepoint", Title: "Read SharePoint", Options: []string{"true", "false"}, Default: "true"},
+		{Key: "site_groups", Title: "Read site groups and administrators", Options: []string{"true", "false"}, Default: "false", Help: "Uses the SharePoint REST interface, which needs a certificate and an application permission of the SharePoint API."},
 		{Key: "lists", Title: "Read lists", Options: []string{"true", "false"}, Default: "true", Help: "List items are read as rows."},
 		{Key: "onedrive", Title: "Read OneDrive", Options: []string{"true", "false"}, Default: "false"},
 		{Key: "teams", Title: "Read teams and channels", Options: []string{"true", "false"}, Default: "false"},
@@ -90,6 +91,7 @@ var descriptor = connector.Descriptor{
 		{Operation: "discover", Grant: "Sites.Selected", Why: "Pilot alternative to Sites.Read.All and Files.Read.All: only the sites you grant with role read, and named in the sites setting.", Optional: true},
 		{Operation: "sample", Grant: "Files.Read.All", Why: "Read file content in every drive, including OneDrive.", Optional: true},
 		{Operation: "permissions", Grant: "User.Read.All", Why: "Tell members from guests and list the people who are meant by everyone."},
+		{Operation: "permissions", Grant: "Sites.FullControl.All", Why: "Only for site_groups, as a permission of the SharePoint API, not of Graph: members of site groups and site collection administrators. Microsoft does not document a smaller one for these reads.", Optional: true},
 		{Operation: "permissions", Grant: "GroupMember.Read.All", Why: "Read the members of groups that are granted access."},
 		{Operation: "discover", Grant: "Team.ReadBasic.All", Why: "List teams.", Optional: true},
 		{Operation: "discover", Grant: "Channel.ReadBasic.All", Why: "List channels, including shared and private ones.", Optional: true},
@@ -138,6 +140,7 @@ type settings struct {
 
 	sites, users                                                  []string
 	sharepoint, lists, onedrive, teams, messages, mail, sens, ret bool
+	siteGroups                                                    bool
 	maxPerm, maxItems                                             int
 	maxFile                                                       int64
 }
@@ -194,6 +197,9 @@ func parseSettings(cfg connector.Config) (*settings, error) {
 	}
 	yes := func(k string) bool { return g(k) == "true" }
 	s.sharepoint, s.lists, s.onedrive, s.teams, s.messages, s.mail = yes("sharepoint"), yes("lists"), yes("onedrive"), yes("teams"), yes("teams_messages"), yes("mail")
+	if s.siteGroups = yes("site_groups"); s.siteGroups && s.mode != ModeCertificate {
+		return nil, errors.New("site_groups needs credential_mode client_certificate: SharePoint accepts applications with a certificate only")
+	}
 	if s.messages && !s.teams {
 		return nil, errors.New("teams_messages needs teams")
 	}

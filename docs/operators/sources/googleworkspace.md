@@ -64,7 +64,7 @@ gcloud iam service-accounts describe datactl-scan@PROJECT.iam.gserviceaccount.co
 | `service_account_key` | secret | The JSON key file. |
 | `service_account_email`, `audience`, `subject_token_file`, `subject_token_format`, `subject_token_field`, `subject_token_type`, `sts_endpoint`, `iam_credentials_endpoint` | | Federation, above. |
 | `page_size` | `100` | Items per listing page. |
-| `max_permission_reads` | `100000` | Shared drive items whose permissions are read, one request each. The rest is reported as incomplete. |
+| `max_permission_reads` | `100000` | Shared drive items whose permissions are read, one request each. The permissions of the rest are reported as not read. |
 | `change_user` | | Administrator for changes. Empty keeps the source read-only. |
 | `change_service_account_key` | secret | Key of the second service account. |
 
@@ -137,7 +137,7 @@ The APIs have no charge and have quotas per project and per user. Requests: one 
 - Members of target audiences, Cloud Identity dynamic group rules, trust rules and data loss rules are not read.
 - Files owned by people outside the scope are listed only through shared drives.
 - At most 100 Drive labels are asked about per listing.
-- While a named account is suspended, archived or unknown to the directory, a complete collection of permissions is incomplete and ends nothing. List such accounts in `exclude_users` to accept that they are not covered.
+- While a named account is suspended, archived or unknown to the directory, what is its own cannot be read. Its permissions stay as last known and every answer about them says since when they could not be confirmed; what was removed elsewhere is still noticed. The same holds for a shared drive without a member in scope, a file whose permissions are refused and a group whose members cannot be listed. List an account in `exclude_users` to accept that it is not covered.
 - A changed revision is detected by comparing before and after; a change that is reverted within the download is not.
 
 ## Removing access

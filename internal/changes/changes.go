@@ -210,6 +210,8 @@ type Observation struct {
 	Kept       int       `json:"kept" doc:"Accesses that were to remain and do"`
 	StillThere []string  `json:"still_there" doc:"What should have ended and did not"`
 	Lost       []string  `json:"lost" doc:"What should have remained and did not"`
+	// What the source did not let datactl read again. Nothing is claimed about it.
+	Unconfirmed []string `json:"unconfirmed,omitempty" doc:"What could not be looked at again, so nothing is claimed about it"`
 }
 
 // Proposal is the input for a new change.

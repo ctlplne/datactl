@@ -82,7 +82,7 @@ func (s *session) ReadLabels(ctx context.Context, scope connector.Scope, emit fu
 	set := *s.set
 	set.sens, set.ret, set.mail, set.messages, set.teams, set.lists = true, true, false, false, false, false
 	with := &session{cfg: s.cfg, set: &set, cred: s.cred, hc: s.hc}
-	with.tok.Fetch = with.fetchToken
+	with.signIn()
 	return with.Discover(ctx, scope, "", func(o connector.Object) error {
 		for _, k := range []string{"sensitivity_label", "retention_label"} {
 			v := o.Protection[k]

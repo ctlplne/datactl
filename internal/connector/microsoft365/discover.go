@@ -85,7 +85,7 @@ type walk struct {
 func (w *walk) send(o connector.Object) error {
 	if ok, _ := w.scope.Match(o.Ref.Path); !ok {
 		switch o.Kind {
-		case "site", "drive", "folder", "team", "channel", "mailbox":
+		case "site", "onedrive", "drive", "folder", "team", "channel", "mailbox":
 			if !w.scope.MayContain(o.Ref.Path) {
 				return nil
 			}
@@ -158,6 +158,10 @@ func refused(err error) (connector.ObjectState, string, error) {
 
 type siteEntry struct {
 	site
+	// key names the site in the inventory: the ID, or what the settings call a
+	// site that they name by address, which stays the same when Graph refuses
+	// to say which ID is behind it.
+	key   string
 	state connector.ObjectState
 	note  string
 }
@@ -180,10 +184,10 @@ func (s *session) siteList(ctx context.Context) ([]siteEntry, error) {
 				if err != nil {
 					return nil, err
 				}
-				out = append(out, siteEntry{site{ID: ref, Name: ref}, state, note})
+				out = append(out, siteEntry{site: site{ID: ref, Name: ref}, key: siteKey(ref, ref), state: state, note: note})
 				continue
 			}
-			out = append(out, siteEntry{site: x})
+			out = append(out, siteEntry{site: x, key: siteKey(ref, x.ID)})
 		}
 	} else {
 		found, err := all[site](ctx, s, "getAllSites", s.url(nil, "sites", "getAllSites"))
@@ -194,11 +198,19 @@ func (s *session) siteList(ctx context.Context) ([]siteEntry, error) {
 			if x.Personal {
 				continue // OneDrive sites are read through their owners
 			}
-			out = append(out, siteEntry{site: x})
+			out = append(out, siteEntry{site: x, key: x.ID})
 		}
 	}
 	slices.SortFunc(out, func(a, b siteEntry) int { return strings.Compare(a.ID, b.ID) })
 	return slices.CompactFunc(out, func(a, b siteEntry) bool { return a.ID == b.ID }), nil
+}
+
+// siteKey is the identity of a configured site in the inventory.
+func siteKey(configured, id string) string {
+	if strings.Contains(configured, ":/") {
+		return strings.ToLower(strings.TrimSuffix(configured, "/"))
+	}
+	return id
 }
 
 func (s *session) sitePath(x site) string {
@@ -237,7 +249,7 @@ func (w *walk) site(x siteEntry) error {
 	if !w.scope.MayContain(p) {
 		return nil
 	}
-	obj := connector.Object{Ref: connector.Ref{Namespace: x.ID, ID: s.id("site", x.ID), Path: p}, Kind: "site", Name: label(x.DisplayName), State: x.state, StateNote: x.note,
+	obj := connector.Object{Ref: connector.Ref{Namespace: x.ID, ID: s.id("site", x.key), Path: p}, Kind: "site", Name: label(x.DisplayName), State: x.state, StateNote: x.note,
 		Attributes: map[string]string{"web_url": x.WebURL}}
 	if x.DisplayName == "" {
 		obj.Name = path.Base(p)
@@ -270,7 +282,7 @@ func (w *walk) site(x siteEntry) error {
 		if w.from.before(phaseSites, x.ID, "d/"+d.ID) {
 			continue
 		}
-		if err := w.drive(phaseSites, x.ID, x.ID, d, p+"/"+label(d.Name), s.id("site", x.ID)); err != nil {
+		if err := w.drive(phaseSites, x.ID, x.ID, d, p+"/"+label(d.Name), s.id("site", x.key)); err != nil {
 			return err
 		}
 	}
@@ -279,17 +291,17 @@ func (w *walk) site(x siteEntry) error {
 		if l.List.Hidden || l.List.Template == "documentLibrary" || w.from.before(phaseSites, x.ID, "l/"+l.ID) {
 			continue
 		}
-		if err := w.list(x.ID, l, p); err != nil {
+		if err := w.list(x.ID, l, p, s.id("site", x.key)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (w *walk) list(siteID string, l list, sitePath string) error {
+func (w *walk) list(siteID string, l list, sitePath, parent string) error {
 	s := w.s
 	o := connector.Object{Ref: connector.Ref{Namespace: siteID, ID: s.id("list", siteID, l.ID), Path: sitePath + "/lists/" + label(l.DisplayName)},
-		Parent: s.id("site", siteID), Kind: "table", Name: label(l.DisplayName), Attributes: map[string]string{"web_url": l.WebURL}}
+		Parent: parent, Kind: "table", Name: label(l.DisplayName), Attributes: map[string]string{"web_url": l.WebURL}}
 	columns, err := all[column](w.ctx, s, "list columns", s.url(nil, "sites", siteID, "lists", l.ID, "columns"))
 	if err != nil {
 		if o.State, o.StateNote, err = refused(err); err != nil {
@@ -431,32 +443,27 @@ func (w *walk) oneDrives() error {
 		if !w.scope.MayContain(p) {
 			continue
 		}
-		owner := "user-" + u.ID
+		// The OneDrive of a person is an object of its own, above its drives,
+		// so that it keeps its identity when the drives cannot be listed.
+		home := connector.Object{Ref: connector.Ref{Namespace: "user-" + u.ID, ID: s.id("onedrive", u.ID), Path: p}, Kind: "onedrive", Name: label(u.UPN), Owner: u.ID}
 		drives, err := all[drive](w.ctx, s, "list drives", s.url(nil, "users", u.ID, "drives"))
 		if errors.Is(err, connector.ErrNotFound) {
 			continue // no OneDrive was ever set up for this account
 		}
 		if err != nil {
-			state, note, err := refused(err)
-			if err != nil {
+			if home.State, home.StateNote, err = refused(err); err != nil {
 				return err
 			}
-			if err := w.send(connector.Object{Ref: connector.Ref{Namespace: owner, ID: s.id("onedrive", u.ID), Path: p}, Kind: "drive", Name: label(u.UPN), State: state, StateNote: note}); err != nil {
-				return err
-			}
-			continue
+		}
+		if err := w.send(home); err != nil {
+			return err
 		}
 		slices.SortFunc(drives, func(a, b drive) int { return strings.Compare(a.ID, b.ID) })
 		for _, d := range drives {
 			if w.from.before(phaseDrives, u.ID, "d/"+d.ID) {
 				continue
 			}
-			dp := p
-			if len(drives) > 1 {
-				dp = p + "/" + label(d.Name)
-			}
-			d.Name = path.Base(dp)
-			if err := w.drive(phaseDrives, u.ID, owner, d, dp, ""); err != nil {
+			if err := w.drive(phaseDrives, u.ID, "user-"+u.ID, d, p+"/"+label(d.Name), home.Ref.ID); err != nil {
 				return err
 			}
 		}

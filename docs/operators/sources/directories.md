@@ -148,7 +148,7 @@ A group is never reported complete unless it is. The group principal carries `me
 - a dynamic group (`memberURL`) that the server did not resolve into `member` values (OpenLDAP with the `dynlist` overlay and 389 DS resolve them on read; without it the group is partial);
 - Active Directory: a group with no `member` attribute while other entries name it in `memberOf`, which means the account may not read its members. Empty groups are checked this way, up to 20,000 per read.
 
-A read that hit any gap (a partial group, a server size or administrative limit, `max_principals`, a referral into a search base that was not followed) returns an error that wraps `connector.ErrIncomplete`. The scan stores what was read, ends as `partial` and does not end any fact the read did not see again; an unread group is not an empty group.
+A partial group is reported as a gap: the scan ends as `partial`, keeps what it knew of that group's members, shows them as unconfirmed since then, and still ends what was removed elsewhere. A read that the server cut short (a size or administrative limit, `max_principals`, a referral into a search base that was not followed) returns an error that wraps `connector.ErrIncomplete` instead, and then ends nothing; an unread group is not an empty group.
 
 ## Incremental reads
 

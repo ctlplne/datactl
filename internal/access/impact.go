@@ -35,6 +35,9 @@ type Impact struct {
 	Objects    int    `json:"objects"`
 	Examined   int    `json:"examined" doc:"Objects that were compared"`
 	Complete   bool   `json:"complete" doc:"False when the source was too large to compare everything; the numbers are then a lower bound"`
+	// Unconfirmed is set when some of the permissions compared could not be
+	// read again.
+	Unconfirmed bool `json:"unconfirmed,omitempty" doc:"Some of the permissions this rests on could not be read again, so more or fewer may lose access"`
 }
 
 const (
@@ -190,9 +193,15 @@ func ImpactOf(ctx context.Context, tx db.Tx, g *Graph, action string, rm Removal
 		if err != nil {
 			return nil, err
 		}
+		if err := markObjects(ctx, tx, objs, time.Time{}); err != nil {
+			return nil, err
+		}
 		for i, o := range objs {
 			out.Examined++
 			was := NewEvaluator(g, o, action, grants)
+			if _, ok := was.Unconfirmed(); ok {
+				out.Unconfirmed = true
+			}
 			will := was.WithoutGrants(rm.Grants...).WithGraph(after)
 			for _, p := range actors {
 				b := was.For(p)

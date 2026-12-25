@@ -26,7 +26,7 @@ var ErrNotFound = errors.New("access: not found")
 // valid is the condition for facts that hold at a time. The zero time means
 // now: then only the end counts, because the clock that stamped a fact and the
 // one of this process may differ.
-func valid(at time.Time, arg string) string {
+func valid(at time.Time, arg string) string { //nolint:unparam // the caller names the placeholder that it passes
 	if at.IsZero() {
 		return "ended_at IS NULL AND " + arg + "::timestamptz IS NULL"
 	}
@@ -116,10 +116,14 @@ func LoadGraph(ctx context.Context, tx db.Tx, source ids.UUID, at time.Time) (*G
 	if len(ps)+len(es) > maxFacts {
 		return nil, ErrTooLarge
 	}
+	asked := at
 	if at.IsZero() {
 		at = time.Now().UTC() // decides only which permissions have expired
 	}
 	g := NewGraph(source, kind, at, ps, es)
+	if g.unread, err = groupGaps(ctx, tx, source, asked); err != nil {
+		return nil, err
+	}
 	if collected != nil {
 		g.CollectedAt, g.Complete = *collected, true
 	}
@@ -255,6 +259,9 @@ func LoadEvaluator(ctx context.Context, tx db.Tx, object ids.UUID, action string
 	if err != nil {
 		return nil, err
 	}
+	if err := markObjects(ctx, tx, []*Object{o}, at); err != nil {
+		return nil, err
+	}
 	return NewEvaluator(g, o, action, grants), nil
 }
 
@@ -265,6 +272,9 @@ func Evaluators(ctx context.Context, tx db.Tx, g *Graph, objects []ids.UUID, act
 	for chunk := range slices.Chunk(objects, reachBatch) {
 		objs, _, err := loadObjects(ctx, tx, texts(chunk))
 		if err != nil {
+			return nil, err
+		}
+		if err := markObjects(ctx, tx, objs, at); err != nil {
 			return nil, err
 		}
 		seen := map[ids.UUID]bool{}

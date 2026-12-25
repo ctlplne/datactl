@@ -4,7 +4,10 @@
 //
 // It speaks the public REST protocol itself over the egress policy of the
 // source. No Microsoft SDK is linked. Every request and field follows these
-// pages; where they are silent the code says so.
+// pages; where they are silent the code says so. They were read on 2026-12-25
+// and 2026-12-26. The page of driveitem-get does not itself mention
+// @microsoft.graph.downloadUrl or parentReference.path: the address is given by
+// driveitem-get-content, the path by the itemReference resource.
 //
 // Sign-in and clouds:
 //   - https://learn.microsoft.com/en-us/graph/deployments
@@ -19,6 +22,7 @@
 //   - https://learn.microsoft.com/en-us/graph/api/driveitem-delta
 //   - https://learn.microsoft.com/en-us/graph/api/driveitem-get
 //   - https://learn.microsoft.com/en-us/graph/api/driveitem-get-content
+//   - https://learn.microsoft.com/en-us/graph/api/driveitem-list-children
 //   - https://learn.microsoft.com/en-us/graph/api/list-list
 //   - https://learn.microsoft.com/en-us/graph/api/list-list-columns
 //   - https://learn.microsoft.com/en-us/graph/api/listitem-list
@@ -37,6 +41,8 @@
 //   - https://learn.microsoft.com/en-us/graph/api/user-list
 //   - https://learn.microsoft.com/en-us/graph/api/group-get
 //   - https://learn.microsoft.com/en-us/graph/api/group-list-members
+//   - https://learn.microsoft.com/en-us/graph/api/group-list-owners
+//   - SharePoint's REST interface: see sharepoint.go
 //   - https://learn.microsoft.com/en-us/graph/api/teams-list
 //   - https://learn.microsoft.com/en-us/graph/api/team-list-allchannels
 //   - https://learn.microsoft.com/en-us/graph/api/channel-list-allmembers

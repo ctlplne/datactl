@@ -4281,6 +4281,11 @@ export interface components {
             /** @enum {string} */
             state: "allowed" | "limited" | "possible" | "blocked" | "none";
             summary: string;
+            /**
+             * Format: date-time
+             * @description The permissions here could not be confirmed since this time
+             */
+            unconfirmed_since?: string;
         };
         AccessFix: {
             /** @description Everything else the removals change in this source */
@@ -4321,6 +4326,8 @@ export interface components {
             objects: number;
             /** Format: int64 */
             total: number;
+            /** @description Some of the permissions this rests on could not be read again, so more or fewer may lose access */
+            unconfirmed?: boolean;
         };
         AccessLoss: {
             after: string;
@@ -4364,6 +4371,8 @@ export interface components {
             state: "allowed" | "limited" | "possible" | "blocked";
             summary: string;
             tier: string;
+            /** Format: date-time */
+            unconfirmed_since?: string;
         };
         AccessReader: {
             /** @description Somebody responsible wants this access */
@@ -4973,6 +4982,8 @@ export interface components {
             lost: string[];
             /** @description What should have ended and did not */
             still_there: string[];
+            /** @description What could not be looked at again, so nothing is claimed about it */
+            unconfirmed?: string[];
         };
         ChangePasswordRequest: {
             current: string;
@@ -6977,6 +6988,11 @@ export interface components {
             next?: string;
             object_id: string;
             path: string;
+            /**
+             * Format: date-time
+             * @description The permissions here could not be confirmed since this time; what is shown is what was last known
+             */
+            unconfirmed_since?: string;
         };
         ObjectColumn: {
             comment?: string;
@@ -7512,6 +7528,11 @@ export interface components {
             kind: string;
             member_of: components["schemas"]["StepInfo"][];
             members: components["schemas"]["StepInfo"][];
+            /**
+             * Format: date-time
+             * @description The members could not be read since this time; those listed are the ones last known
+             */
+            members_unconfirmed_since?: string;
             /** Format: int64 */
             more_groups?: number;
             /** Format: int64 */

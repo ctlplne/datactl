@@ -177,6 +177,9 @@ func (r *run) changedAccess(ctx context.Context, s connector.Session, refs []con
 	for part := range slices.Chunk(refs, 100) {
 		var facts []connector.AccessFact
 		err := ar.ReadObjectAccess(ctx, part, func(f connector.AccessFact) error {
+			if f.Gap != nil {
+				r.counts.AccessGaps++
+			}
 			if facts = append(facts, f); len(facts) > 200_000 {
 				return fmt.Errorf("scan: more than %d permissions on %d objects", len(facts), len(part))
 			}

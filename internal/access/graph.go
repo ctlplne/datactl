@@ -83,6 +83,9 @@ type Object struct {
 	Attributes map[string]string
 	Protection map[string]string
 	Within     []*Object
+	// Unread is since when the permissions here or around here could not be
+	// read; zero when they were.
+	Unread time.Time
 }
 
 func (o *Object) chain() []*Object { return append([]*Object{o}, o.Within...) }
@@ -94,10 +97,11 @@ type Graph struct {
 	CollectedAt time.Time // when the permissions were last read completely
 	Complete    bool      // the last collection finished
 	principals  map[ids.UUID]*Principal
-	up          map[ids.UUID][]*Edge // by member
-	down        map[ids.UUID][]*Edge // by group
-	gone        map[ids.UUID]bool    // memberships that a what-if question leaves out
-	broad       []ids.UUID           // principals that include everybody of the source
+	up          map[ids.UUID][]*Edge   // by member
+	down        map[ids.UUID][]*Edge   // by group
+	gone        map[ids.UUID]bool      // memberships that a what-if question leaves out
+	unread      map[ids.UUID]time.Time // groups whose members could not be read, since when
+	broad       []ids.UUID             // principals that include everybody of the source
 	at          time.Time
 }
 

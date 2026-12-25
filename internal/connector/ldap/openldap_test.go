@@ -1,7 +1,6 @@
 package ldap
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -62,9 +61,8 @@ func TestOpenLDAPReadAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := collect(t, s, connector.Scope{})
-	var inc *IncompleteError
-	if !errors.As(err, &inc) || inc.Groups != 1 || !strings.Contains(inc.Reasons[0], "dyn") {
-		t.Fatalf("the dynamic group that the server did not resolve must be the only partial group: %v", err)
+	if err != nil || len(c.gaps) != 1 || !strings.Contains(c.gaps["uuid:"+uuidFor(13)], "dynamic") {
+		t.Fatalf("the dynamic group that the server did not resolve must be the only gap: %v %v", c.gaps, err)
 	}
 	c.assertPrincipalsFirst(t)
 	id := func(n int) string { return "uuid:" + uuidFor(n) }

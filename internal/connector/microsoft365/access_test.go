@@ -370,8 +370,13 @@ func TestWhatCannotBeReadIsUnknownNotNobody(t *testing.T) {
 			t.Errorf("%s does not have unknown members", id)
 		}
 	}
-	err := s.ReadAccess(context.Background(), connector.Scope{}, func(connector.AccessFact) error { return nil })
-	is(t, err, connector.ErrIncomplete)
+	gaps := gapsOf(t, s)
+	for _, want := range []string{"group m365:group:" + inner, "group m365:group:22222222-0000-4000-8000-000000000009",
+		"object " + s.id("item", siteA, "b!driveA", "plan"), "object " + s.id("site", siteB)} {
+		if !slices.Contains(gaps, want) {
+			t.Errorf("no gap %s in %q", want, gaps)
+		}
+	}
 	v = look(t, open(t, f, map[string]string{"max_permission_reads": "1"}))
 	if p := v.who["m365:unknown:unread"]; p == nil || !p.Opaque() {
 		t.Error("items past the bound look as if nobody could read them")

@@ -68,6 +68,7 @@ var testNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 // collected holds what ReadAccess emitted.
 type collected struct {
+	gaps        map[string]string               // group to why its members are not all known
 	principals  map[string]*connector.Principal // last version by ID
 	order       []string                        // IDs in first-emission order
 	memberships []connector.Membership
@@ -84,6 +85,14 @@ func collect(t testing.TB, s *session, scope connector.Scope) (*collected, error
 
 func (c *collected) add(f connector.AccessFact) error {
 	switch {
+	case f.Gap != nil:
+		if c.gaps == nil {
+			c.gaps = map[string]string{}
+		}
+		if _, known := c.principals[f.Gap.Group]; !known {
+			return fmt.Errorf("a gap before its group: %s", f.Gap.Group)
+		}
+		c.gaps[f.Gap.Group] = f.Gap.Reason
 	case f.Principal != nil:
 		cp := *f.Principal
 		if _, ok := c.principals[cp.Ref.ID]; !ok {

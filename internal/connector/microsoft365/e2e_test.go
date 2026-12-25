@@ -110,28 +110,10 @@ func (p *product) strings(sql string, args ...any) []string {
 	return out
 }
 
-// TestFromScanToVerifiedChange runs the product against the stand-in: check,
-// discovery, classification, permissions, a reviewed removal of an anonymous
-// link and of a direct grant, its observation, the way back, and a site that
-// starts to refuse.
-func TestFromScanToVerifiedChange(t *testing.T) {
-	f := m365.NewFake(t)
-	owners := &m365.FPerm{ID: "p-owners", Roles: []string{"owner"}, Sites: []string{"3"}}
-	anyone := &m365.FPerm{ID: "p-anyone", Roles: []string{"read"}, Link: "anonymous", LinkType: "view"}
-	direct := &m365.FPerm{ID: "p-pat", Roles: []string{"write"}, Users: []string{"11111111-0000-4000-8000-00000000000a"}}
-	item := func(id, name, parent, content string, folder bool, perms ...*m365.FPerm) *m365.FItem {
-		return &m365.FItem{ID: id, Name: name, Parent: parent, Content: content, Folder: folder, Version: 1, Perms: perms}
-	}
-	drive := &m365.FDrive{ID: "b!d", Name: "Documents", Items: []*m365.FItem{
-		item("root", "root", "", "", true, owners),
-		item("pub", "Public", "root", "", true, owners, anyone),
-		item("list", "list.txt", "pub", "number MARK-123 of nobody", false),
-		item("hr", "HR", "root", "", true, owners, direct),
-		item("pay", "pay.txt", "hr", "pay", false),
-	}}
-	f.Sites = []*m365.FSite{{ID: "contoso.sharepoint.com,a,1", Name: "Finance", Drives: []*m365.FDrive{drive}}}
-	f.Users = []*m365.FUser{{ID: "11111111-0000-4000-8000-00000000000a", UPN: "pat@contoso.example"}}
-
+// newProduct runs the server in this process with one Microsoft 365 source
+// that was checked and switched on.
+func newProduct(t *testing.T, f *m365.Fake, extra map[string]string, mode string) (*product, *apitest.Client, sources.Source) {
+	t.Helper()
 	p := &product{t: t}
 	var exec *scan.Executor
 	eng := classify.NewEngine(classify.Options{Detectors: []classify.Detector{marker{}}})
@@ -156,13 +138,39 @@ func TestFromScanToVerifiedChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	var src sources.Source
-	settings := f.Settings(map[string]string{"change_user": m365.ChangeApp})
+	settings := f.Settings(extra)
 	admin.Must("POST", "/api/v1/sources", map[string]any{"kind": "microsoft365", "name": "Tenant", "description": "", "site_id": "", "environment": "production",
 		"settings": settings, "secrets": map[string]string{"client_secret": "stand-in-scan-secret", "change_client_secret": "stand-in-change-secret"},
-		"scope": map[string]any{}, "budget": map[string]any{"requests_per_second": 10000}, "read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "version": 0}, &src)
+		"scope": map[string]any{}, "budget": map[string]any{"requests_per_second": 10000}, "read_mode": mode, "schedule": "manual", "quiet_hours": []any{}, "version": 0}, &src)
 	var report connector.CheckReport
 	admin.Must("POST", "/api/v1/sources/"+src.ID+"/check", map[string]any{}, &report)
 	admin.Must("POST", "/api/v1/sources/"+src.ID+"/status", map[string]any{"status": "active", "reason": "ready"}, nil)
+	return p, admin, src
+}
+
+// TestFromScanToVerifiedChange runs the product against the stand-in: check,
+// discovery, classification, permissions, a reviewed removal of an anonymous
+// link and of a direct grant, its observation, the way back, and a site that
+// starts to refuse.
+func TestFromScanToVerifiedChange(t *testing.T) {
+	f := m365.NewFake(t)
+	owners := &m365.FPerm{ID: "p-owners", Roles: []string{"owner"}, Sites: []string{"3"}}
+	anyone := &m365.FPerm{ID: "p-anyone", Roles: []string{"read"}, Link: "anonymous", LinkType: "view"}
+	direct := &m365.FPerm{ID: "p-pat", Roles: []string{"write"}, Users: []string{"11111111-0000-4000-8000-00000000000a"}}
+	item := func(id, name, parent, content string, folder bool, perms ...*m365.FPerm) *m365.FItem {
+		return &m365.FItem{ID: id, Name: name, Parent: parent, Content: content, Folder: folder, Version: 1, Perms: perms}
+	}
+	drive := &m365.FDrive{ID: "b!d", Name: "Documents", Items: []*m365.FItem{
+		item("root", "root", "", "", true, owners),
+		item("pub", "Public", "root", "", true, owners, anyone),
+		item("list", "list.txt", "pub", "number MARK-123 of nobody", false),
+		item("hr", "HR", "root", "", true, owners, direct),
+		item("pay", "pay.txt", "hr", "pay", false),
+	}}
+	f.Sites = []*m365.FSite{{ID: "contoso.sharepoint.com,a,1", Name: "Finance", Drives: []*m365.FDrive{drive}}}
+	f.Users = []*m365.FUser{{ID: "11111111-0000-4000-8000-00000000000a", UPN: "pat@contoso.example"}}
+
+	p, admin, src := newProduct(t, f, map[string]string{"change_user": m365.ChangeApp}, "full")
 	scanNow := func() {
 		t.Helper()
 		admin.Must("POST", "/api/v1/sources/"+src.ID+"/scans", map[string]any{"kind": "full"}, nil)
@@ -274,5 +282,213 @@ func TestFromScanToVerifiedChange(t *testing.T) {
 	}
 	if got := p.strings("SELECT state FROM objects WHERE path = 'sites/Finance'"); !slices.Equal(got, []string{"denied"}) {
 		t.Errorf("the site is %v", got)
+	}
+}
+
+// TestChangeScansAndGapsThroughTheProduct: a link that somebody removes in the
+// tenant is gone after a scan of changes and everything else stays. Then a site,
+// a OneDrive and a group stop answering: what was removed elsewhere is still
+// noticed, what is under them stays and is said to be unconfirmed, nothing is
+// taken for gone, and a change whose effect cannot be looked at is not called
+// verified.
+func TestChangeScansAndGapsThroughTheProduct(t *testing.T) {
+	f := m365.NewFake(t)
+	const pat, kim, staff = "11111111-0000-4000-8000-00000000000a", "11111111-0000-4000-8000-00000000000b", "22222222-0000-4000-8000-000000000001"
+	item := func(id, name, parent string, folder bool, perms ...*m365.FPerm) *m365.FItem {
+		return &m365.FItem{ID: id, Name: name, Parent: parent, Content: "text of " + id, Folder: folder, Version: 1, Perms: perms}
+	}
+	owners := func() *m365.FPerm {
+		return &m365.FPerm{ID: "p-owners", Roles: []string{"owner"}, Sites: []string{"3"}}
+	}
+	anyone := &m365.FPerm{ID: "p-anyone", Roles: []string{"read"}, Link: "anonymous", LinkType: "view"}
+	org := &m365.FPerm{ID: "p-org", Roles: []string{"read"}, Link: "organization", LinkType: "view"}
+	toPat := &m365.FPerm{ID: "p-pat", Roles: []string{"write"}, Users: []string{pat}}
+	toStaff := &m365.FPerm{ID: "p-staff", Roles: []string{"read"}, Groups: []string{staff}}
+	finance := &m365.FDrive{ID: "b!f", Name: "Documents", Items: []*m365.FItem{
+		item("root", "root", "", true, owners(), toStaff),
+		item("pub", "Public", "root", true, owners(), toStaff, anyone, org),
+		item("flyer", "flyer.txt", "pub", false),
+		item("hr", "HR", "root", true, owners(), toPat),
+		item("pay", "pay.txt", "hr", false),
+	}}
+	other := &m365.FDrive{ID: "b!o", Name: "Documents", Items: []*m365.FItem{
+		item("root-o", "root", "", true, owners()),
+		item("memo", "memo.txt", "root-o", false, &m365.FPerm{ID: "p-kim", Roles: []string{"read"}, Users: []string{kim}}),
+	}}
+	mine := &m365.FDrive{ID: "b!m", Name: "OneDrive", Items: []*m365.FItem{
+		item("root-m", "root", "", true, &m365.FPerm{ID: "p-me", Roles: []string{"owner"}, Users: []string{kim}}),
+		item("note", "note.txt", "root-m", false),
+	}}
+	f.Sites = []*m365.FSite{
+		{ID: "contoso.sharepoint.com,a,1", Name: "Finance", Drives: []*m365.FDrive{finance}},
+		{ID: "contoso.sharepoint.com,b,2", Name: "Other", Drives: []*m365.FDrive{other}},
+	}
+	f.Users = []*m365.FUser{{ID: pat, UPN: "pat@contoso.example"}, {ID: kim, UPN: "kim@contoso.example", Drives: []*m365.FDrive{mine}}}
+	f.Groups = []*m365.FGroup{{ID: staff, Members: []string{kim}}}
+	// The second site is named by its address, as an operator would.
+	sites := "contoso.sharepoint.com,a,1 contoso.sharepoint.com:/sites/Other"
+	p, admin, src := newProduct(t, f, map[string]string{"change_user": m365.ChangeApp, "onedrive": "true", "sites": sites, "lists": "false"}, "metadata")
+	scanNow := func(kind string) {
+		t.Helper()
+		admin.Must("POST", "/api/v1/sources/"+src.ID+"/scans", map[string]any{"kind": kind}, nil)
+		p.work()
+	}
+	// readers lists "who file" for every grant that is open.
+	readers := func() []string {
+		t.Helper()
+		out := p.strings(`SELECT p.name || ' @ ' || o.name FROM grants g JOIN objects o ON o.id = g.object_id JOIN principals p ON p.id = g.principal_id
+			WHERE g.ended_at IS NULL AND o.name IN ('flyer.txt', 'pay.txt', 'memo.txt', 'note.txt')`)
+		slices.Sort(out)
+		return out
+	}
+	has := func(list []string, part, file string) bool {
+		return slices.ContainsFunc(list, func(x string) bool { return strings.Contains(x, part) && strings.HasSuffix(x, "@ "+file) })
+	}
+	lastScan := func() string {
+		return p.strings("SELECT status || ' ' || counts::text || ' ' || error_detail FROM scans ORDER BY created_at DESC, id DESC LIMIT 1")[0]
+	}
+
+	scanNow("full")
+	before := readers()
+	if !has(before, "anyone with the link", "flyer.txt") || !has(before, "Direct grant", "pay.txt") || !has(before, "Direct grant", "memo.txt") {
+		t.Fatalf("%v; %s", before, lastScan())
+	}
+	if s := lastScan(); strings.Contains(s, "feed_problem") || strings.Contains(s, "access_gaps") {
+		t.Fatalf("the first scan: %s", s)
+	}
+
+	// Somebody removes the anonymous link from the folder, in the tenant.
+	f.Edit(func() {
+		it := finance.Item("pub")
+		it.Perms = slices.DeleteFunc(slices.Clone(it.Perms), func(x *m365.FPerm) bool { return x.ID == "p-anyone" })
+		f.Touch(it)
+	})
+	scanNow("changes")
+	after := readers()
+	if s := lastScan(); strings.Contains(s, "relisted") || strings.Contains(s, "access_incomplete") || !strings.HasPrefix(s, "succeeded") {
+		t.Fatalf("the scan of changes: %s", s)
+	}
+	want := slices.DeleteFunc(slices.Clone(before), func(x string) bool { return strings.Contains(x, "anyone with the link") })
+	if !slices.Equal(after, want) || len(want) == len(before) {
+		t.Fatalf("after the changes:\n%q\nwant\n%q", after, want)
+	}
+
+	// The second site, Kim's OneDrive and the group stop answering, and Pat's
+	// grant is taken away in the tenant.
+	f.Edit(func() {
+		f.Sites[1].Denied = true
+		f.Groups[0].Denied = true
+		it := finance.Item("hr")
+		it.Perms = slices.DeleteFunc(slices.Clone(it.Perms), func(x *m365.FPerm) bool { return x.ID == "p-pat" })
+		f.Touch(it)
+	})
+	f.Hook = refuse("/users/" + kim + "/drives")
+	scanNow("full")
+	scanNow("full")
+	now := readers()
+	if has(now, "write on sites/Finance/Documents/HR", "pay.txt") {
+		t.Errorf("a removal elsewhere was not noticed: %q", now)
+	}
+	if !has(now, "Direct grant", "memo.txt") || !has(now, "Direct grant", "note.txt") {
+		t.Errorf("what cannot be read was ended: %q", now)
+	}
+	if got := p.strings("SELECT path FROM objects WHERE removed_at IS NOT NULL OR missing_since IS NOT NULL"); len(got) != 0 {
+		t.Errorf("taken for gone: %v", got)
+	}
+	if got := p.strings("SELECT name FROM objects WHERE state = 'denied'"); len(got) != 2 {
+		t.Errorf("denied: %v", got)
+	}
+	if s := lastScan(); !strings.HasPrefix(s, "partial") || !strings.Contains(s, `"access_gaps": 3`) {
+		t.Errorf("%s", s)
+	}
+	object := func(name string) string {
+		t.Helper()
+		u, err := ids.ParseUUID(p.strings("SELECT id::text FROM objects WHERE name = $1", name)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids.Format("obj", u)
+	}
+	var memo, pay, flyer access.ObjectAccess
+	admin.Must("GET", "/api/v1/objects/"+object("memo.txt")+"/access", nil, &memo)
+	admin.Must("GET", "/api/v1/objects/"+object("pay.txt")+"/access", nil, &pay)
+	admin.Must("GET", "/api/v1/objects/"+object("flyer.txt")+"/access", nil, &flyer)
+	said := func(a access.ObjectAccess) bool {
+		return a.UnconfirmedSince != nil && slices.ContainsFunc(a.Limits, func(l string) bool { return strings.Contains(l, "could not be confirmed since") })
+	}
+	if !said(memo) || said(pay) {
+		t.Errorf("memo %v %v; pay %v %v", memo.UnconfirmedSince, memo.Limits, pay.UnconfirmedSince, pay.Limits)
+	}
+	// The flyer is readable to a group whose members cannot be listed now.
+	if !said(flyer) || len(memo.Items) == 0 {
+		t.Errorf("flyer %v %v", flyer.UnconfirmedSince, flyer.Limits)
+	}
+	var why access.Explanation
+	admin.Must("GET", "/api/v1/objects/"+object("memo.txt")+"/access/"+memo.Items[0].Principal.ID, nil, &why)
+	if why.UnconfirmedSince == nil {
+		t.Errorf("the explanation does not say it: %+v", why.Limits)
+	}
+	group, err := ids.ParseUUID(p.strings("SELECT id::text FROM principals WHERE provider_id = $1", "m365:group:"+staff)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail access.PrincipalDetail
+	admin.Must("GET", "/api/v1/principals/"+ids.Format("prn", group), nil, &detail)
+	if detail.MembersUnconfirmedSince == nil || len(detail.Members) != 1 {
+		t.Errorf("group: %+v", detail)
+	}
+
+	// Everything answers again: the gaps go.
+	f.Hook = nil
+	f.Edit(func() { f.Sites[1].Denied, f.Groups[0].Denied = false, false })
+	scanNow("full")
+	if got := p.strings("SELECT reason FROM access_gaps WHERE ended_at IS NULL"); len(got) != 0 {
+		t.Errorf("gaps: %v", got)
+	}
+	var clear access.ObjectAccess
+	admin.Must("GET", "/api/v1/objects/"+object("memo.txt")+"/access", nil, &clear)
+	if clear.UnconfirmedSince != nil || !has(readers(), "Direct grant", "memo.txt") {
+		t.Errorf("%+v", clear.Limits)
+	}
+
+	// A change whose effect cannot be looked at is not called verified.
+	analyst := admin.Join("ana@halden.example", apitest.Role("security_analyst"))
+	approver := admin.Join("omar@halden.example", apitest.Role("approver"))
+	operator := admin.Join("kim@halden.example", apitest.Role("change_operator"))
+	link := p.strings(`SELECT id::text FROM memberships WHERE ended_at IS NULL AND change_ref LIKE '%"l":"p-org"%'`)
+	u, err := ids.ParseUUID(link[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c changes.Change
+	analyst.Must("POST", "/api/v1/changes", map[string]any{"title": "Close the company link", "reason": "Not everybody needs it.", "memberships": []string{ids.Format("mem", u)}, "grants": []string{}, "canary": 0}, &c)
+	p.work()
+	analyst.Must("GET", "/api/v1/changes/"+c.ID, nil, &c)
+	approver.Must("POST", "/api/v1/changes/"+c.ID+"/decision", map[string]any{"approve": true, "digest": c.Digest, "note": "Agreed."}, nil)
+	// The site refuses as soon as the removal has been made.
+	f.Hook = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodDelete {
+			f.Sites[0].Denied = true
+		}
+		return false
+	}
+	operator.Must("POST", "/api/v1/changes/"+c.ID+"/execute", map[string]any{}, nil)
+	p.work()
+	var done changes.Change
+	analyst.Must("GET", "/api/v1/changes/"+c.ID, nil, &done)
+	if done.State != "unverified" || done.Observed == nil || len(done.Observed.Unconfirmed) == 0 || len(done.Observed.StillThere) != 0 || !strings.Contains(done.Outcome, "could not be confirmed") {
+		t.Fatalf("%s: %s %+v", done.State, done.Outcome, done.Observed)
+	}
+}
+
+// refuse answers 403 for one request path of Graph.
+func refuse(path string) func(http.ResponseWriter, *http.Request) bool {
+	return func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v1.0"+path {
+			return false
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"accessDenied"}}`)
+		return true
 	}
 }

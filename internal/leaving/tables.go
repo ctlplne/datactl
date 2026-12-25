@@ -96,6 +96,8 @@ var tables = []table{
 	{name: "identities", about: "A person, service or agent behind one or more accounts", key: "id", ids: map[string]string{"id": "idn"}},
 	{name: "principals", about: "An account, group or role in a source", key: "id", ids: map[string]string{"id": "prn"}},
 	{name: "memberships", about: "An account or group in a group or role, with the time it was seen", key: "id", ids: map[string]string{"id": "mem", "group_id": "prn"}},
+	{name: "access_gaps", about: "Permissions that a source did not let datactl read, of an object or of the members of a group, since when", key: "id", ids: map[string]string{"id": "gap"},
+		by: map[string]choice{"target_id": {column: "target_type", prefix: map[string]string{"object": "obj", "group": "prn"}}}},
 	{name: "grants", about: "A permission of an account or group on an object, with the time it was seen", key: "id", ids: map[string]string{"id": "agr"}, without: map[string]string{"fingerprint": internal}},
 	{name: "access_approvals", about: "An access that somebody responsible wants, with a reason and an end", key: "id", ids: map[string]string{"id": "apa"}},
 	{name: "activity", about: "A use of data that a source reported", key: "at,id", ids: map[string]string{"id": "", "feed_id": "afd"},
