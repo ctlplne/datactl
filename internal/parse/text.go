@@ -1,0 +1,934 @@
+package parse
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// parseTextual handles every format whose bytes are text in some encoding.
+func (r *run) parseTextual(br *bufio.Reader, d detected) error {
+	tr := newTextReader(br, d.charset)
+	r.prop("charset", d.charset.name)
+	r.prop("charset_evidence", d.charset.evidence)
+	var err error
+	switch d.f {
+	case fmtCSV:
+		err = r.parseCSV(tr, d.delim)
+	case fmtJSON:
+		err = r.parseJSON(tr)
+	case fmtNDJSON:
+		err = r.parseNDJSON(tr)
+	case fmtXML:
+		err = r.parseXML(tr)
+	case fmtHTML:
+		err = r.parseHTML(tr, "body")
+	case fmtYAML:
+		err = r.parseYAML(tr)
+	case fmtKV:
+		err = r.parseKV(tr, d.lang)
+	case fmtRTF:
+		err = r.parseRTF(tr)
+	case fmtCode:
+		r.prop("language", d.lang)
+		err = r.plainText(tr, KindCode)
+	default:
+		err = r.plainText(tr, KindText)
+	}
+	if tr.bad && err == nil {
+		r.degrade("undecodable_bytes", "", "some bytes could not be decoded in "+d.charset.name)
+	}
+	return err
+}
+
+// plainText streams text in segments cut on line boundaries. A single huge
+// line is split by emit.
+func (r *run) plainText(rd io.Reader, kind Kind) error {
+	const part = "body"
+	chunk := min(r.lim.MaxSegmentBytes, 32<<10)
+	tmp := make([]byte, chunk)
+	buf := make([]byte, 0, chunk*2)
+	line := 1
+	eof := false
+	any := false
+	for !eof {
+		n, err := fillBuffer(rd, tmp)
+		buf = append(buf, tmp[:n]...)
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				r.readFailure(err, part)
+			}
+			eof = true
+		}
+		cut := len(buf)
+		if !eof {
+			if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+				cut = i + 1
+			} else {
+				for cut > 0 && cut < len(buf) && !utf8.RuneStart(buf[cut]) {
+					cut--
+				}
+				if cut == 0 {
+					cut = len(buf)
+				}
+			}
+		}
+		if cut > 0 {
+			text := string(buf[:cut])
+			if strings.TrimSpace(text) != "" {
+				any = true
+			}
+			if err := r.emit(Segment{Kind: kind, Text: text, Loc: Location{Part: part, Line: line}}); err != nil {
+				return err
+			}
+			line += strings.Count(text, "\n")
+			buf = append(buf[:0], buf[cut:]...)
+		}
+	}
+	if !any && r.res.Segments == 0 && r.status == "" && !r.partial {
+		r.status = StatusEmpty
+	}
+	return nil
+}
+
+// fillBuffer reads until p is full or the reader fails. Unlike io.ReadFull it
+// keeps a genuine io.ErrUnexpectedEOF from a decompressor apart from a short
+// final read.
+func fillBuffer(rd io.Reader, p []byte) (int, error) {
+	n := 0
+	for n < len(p) {
+		m, err := rd.Read(p[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// readFailure classifies a read error that is not a normal end of input.
+func (r *run) readFailure(err error, part string) {
+	switch {
+	case errors.Is(err, errLimit), errors.Is(err, errHalt), r.ctx.Err() != nil:
+	case errors.Is(err, errDependency):
+		r.degrade("corrupt_entry", part, "the decoder failed on this content")
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		r.degrade("truncated", part, "content ended unexpectedly")
+	default:
+		r.degrade("read_error", part, "content could not be read to the end")
+	}
+}
+
+// --- delimited text ---------------------------------------------------------
+
+var numberLike = func(s string) bool {
+	s = strings.TrimSpace(s)
+	s = strings.Trim(s, "$€£¥%")
+	s = strings.ReplaceAll(s, ",", "")
+	if s == "" {
+		return false
+	}
+	_, err := strconv.ParseFloat(s, 64)
+	return err == nil
+}
+
+func digitHeavy(s string) bool {
+	d := 0
+	for _, c := range s {
+		if c >= '0' && c <= '9' {
+			d++
+		}
+	}
+	return d*2 > len(s) && d > 0
+}
+
+// looksLikeHeader decides whether the first row names columns. A single row
+// is data: it is better to read a header as a value than to drop a value as a
+// header.
+func looksLikeHeader(first, second []string) bool {
+	if len(second) == 0 || len(first) == 0 {
+		return false
+	}
+	seen := map[string]bool{}
+	nonEmpty := 0
+	labelLike := true
+	for _, c := range first {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		nonEmpty++
+		if numberLike(c) || digitHeavy(c) || strings.Contains(c, "@") || len(c) > 80 {
+			return false
+		}
+		k := strings.ToLower(c)
+		if seen[k] {
+			return false
+		}
+		seen[k] = true
+		if len(strings.Fields(c)) > 4 {
+			labelLike = false
+		}
+	}
+	if nonEmpty == 0 || nonEmpty*2 < len(first) {
+		return false
+	}
+	for _, c := range second {
+		if numberLike(c) || digitHeavy(c) || strings.Contains(c, "@") {
+			return true
+		}
+	}
+	return labelLike
+}
+
+type rowWriter struct {
+	r    *run
+	keys []string
+	part string
+}
+
+func (w *rowWriter) key(i int) string {
+	if i < len(w.keys) {
+		return w.keys[i]
+	}
+	return "column_" + strconv.Itoa(i+1)
+}
+
+func (w *rowWriter) writeRow(rec []string, line int, rowNo int64) error {
+	id := w.r.nextRecord()
+	for i, v := range rec {
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		if err := w.r.emit(Segment{Kind: KindCell, Field: w.key(i), Text: v, Record: id,
+			Loc: Location{Part: w.part, Row: rowNo, Line: line}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *rowWriter) writeHeader(rec []string, line int) error {
+	for i, v := range rec {
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		if err := w.r.emit(Segment{Kind: KindHeader, Field: w.key(i), Text: v, Loc: Location{Part: w.part, Line: line}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *run) parseCSV(rd io.Reader, delim rune) error {
+	cr := csv.NewReader(rd)
+	cr.Comma = delim
+	cr.FieldsPerRecord = -1
+	cr.LazyQuotes = true
+	cr.ReuseRecord = false
+	readRec := func() ([]string, int, error) {
+		rec, err := cr.Read()
+		line := 0
+		if len(rec) > 0 { // FieldPos panics for a record without fields
+			line, _ = cr.FieldPos(0)
+		}
+		return rec, line, err
+	}
+	first, fline, err := readRec()
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			r.csvFailure(err)
+		} else {
+			r.status = StatusEmpty
+		}
+		return nil
+	}
+	second, sline, err2 := readRec()
+	w := &rowWriter{r: r, part: "body"}
+	var rowNo int64
+	hasHeader := err2 == nil && looksLikeHeader(first, second)
+	if hasHeader {
+		w.keys = uniqueKeys(first, "column")
+		r.prop("header_row", "true")
+		if err := w.writeHeader(first, fline); err != nil {
+			return err
+		}
+	} else {
+		rowNo++
+		if err := w.writeRow(first, fline, rowNo); err != nil {
+			return err
+		}
+	}
+	rec, line, err := second, sline, err2
+	for err == nil {
+		rowNo++
+		if werr := w.writeRow(rec, line, rowNo); werr != nil {
+			return werr
+		}
+		rec, line, err = readRec()
+	}
+	if !errors.Is(err, io.EOF) {
+		r.csvFailure(err)
+	}
+	r.prop("rows", strconv.FormatInt(rowNo, 10))
+	return nil
+}
+
+func (r *run) csvFailure(err error) {
+	var pe *csv.ParseError
+	if errors.As(err, &pe) {
+		r.degrade("malformed_csv", "", "the delimited text could not be parsed to the end")
+		return
+	}
+	r.readFailure(err, "body")
+}
+
+// --- JSON -------------------------------------------------------------------
+
+type jframe struct {
+	obj    bool
+	path   string
+	key    string
+	hasKey bool
+}
+
+// jsonWalker flattens one stream of JSON values into field segments.
+type jsonWalker struct {
+	r      *run
+	stack  []jframe
+	skip   int // depth of a subtree being skipped
+	warned bool
+	rec    int64
+	row    int64
+	line   int
+	part   string
+	// topArrayRecords makes every element of a top-level array a record.
+}
+
+func (r *run) newJSONWalker(line int) *jsonWalker {
+	return &jsonWalker{r: r, line: line, part: "body"}
+}
+
+func (w *jsonWalker) valuePath() string {
+	if len(w.stack) == 0 {
+		return ""
+	}
+	f := w.stack[len(w.stack)-1]
+	if f.obj {
+		return joinPath(f.path, f.key)
+	}
+	return f.path
+}
+
+// beginValue assigns records: each element of a top-level array, each top
+// level object and each NDJSON line is one record.
+func (w *jsonWalker) beginValue() {
+	switch {
+	case len(w.stack) == 0:
+		w.rec = w.r.nextRecord()
+		w.row++
+	case len(w.stack) == 1 && !w.stack[0].obj:
+		w.rec = w.r.nextRecord()
+		w.row++
+	}
+}
+
+func (w *jsonWalker) scalar(text string) error {
+	return w.r.emit(Segment{Kind: KindField, Field: w.valuePath(), Text: text,
+		Record: w.rec, Loc: Location{Part: w.part, Row: w.row, Line: w.line}})
+}
+
+// walk consumes tokens until the stream ends or one top-level value is
+// complete when single is set.
+func (w *jsonWalker) walk(dec *json.Decoder, single bool) error {
+	for {
+		if err := w.r.ctxErr(); err != nil {
+			return err
+		}
+		tok, err := dec.Token()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if len(w.stack) == 0 {
+					return io.EOF
+				}
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		if w.skip > 0 {
+			if d, ok := tok.(json.Delim); ok {
+				switch d {
+				case '{', '[':
+					w.skip++
+				default:
+					w.skip--
+				}
+			}
+			if w.skip == 0 && w.afterValue() && single {
+				return nil
+			}
+			continue
+		}
+		if len(w.stack) > 0 {
+			f := &w.stack[len(w.stack)-1]
+			if f.obj && !f.hasKey {
+				if d, ok := tok.(json.Delim); ok && d == '}' {
+					w.stack = w.stack[:len(w.stack)-1]
+					if w.afterValue() && single {
+						return nil
+					}
+					continue
+				}
+				s, _ := tok.(string)
+				f.key, f.hasKey = s, true
+				continue
+			}
+		}
+		switch v := tok.(type) {
+		case json.Delim:
+			switch v {
+			case '{', '[':
+				w.beginValue()
+				if len(w.stack) >= w.r.lim.MaxDepth {
+					if !w.warned {
+						w.r.degrade("max_depth", w.part, "nesting deeper than the limit was skipped")
+						w.warned = true
+					}
+					w.skip = 1
+					continue
+				}
+				w.stack = append(w.stack, jframe{obj: v == '{', path: w.valuePath()})
+				if len(w.stack) > 1 {
+					// the value consumed the parent's key
+					w.stack[len(w.stack)-2].hasKey = false
+				}
+			default:
+				if len(w.stack) == 0 {
+					return io.ErrUnexpectedEOF
+				}
+				w.stack = w.stack[:len(w.stack)-1]
+				if w.afterValue() && single {
+					return nil
+				}
+			}
+		case string:
+			w.beginValue()
+			if err := w.scalar(v); err != nil {
+				return err
+			}
+			if w.afterValue() && single {
+				return nil
+			}
+		case json.Number:
+			w.beginValue()
+			if err := w.scalar(v.String()); err != nil {
+				return err
+			}
+			if w.afterValue() && single {
+				return nil
+			}
+		default: // bool and null carry no text
+			w.beginValue()
+			if w.afterValue() && single {
+				return nil
+			}
+		}
+	}
+}
+
+// afterValue clears the key of the enclosing object once its value is done
+// and reports whether a top-level value just ended.
+func (w *jsonWalker) afterValue() bool {
+	if len(w.stack) == 0 {
+		return true
+	}
+	if f := &w.stack[len(w.stack)-1]; f.obj {
+		f.hasKey = false
+	}
+	return false
+}
+
+func (r *run) parseJSON(rd io.Reader) error {
+	dec := json.NewDecoder(rd)
+	dec.UseNumber()
+	w := r.newJSONWalker(0)
+	err := w.walk(dec, false)
+	if err == nil || errors.Is(err, io.EOF) {
+		if r.res.Segments == 0 && w.row == 0 && !r.partial {
+			r.status = StatusEmpty
+		}
+		return nil
+	}
+	return r.jsonFailure(err, "malformed_json")
+}
+
+func (r *run) jsonFailure(err error, code string) error {
+	if errors.Is(err, errHalt) || r.ctx.Err() != nil {
+		return err
+	}
+	if errors.Is(err, errLimit) {
+		return nil
+	}
+	if r.res.Segments == 0 {
+		r.fail(StatusCorrupt, code, "", "the content could not be parsed")
+	} else {
+		r.degrade(code, "", "the content could not be parsed to the end")
+	}
+	return nil
+}
+
+func (r *run) parseNDJSON(rd io.Reader) error {
+	br := bufio.NewReaderSize(rd, 64<<10)
+	maxLine := int(min(r.lim.MaxInputBytes, 64<<20))
+	line := 0
+	var rows int64
+	bad := false
+	for {
+		raw, tooLong, err := readLine(br, maxLine)
+		if len(raw) > 0 || tooLong {
+			line++
+			trimmed := bytes.TrimSpace(raw)
+			switch {
+			case tooLong:
+				r.degrade("line_too_long", fmt.Sprintf("line %d", line), "a line exceeded the limit and was skipped")
+			case len(trimmed) > 0:
+				rows++
+				dec := json.NewDecoder(bytes.NewReader(trimmed))
+				dec.UseNumber()
+				w := r.newJSONWalker(line)
+				w.row = rows - 1
+				if werr := w.walk(dec, true); werr != nil && !errors.Is(werr, io.EOF) {
+					if errors.Is(werr, errHalt) || r.ctx.Err() != nil {
+						return werr
+					}
+					if !bad {
+						r.degrade("malformed_json", fmt.Sprintf("line %d", line), "a line could not be parsed")
+						bad = true
+					}
+				}
+			}
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				r.readFailure(err, "body")
+			}
+			break
+		}
+	}
+	if rows == 0 && !r.partial {
+		r.status = StatusEmpty
+	}
+	r.prop("rows", strconv.FormatInt(rows, 10))
+	return nil
+}
+
+// readLine reads one line of at most max bytes; longer lines are drained and
+// reported.
+func readLine(br *bufio.Reader, max int) ([]byte, bool, error) {
+	var out []byte
+	tooLong := false
+	for {
+		part, err := br.ReadSlice('\n')
+		if !tooLong {
+			if len(out)+len(part) > max {
+				tooLong = true
+				out = nil
+			} else {
+				out = append(out, part...)
+			}
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return out, tooLong, err
+	}
+}
+
+// --- key value formats ------------------------------------------------------
+
+func splitDotted(s string) []string {
+	var parts []string
+	var cur strings.Builder
+	var quote rune
+	for _, c := range s {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(c)
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '.':
+			parts = append(parts, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteRune(c)
+		}
+	}
+	return append(parts, cur.String())
+}
+
+func unquote(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		inner := v[1 : len(v)-1]
+		if v[0] == '"' {
+			if u, err := strconv.Unquote(v); err == nil {
+				return u
+			}
+		}
+		return inner
+	}
+	return v
+}
+
+func stripInlineComment(v string) string {
+	var quote byte
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case quote != 0:
+			if c == quote && (i == 0 || v[i-1] != '\\') {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '#' && (i == 0 || v[i-1] == ' ' || v[i-1] == '\t'):
+			return strings.TrimSpace(v[:i])
+		}
+	}
+	return v
+}
+
+// parseKV reads ini, TOML, .env and properties files with one forgiving line
+// parser. Structure that it cannot interpret is emitted as raw value text.
+func (r *run) parseKV(rd io.Reader, flavour string) error {
+	sc := bufio.NewScanner(rd)
+	sc.Buffer(make([]byte, 64<<10), int(min(r.lim.MaxInputBytes, 64<<20)))
+	section := ""
+	var rec int64
+	line := 0
+	emitKV := func(key, val string, ln int) error {
+		if strings.TrimSpace(val) == "" {
+			return nil
+		}
+		field := section
+		for _, p := range splitDotted(key) {
+			field = joinPath(field, p)
+		}
+		if rec == 0 {
+			rec = r.nextRecord()
+		}
+		return r.emit(Segment{Kind: KindField, Field: field, Text: val, Record: rec, Loc: Location{Part: "body", Line: ln}})
+	}
+	for sc.Scan() {
+		line++
+		raw := sc.Text()
+		if line == 1 {
+			raw = strings.TrimPrefix(raw, "\ufeff")
+		}
+		t := strings.TrimSpace(raw)
+		if t == "" {
+			continue
+		}
+		if t[0] == '#' || t[0] == ';' {
+			if err := r.emit(Segment{Kind: KindText, Field: "comment", Text: strings.TrimLeft(t, "#; "), Loc: Location{Part: "comment", Line: line}}); err != nil {
+				return err
+			}
+			continue
+		}
+		if t[0] == '[' && strings.HasSuffix(t, "]") && !strings.Contains(t, "=") {
+			name := strings.Trim(t, "[] ")
+			section = ""
+			for _, p := range splitDotted(name) {
+				section = joinPath(section, p)
+			}
+			rec = 0
+			continue
+		}
+		t = strings.TrimPrefix(t, "export ")
+		idx := strings.IndexAny(t, "=:")
+		if flavour == "toml" || flavour == "env" || flavour == "ini" {
+			idx = strings.IndexByte(t, '=')
+			if idx < 0 && flavour == "ini" {
+				idx = strings.IndexByte(t, ':')
+			}
+		}
+		if idx <= 0 {
+			if err := emitKV("line", t, line); err != nil {
+				return err
+			}
+			continue
+		}
+		key, val := strings.TrimSpace(t[:idx]), strings.TrimSpace(t[idx+1:])
+		start := line
+		switch {
+		case strings.HasPrefix(val, `"""`) || strings.HasPrefix(val, `'''`):
+			q := val[:3]
+			body := strings.TrimPrefix(val, q)
+			for !strings.Contains(body, q) && sc.Scan() {
+				line++
+				body += "\n" + sc.Text()
+				if len(body) > 1<<20 {
+					break
+				}
+			}
+			val = strings.TrimSuffix(strings.TrimSpace(body), q)
+			if i := strings.Index(val, q); i >= 0 {
+				val = val[:i]
+			}
+		case flavour == "toml" && strings.HasPrefix(val, "[") && strings.Count(val, "[") > strings.Count(val, "]"):
+			for n := 0; strings.Count(val, "[") > strings.Count(val, "]") && n < 256 && sc.Scan(); n++ {
+				line++
+				val += " " + strings.TrimSpace(sc.Text())
+			}
+		case flavour == "properties":
+			for strings.HasSuffix(val, `\`) && !strings.HasSuffix(val, `\\`) && sc.Scan() {
+				line++
+				val = strings.TrimSuffix(val, `\`) + strings.TrimSpace(sc.Text())
+				if len(val) > 1<<20 {
+					break
+				}
+			}
+		default:
+			if flavour != "properties" {
+				val = stripInlineComment(val)
+			}
+			val = unquote(val)
+		}
+		if err := emitKV(key, val, start); err != nil {
+			return err
+		}
+	}
+	if err := sc.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			r.degrade("line_too_long", fmt.Sprintf("line %d", line+1), "a line exceeded the limit; the rest was not read")
+		} else {
+			r.readFailure(err, "body")
+		}
+	}
+	r.prop("format", flavour)
+	if line == 0 {
+		r.status = StatusEmpty
+	}
+	return nil
+}
+
+// --- RTF ---------------------------------------------------------------------
+
+var rtfSkipDest = map[string]bool{
+	"fonttbl": true, "colortbl": true, "stylesheet": true, "pict": true, "object": true, "generator": true,
+	"filetbl": true, "listtable": true, "listoverridetable": true, "rsidtbl": true, "themedata": true,
+	"colorschememapping": true, "datastore": true, "latentstyles": true, "xmlnstbl": true, "fldinst": true,
+	"bkmkstart": true, "bkmkend": true, "datafield": true, "blipuid": true, "template": true, "mmathPr": true,
+	"revtbl": true, "fchars": true, "lchars": true, "pgptbl": true, "wgrffmtfilter": true,
+}
+
+var rtfMeta = map[string]string{"author": "author", "title": "title", "subject": "subject", "company": "company",
+	"manager": "manager", "operator": "last_modified_by", "keywords": "keywords", "doccomm": "comments", "category": "category"}
+
+type rtfGroup struct {
+	skip bool
+	meta string
+	uc   int
+}
+
+func (r *run) parseRTF(rd io.Reader) error {
+	br := bufio.NewReaderSize(rd, 64<<10)
+	ch := r.newChunker(KindText, "", Location{Part: "body"})
+	maxDepth := r.lim.MaxDepth * 16
+	cur := rtfGroup{uc: 1}
+	var stack []rtfGroup
+	var metaBuf strings.Builder
+	skipChars := 0
+	put := func(s string) error {
+		if cur.skip {
+			return nil
+		}
+		if cur.meta != "" {
+			metaBuf.WriteString(s)
+			return nil
+		}
+		return ch.add(s)
+	}
+	for {
+		if len(stack)&0x3ff == 0 {
+			if err := r.ctxErr(); err != nil {
+				return err
+			}
+		}
+		c, err := br.ReadByte()
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				r.readFailure(err, "body")
+			}
+			break
+		}
+		if skipChars > 0 && c != '\\' && c != '{' && c != '}' {
+			skipChars--
+			continue
+		}
+		switch c {
+		case '{':
+			if len(stack) >= maxDepth {
+				r.degrade("max_depth", "body", "nesting deeper than the limit; the rest was not read")
+				return ch.flush()
+			}
+			stack = append(stack, cur)
+			cur.meta = ""
+		case '}':
+			if cur.meta != "" {
+				if err := r.meta("properties", cur.meta, metaBuf.String()); err != nil {
+					return err
+				}
+				metaBuf.Reset()
+			}
+			if len(stack) == 0 {
+				continue
+			}
+			cur = stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+		case '\\':
+			nb, err := br.ReadByte()
+			if err != nil {
+				break
+			}
+			switch {
+			case nb == '\\' || nb == '{' || nb == '}':
+				if err := put(string(rune(nb))); err != nil {
+					return err
+				}
+			case nb == '\'':
+				h1, _ := br.ReadByte()
+				h2, _ := br.ReadByte()
+				v, perr := strconv.ParseUint(string([]byte{h1, h2}), 16, 8)
+				if perr == nil {
+					if err := put(string(rtfByte(byte(v)))); err != nil {
+						return err
+					}
+				}
+			case nb == '*':
+				cur.skip = true
+			case nb == '~':
+				if err := put(" "); err != nil {
+					return err
+				}
+			case nb == '_' || nb == '-':
+				if err := put("-"); err != nil {
+					return err
+				}
+			case nb == '\n' || nb == '\r':
+				if err := put("\n"); err != nil {
+					return err
+				}
+			case nb >= 'a' && nb <= 'z' || nb >= 'A' && nb <= 'Z':
+				word := []byte{nb}
+				for len(word) < 32 {
+					b, err := br.ReadByte()
+					if err != nil {
+						break
+					}
+					if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+						word = append(word, b)
+						continue
+					}
+					_ = br.UnreadByte()
+					break
+				}
+				param, hasParam := 0, false
+				neg := false
+				if b, err := br.ReadByte(); err == nil {
+					if b == '-' {
+						neg = true
+					} else {
+						_ = br.UnreadByte()
+					}
+					digits := 0
+					for digits < 10 {
+						b, err := br.ReadByte()
+						if err != nil {
+							break
+						}
+						if b >= '0' && b <= '9' {
+							param = param*10 + int(b-'0')
+							hasParam = true
+							digits++
+							continue
+						}
+						if b != ' ' {
+							_ = br.UnreadByte()
+						}
+						break
+					}
+				}
+				if neg {
+					param = -param
+				}
+				w := string(word)
+				switch {
+				case w == "par" || w == "line" || w == "sect" || w == "page" || w == "row":
+					if err := put("\n"); err != nil {
+						return err
+					}
+				case w == "tab" || w == "cell":
+					if err := put("\t"); err != nil {
+						return err
+					}
+				case w == "u" && hasParam:
+					if param < 0 {
+						param += 65536
+					}
+					if err := put(string(rune(param))); err != nil {
+						return err
+					}
+					skipChars = cur.uc
+				case w == "uc" && hasParam:
+					cur.uc = param
+				case w == "bin" && hasParam:
+					_, _ = io.CopyN(io.Discard, br, int64(max(param, 0)))
+				case rtfSkipDest[w]:
+					cur.skip = true
+				default:
+					if f, ok := rtfMeta[w]; ok && !cur.skip && len(stack) <= 3 {
+						cur.meta = f
+					}
+				}
+			}
+		case '\r', '\n':
+		default:
+			if c < 0x80 {
+				if err := put(string(rune(c))); err != nil {
+					return err
+				}
+			} else if err := put(string(rtfByte(c))); err != nil {
+				return err
+			}
+		}
+	}
+	if len(stack) > 0 {
+		r.degrade("truncated", "body", "the document ended inside a group")
+	}
+	return ch.flush()
+}
+
+func rtfByte(b byte) rune {
+	if b >= 0x80 && b < 0xA0 {
+		// Windows-1252 punctuation block
+		if v := cp1252High[b-0x80]; v != 0 {
+			return v
+		}
+	}
+	return rune(b)
+}
+
+var cp1252High = [32]rune{0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+	0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178}

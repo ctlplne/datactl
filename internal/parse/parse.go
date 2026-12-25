@@ -168,8 +168,27 @@ var ErrStop = errors.New("parse: stop")
 // described in the Result. A non-nil error means the context ended or the sink
 // failed for a reason other than ErrStop.
 func Parse(ctx context.Context, name string, r io.Reader, lim Limits, sink Sink) (Result, error) {
+	return ParseWith(ctx, name, r, lim, Options{}, sink)
+}
+
+// Recognizer turns an image or audio recording into text. Implementations run
+// outside this package, for example as a local program with its own limits.
+// The text they return is untrusted content like any other segment.
+type Recognizer interface {
+	Recognize(ctx context.Context, mediaType string, data []byte) (string, error)
+}
+
+// Options carries optional capabilities. The zero value parses without OCR or
+// transcription; images and audio then report StatusUnsupported.
+type Options struct {
+	OCR        Recognizer
+	Transcribe Recognizer
+}
+
+// ParseWith is Parse with optional recognisers.
+func ParseWith(ctx context.Context, name string, r io.Reader, lim Limits, opts Options, sink Sink) (Result, error) {
 	if err := lim.Validate(); err != nil {
 		return Result{}, err
 	}
-	return dispatch(ctx, name, r, lim, sink)
+	return dispatch(ctx, name, r, lim, opts, sink)
 }
