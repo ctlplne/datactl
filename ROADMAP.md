@@ -6,15 +6,14 @@ Open work, in order. An item leaves this list only when its rows in [the capabil
 
 | Work | Needs |
 |---|---|
-| The lab walkthrough as a CI job, so that every change passes it | A runner with PostgreSQL and MinIO |
-| The Helm gateway on kind | The chart workflow |
 | Operator pages that describe only what exists | Nothing |
+| A load profile of a small site, with limits that a build must not exceed | Nothing |
 
 ## 2. Finish the first protected workflow (stages D0 and D1)
 
 | Work | Needs |
 |---|---|
-| Console screens for cases, ownership, notifications, evidence, backup and restore, export, access approvals and gateway groups, each with browser tests | Nothing |
+| Console screens for cases, ownership, notifications, evidence, backup and restore, export, access approvals, gateway groups, the AI inventory, held mail and activity, each with browser tests | Nothing |
 | Classification accurate enough to block for named classes | Detector work, then a new labelled set that nobody has seen |
 | Release rehearsal run to the end: archive, packages, Compose, offline install | A runner; no publication |
 | First-hour trials with fresh evaluators | People who did not build datactl |
@@ -23,9 +22,9 @@ Open work, in order. An item leaves this list only when its rows in [the capabil
 
 | Stage | Work |
 |---|---|
-| D2 | SQL Server, Oracle, Elasticsearch, DynamoDB, warehouses, collaboration and business applications, cloud identity and Okta, labels, incremental refresh, single sign-on and SCIM |
-| D3 | AI inventory, retrieval and vector stores, agent delegation, the datactl MCP server |
-| D4 | Browser, endpoint, email and file exchange controls; ticketing; exchange with existing controls |
+| D2 | SQL Server, Oracle, Elasticsearch, DynamoDB, warehouses, Slack, Jira, Confluence, GitHub, Salesforce, ServiceNow, cloud accounts and their identities, Okta, writing labels |
+| D3 | Retrieval and vector stores, more agent platforms in the inventory, the datactl MCP server |
+| D4 | Browser, endpoint and file exchange controls; ticketing; exchange with existing controls |
 | D5 | Privacy requests, records, assessments, consent, retention, access reviews, the optional assistant |
 | D6 | Terraform provider, SDKs, optional integrations with other ctlplne products and open alternatives |
 | D7, D8 | A separate worker role, redundant control plane, endurance, scale, latency, recovery between hosts, upgrades, independent trials, independent security review, comparison with the [dated baseline](qualification/baseline.md) |
