@@ -75,7 +75,10 @@ func (a *API) registerAudit() {
 		Summary: "List public signing keys, including retired ones", Description: "Give these to an auditor through a separate channel, so that evidence can be verified without trusting this server."},
 		func(ctx context.Context, p *authn.Principal, _ *empty) (*struct{ Body Page[keys.PublicKey] }, error) {
 			var ks []keys.PublicKey
-			err := a.deps.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) (err error) {
+			err := a.deps.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) (err error) {
+				if err := a.deps.Keys.Prepare(ctx, tx, p.Tenant); err != nil {
+					return err
+				}
 				ks, err = keys.PublicKeys(ctx, tx, "")
 				return err
 			})

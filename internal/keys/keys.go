@@ -142,22 +142,30 @@ func (m *Manager) Signer(ctx context.Context, tx db.Tx, tenant ids.UUID, purpose
 	}
 	var keyID string
 	var sealed []byte
-	err = tx.QueryRow(ctx, "SELECT key_id, sealed FROM signing_keys WHERE purpose = $1 AND retired_at IS NULL", string(purpose)).Scan(&keyID, &sealed)
-	if db.IsNoRows(err) {
+	active := func() error {
+		return tx.QueryRow(ctx, "SELECT key_id, sealed FROM signing_keys WHERE purpose = $1 AND retired_at IS NULL", string(purpose)).Scan(&keyID, &sealed)
+	}
+	if err = active(); db.IsNoRows(err) {
 		s = crypto.NewSigningKey(purpose)
 		pub := s.Public()
 		sealed, err = secrets.Seal(s.Seed(), "signing-key/"+tenant.String()+"/"+pub.ID())
 		if err != nil {
 			return crypto.SigningKey{}, err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO signing_keys (tenant_id, key_id, purpose, public_key, sealed) VALUES ($1,$2,$3,$4,$5)",
-			tenant.String(), pub.ID(), string(purpose), pub.Text(), sealed); err != nil {
+		tag, err := tx.Exec(ctx, "INSERT INTO signing_keys (tenant_id, key_id, purpose, public_key, sealed) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+			tenant.String(), pub.ID(), string(purpose), pub.Text(), sealed)
+		if err != nil {
 			return crypto.SigningKey{}, fmt.Errorf("keys: store signing key: %w", err)
 		}
-		// Cache only committed keys: the caller's transaction may still roll back.
-		return s, nil
-	}
-	if err != nil {
+		if tag.RowsAffected() == 1 {
+			// Cache only committed keys: the caller's transaction may still roll back.
+			return s, nil
+		}
+		err = active() // another transaction created it first
+		if err != nil {
+			return crypto.SigningKey{}, err
+		}
+	} else if err != nil {
 		return crypto.SigningKey{}, err
 	}
 	seed, err := secrets.Open(sealed, "signing-key/"+tenant.String()+"/"+keyID)
@@ -182,6 +190,18 @@ type PublicKey struct {
 	CreatedAt time.Time  `json:"created_at"`
 	RetiredAt *time.Time `json:"retired_at,omitempty"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+}
+
+// Prepare creates the signing keys that a tenant does not have yet. Somebody
+// who is to check evidence needs the public key before the first evidence
+// exists, on another path than the evidence.
+func (m *Manager) Prepare(ctx context.Context, tx db.Tx, tenant ids.UUID) error {
+	for _, purpose := range []crypto.Purpose{crypto.PurposeAudit, crypto.PurposeBundle, crypto.PurposeEvidence, crypto.PurposeGrant} {
+		if _, err := m.Signer(ctx, tx, tenant, purpose); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PublicKeys lists every verification key of a purpose, including retired

@@ -119,3 +119,29 @@ func TestStepUpIsRequiredForSensitiveActions(t *testing.T) {
 		t.Fatalf("a token performed a step-up action: %d %s", status, code)
 	}
 }
+
+// TestAnAuditorGetsTheKeysBeforeTheFirstEvidence: a key that arrives together
+// with what it signs proves nothing, so it must be there earlier.
+func TestAnAuditorGetsTheKeysBeforeTheFirstEvidence(t *testing.T) {
+	e := apitest.New(t, nil)
+	admin := e.Admin(t)
+	var first, again api.Page[struct {
+		ID      string `json:"id"`
+		Purpose string `json:"purpose"`
+		Public  string `json:"public_key"`
+	}]
+	admin.Must("GET", "/api/v1/audit/keys", nil, &first)
+	var purposes []string
+	for _, k := range first.Items {
+		if purposes = append(purposes, k.Purpose); k.ID == "" || k.Public == "" {
+			t.Errorf("a key without content: %+v", k)
+		}
+	}
+	if slices.Sort(purposes); !slices.Equal(purposes, []string{"audit-checkpoint", "evidence-manifest", "policy-bundle", "task-grant"}) {
+		t.Fatalf("published before the first use: %v", purposes)
+	}
+	admin.Must("GET", "/api/v1/audit/keys", nil, &again)
+	if !slices.Equal(first.Items, again.Items) {
+		t.Errorf("asking twice gives other keys: %+v, then %+v", first.Items, again.Items)
+	}
+}
