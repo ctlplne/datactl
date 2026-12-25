@@ -232,19 +232,19 @@ func (l *lifecycle) secretWord(ctx context.Context, t *Trial, k *task) error {
 // correction dismisses a class for one field and expects the next scan to
 // respect that, then takes the decision back.
 func (l *lifecycle) correction(ctx context.Context, k *task) error {
-	phone := func(status string) (f finding, id string, err error) {
+	phone := func(status string) (string, error) {
 		list, err := all[struct {
 			finding
 			ID string `json:"id"`
 		}](ctx, k.admin, "/api/v1/findings?source="+k.source+"&status="+status)
 		for _, x := range list {
 			if x.Class == "personal.phone" && strings.HasSuffix(x.Path, "customers") && x.Field == "phone" {
-				return x.finding, x.ID, err
+				return x.ID, err
 			}
 		}
-		return f, "", errors.Join(err, fmt.Errorf("no %s finding for the phone numbers of the customers", status))
+		return "", errors.Join(err, fmt.Errorf("no %s finding for the phone numbers of the customers", status))
 	}
-	_, id, err := phone("open")
+	id, err := phone("open")
 	if err != nil {
 		return err
 	}
@@ -263,10 +263,10 @@ func (l *lifecycle) correction(ctx context.Context, k *task) error {
 	if err := k.rescan(ctx); err != nil {
 		return err
 	}
-	if _, _, err := phone("dismissed"); err != nil {
+	if _, err := phone("dismissed"); err != nil {
 		return err
 	}
-	if _, _, err := phone("open"); err == nil {
+	if _, err := phone("open"); err == nil {
 		return errors.New("the next scan brought the dismissed finding back")
 	}
 	// The desk was wrong about it.
@@ -277,7 +277,7 @@ func (l *lifecycle) correction(ctx context.Context, k *task) error {
 	if err := k.rescan(ctx); err != nil {
 		return err
 	}
-	_, _, err = phone("open")
+	_, err = phone("open")
 	return err
 }
 
@@ -601,6 +601,7 @@ func (l *lifecycle) midway(ctx context.Context, t *Trial, k *task) error {
 		old[d.ID] = true
 	}
 	var change time.Duration
+	begun := time.Now()
 	r := k.run(ctx, func(c *agent.Config) {
 		c.Stream = true
 		c.Between = func() error {
@@ -620,7 +621,8 @@ func (l *lifecycle) midway(ctx context.Context, t *Trial, k *task) error {
 			return false, err
 		}
 		for _, d := range now {
-			if !old[d.ID] && governed[d.Action] == 0 {
+			// A record of an earlier task may arrive only now.
+			if !old[d.ID] && governed[d.Action] == 0 && !d.At.Before(begun) {
 				governed[d.Action] = d.Revision
 			}
 		}
@@ -678,6 +680,10 @@ func (k *task) tally(ctx context.Context) (map[string]int, error) {
 // on another host, and lets everybody continue there.
 func (l *lifecycle) moved(ctx context.Context, t *Trial, k *task) error {
 	before, err := k.tally(ctx)
+	if err != nil {
+		return err
+	}
+	inForce, err := k.group(ctx, "default")
 	if err != nil {
 		return err
 	}
@@ -762,7 +768,7 @@ func (l *lifecycle) moved(ctx context.Context, t *Trial, k *task) error {
 	}
 	// The gateways find their server again and accept what it says, and an
 	// agent works as before once a person gives it a new task.
-	if err := errors.Join(k.adopted(ctx, "default", 1, "enforce"), k.issue(ctx)); err != nil {
+	if err := errors.Join(k.adopted(ctx, "default", inForce.Revision, inForce.Mode), k.issue(ctx)); err != nil {
 		return err
 	}
 	return eventually(ctx, time.Minute, "the agent works again", func() (bool, error) {

@@ -907,6 +907,8 @@ type decisionRow struct {
 	Outcome  string `json:"outcome"`
 	Code     string `json:"code"`
 	Revision int64  `json:"policy_revision"`
+
+	At time.Time `json:"at"`
 }
 
 // offline takes the control plane away while the agent works.
