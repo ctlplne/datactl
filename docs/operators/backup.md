@@ -65,7 +65,7 @@ datactl backup check FILE --key recovery.key --signer signer.pub
 datactl backup drill FILE --key recovery.key --signer signer.pub --database "$DATACTL_BACKUP_DATABASE_URL"
 ```
 
-`drill` restores into a throwaway database on the host where you run it, starts datactl on the copy without any connection to the outside, checks that administrators can sign in and that every stored credential opens, reports how long it took and how old the data was, and removes the copy. With `--database` the console shows the result. Do it at least every three months, on another host than the server, with the people who hold the shares. The host has a readable copy of the data while the drill runs.
+`drill` restores into a throwaway database on the host where you run it, starts datactl on the copy without any connection to the outside, checks that administrators can sign in and that every stored credential opens, reports how long it took and how old the data was, and removes the copy. With `--database` the console shows the result; for an installation of `datactl start` that runs on the same host, `--data` with its data directory does the same. Do it at least every three months, on another host than the server, with the people who hold the shares. The host has a readable copy of the data while the drill runs.
 
 ## 4. Restore
 

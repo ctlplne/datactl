@@ -389,9 +389,12 @@ func opener(path string) func() (io.ReadCloser, error) {
 
 func backupCheck(ctx context.Context, args []string) error {
 	fs := flagsFor("backup check", "FILE [flags]", "Opens a backup completely, compares every table with the signed manifest, follows the audit trails and tries the root key.\nIt needs no database. It does not prove that a restore works on your systems; \"datactl backup drill\" does.")
-	sec := secretFlags(fs)
-	db := fs.String("database", "", "also record the result in this installation, so that the console shows it")
+	sec, into := secretFlags(fs), resultFlags(fs)
 	file, err := oneFile(fs, args)
+	if err != nil {
+		return err
+	}
+	db, err := into()
 	if err != nil {
 		return err
 	}
@@ -406,8 +409,8 @@ func backupCheck(ctx context.Context, args []string) error {
 	defer func() { _ = f.Close() }()
 	started := time.Now()
 	c, err := backup.Check(ctx, f, key, signers)
-	if c != nil || *db != "" {
-		if nerr := noteRun(ctx, *db, "check", file, started, c, err, nil); nerr != nil {
+	if c != nil || db != "" {
+		if nerr := noteRun(ctx, db, "check", file, started, c, err, nil); nerr != nil {
 			return errors.Join(err, nerr)
 		}
 	}
@@ -416,6 +419,23 @@ func backupCheck(ctx context.Context, args []string) error {
 	}
 	describe(c, len(signers) > 0)
 	return nil
+}
+
+// resultFlags name the installation whose console shows the result of a check
+// or a drill. The returned function answers before the work starts.
+func resultFlags(fs *flag.FlagSet) func() (string, error) {
+	dsn := fs.String("database", "", "also record the result in this installation, so that the console shows it")
+	data := fs.String("data", "", "the same for a \"datactl start\" installation that runs on this host: its data directory")
+	return func() (string, error) {
+		if *dsn != "" || *data == "" {
+			return *dsn, nil
+		}
+		found, err := evalpg.RunningOwnerDSN(filepath.Join(*data, "postgres"))
+		if err != nil {
+			return "", fmt.Errorf("the result cannot be recorded in %s; start datactl there first, or leave --data out: %w", *data, err)
+		}
+		return found, nil
+	}
 }
 
 func describe(c *backup.Checked, named bool) {
@@ -593,16 +613,18 @@ func restoreInto(ctx context.Context, f restoreFlags, file, dir, bin, archive st
 		return nil, nil, err
 	}
 	pg := filepath.Join(dir, "postgres")
-	in, err := evalpg.Start(ctx, evalpg.Options{Dir: pg, Bin: bin, Archive: archive, Empty: true, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	if err != nil {
-		return nil, nil, err
-	}
+	in, err := evalpg.Start(ctx, evalpg.Options{Dir: pg, Bin: bin, Archive: archive, Empty: true, Scratch: true, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	defer func() {
 		if err != nil {
-			in.Stop()
+			if in != nil {
+				in.Stop()
+			}
 			_ = os.RemoveAll(pg) // this run created it
 		}
 	}()
+	if err != nil {
+		return nil, nil, err
+	}
 	r, err := runRestore(ctx, f, file, in.OwnerDSN, say)
 	if err != nil {
 		return nil, nil, err
@@ -631,11 +653,14 @@ func report(r *backup.Restored, next string) {
 
 func backupDrill(ctx context.Context, args []string) error {
 	fs := flagsFor("backup drill", "FILE [flags]", "Restores a backup into a throwaway database on this host, starts datactl on it without any connection to the outside,\nand checks that it works. Then it removes the copy. Run it on a host that may hold a copy of the data for a moment.")
-	f := restoreFlags{secrets: secretFlags(fs), tokens: ptrTo(false), checkpoints: ptrTo("")}
-	dsn := fs.String("database", "", "also record the result in this installation, so that the console shows it")
+	f, into := restoreFlags{secrets: secretFlags(fs), tokens: ptrTo(false), checkpoints: ptrTo("")}, resultFlags(fs)
 	bin := fs.String("postgres-bin", "", "use initdb and postgres from this directory")
 	archive := fs.String("postgres-archive", "", "bundled PostgreSQL archive")
 	file, err := oneFile(fs, args)
+	if err != nil {
+		return err
+	}
+	dsn, err := into()
 	if err != nil {
 		return err
 	}
@@ -648,7 +673,7 @@ func backupDrill(ctx context.Context, args []string) error {
 		detail["restore_seconds"] = r.Took.Round(100 * time.Millisecond).Seconds()
 		detail["data_age_seconds"] = started.Sub(r.Manifest.SnapshotAt).Round(time.Second).Seconds()
 	}
-	if nerr := noteRun(ctx, *dsn, "drill", file, started, c, err, detail); nerr != nil {
+	if nerr := noteRun(ctx, dsn, "drill", file, started, c, err, detail); nerr != nil {
 		return errors.Join(err, nerr)
 	}
 	if err != nil {

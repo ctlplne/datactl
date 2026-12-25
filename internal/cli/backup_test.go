@@ -103,8 +103,9 @@ func TestBackupJourney(t *testing.T) {
 	must("the key that you named", "backup", "check", file, "--share", share("1"), "--share", share("3"), "--signer", signer)
 	refuse("2 different shares are needed; 1 were given", "backup", "check", file, "--share", share("2"))
 	refuse("give the recovery key", "backup", "check", file)
+	refuse("start datactl there first", "backup", "check", file, "--share", share("1"), "--share", share("3"), "--signer", signer, "--data", t.TempDir())
 
-	out := must("The drill succeeded", "backup", "drill", file, "--share", share("2"), "--share", share("3"), "--signer", signer, "--postgres-bin", bin, "--database", in.OwnerDSN)
+	out := must("The drill succeeded", "backup", "drill", file, "--share", share("2"), "--share", share("3"), "--signer", signer, "--postgres-bin", bin, "--data", home)
 	for _, want := range []string{"1 platform administrators can sign in to 1 tenants", "nothing leaves it until it is released"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the drill does not say %q:\n%s", want, out)
@@ -156,5 +157,28 @@ func TestBackupJourney(t *testing.T) {
 	defer live.Close()
 	if k := runs(live); k != "backup done,drill done" {
 		t.Errorf("runs known to the live installation: %q", k)
+	}
+}
+
+// TestAFailedRestoreCanBeRepeated: a database that does not start must not
+// leave a directory behind that the next attempt takes for an installation.
+func TestAFailedRestoreCanBeRepeated(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	for name, script := range map[string]string{
+		"initdb":   "mkdir -p \"$2\" && echo 16 > \"$2/PG_VERSION\"\n",
+		"postgres": "echo '2026-12-25 14:37:09 UTC [1] FATAL:  could not create shared memory segment: No space left on device' >&2\nexit 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o700); err != nil { //nolint:gosec // a program that this test runs
+			t.Fatal(err)
+		}
+	}
+	for attempt := range 2 {
+		_, _, err := restoreInto(context.Background(), restoreFlags{}, "unused.dbk", dir, bin, "", func(string) {})
+		if err == nil || !strings.Contains(err.Error(), "could not create shared memory segment") {
+			t.Fatalf("attempt %d: %v", attempt+1, err)
+		}
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v %v", left, err)
 	}
 }
