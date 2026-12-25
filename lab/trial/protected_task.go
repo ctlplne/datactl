@@ -964,28 +964,36 @@ func (k *task) evidence(ctx context.Context, t *Trial) error {
 	if err := k.auditor.call(ctx, "GET", "/api/v1/audit/verify", nil, &chain); err != nil {
 		return err
 	}
-	rows, err := all[decisionRow](ctx, k.auditor, "/api/v1/decisions")
-	if err != nil {
-		return err
-	}
-	codes := map[string]int{}
-	allowed := 0
-	for _, r := range rows {
-		if r.Outcome == "allow" || r.Outcome == "allow_with_obligations" || r.Outcome == "transform" {
-			allowed++
+	// A gateway decides first and sends its records afterwards, so the last one
+	// may still be on its way. How long that takes is part of the result.
+	begin := time.Now()
+	err := eventually(ctx, 30*time.Second, "every decision of the task is on record", func() (bool, error) {
+		rows, err := all[decisionRow](ctx, k.auditor, "/api/v1/decisions")
+		if err != nil {
+			return false, err
 		}
-		if r.Code != "" {
-			codes[r.Code]++
+		codes := map[string]int{}
+		allowed := 0
+		for _, r := range rows {
+			if r.Outcome == "allow" || r.Outcome == "allow_with_obligations" || r.Outcome == "transform" {
+				allowed++
+			}
+			if r.Code != "" {
+				codes[r.Code]++
+			}
 		}
-	}
+		t.measure("decisions", len(rows))
+		t.measure("codes", codes)
+		errs := []error{want(allowed > 0, "no permitted operation is recorded")}
+		for _, c := range []string{"resource_mismatch", "destination_unapproved", "content_uninspectable", "delegation_revoked"} {
+			errs = append(errs, want(codes[c] > 0, "no record says %s", c))
+		}
+		err = errors.Join(errs...)
+		return err == nil, err
+	})
 	t.measure("audit_events", chain.Checked)
-	t.measure("decisions", len(rows))
-	t.measure("codes", codes)
-	errs := []error{want(chain.Intact, "the audit chain is broken"), want(allowed > 0, "no permitted operation is recorded")}
-	for _, c := range []string{"resource_mismatch", "destination_unapproved", "content_uninspectable", "delegation_revoked"} {
-		errs = append(errs, want(codes[c] > 0, "no record says %s", c))
-	}
-	return errors.Join(errs...)
+	t.measure("records_complete_after_ms", time.Since(begin).Milliseconds())
+	return errors.Join(want(chain.Intact, "the audit chain is broken"), err)
 }
 
 // noValues searches a dump of the product's database, everything its API said
