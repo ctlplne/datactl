@@ -195,9 +195,10 @@ type CheckReport struct {
 	Identity   string            `json:"identity"`          // principal the source sees
 	Product    string            `json:"product,omitempty"` // server name and version
 	Region     string            `json:"region,omitempty"`
-	Missing    []string          `json:"missing,omitempty"` // operations that will not work, with the reason
-	Excess     []string          `json:"excess,omitempty"`  // privileges beyond the manifest, for example "INSERT on public.orders"
-	ReadProof  string            `json:"read_proof"`        // the exact read that was performed
+	Missing    []string          `json:"missing,omitempty"`  // operations that will not work, with the reason
+	Excess     []string          `json:"excess,omitempty"`   // privileges beyond the manifest, for example "INSERT on public.orders"
+	Warnings   []string          `json:"warnings,omitempty"` // settings that work but weaken protection, for example an unverified TLS mode
+	ReadProof  string            `json:"read_proof"`         // the exact read that was performed
 	Properties map[string]string `json:"properties,omitempty"`
 }
 
@@ -326,6 +327,10 @@ type Membership struct {
 	Inherits  bool      `json:"inherits"` // false when membership needs an explicit switch, such as NOINHERIT roles
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 	Condition string    `json:"condition,omitempty"`
+	// ChangeRef is the provider handle a change executor needs to remove exactly
+	// this membership. Attributes carry provider options such as set or admin.
+	ChangeRef  string            `json:"change_ref,omitempty"`
+	Attributes map[string]string `json:"attributes,omitempty"`
 }
 
 // Grant gives or denies access to a resource.
