@@ -18,8 +18,8 @@ build: ## Build the product, verifier and lab binaries into bin/
 test: ## Run all Go tests
 	$(GO) test ./...
 
-test-connectors: ## Run the connector tests against real MySQL and MariaDB servers (Docker with local images, or DATACTL_TEST_MYSQL_DSN and DATACTL_TEST_MARIADB_DSN)
-	$(GO) test -tags connectors -race -count=1 -timeout 60m -p 2 ./internal/connector/mysql ./internal/connector/connectortest/...
+test-connectors: ## Run the connector tests against real MySQL, MariaDB, MongoDB and Valkey servers (Docker with local images, or DATACTL_TEST_MYSQL_DSN, DATACTL_TEST_MARIADB_DSN)
+	$(GO) test -tags connectors -race -count=1 -timeout 90m -p 1 ./internal/connector/mysql ./internal/connector/mongodb ./internal/connector/redis ./internal/connector/connectortest/...
 
 test-directories: ## Run the directory tests against real OpenLDAP and Samba containers (Docker on amd64 with local images)
 	$(GO) test -tags connectors -count=1 -timeout 40m ./internal/connector/ldap

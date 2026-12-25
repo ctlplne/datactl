@@ -22,8 +22,10 @@ import (
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
+	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/jobs"
@@ -371,8 +373,8 @@ func TestSecretsOfTheHost(t *testing.T) {
 // TestSettingsThatGuardCredentials fails for a connector that forgets to mark
 // a setting which decides who can see its credentials.
 func TestSettingsThatGuardCredentials(t *testing.T) {
-	guards := regexp.MustCompile(`tls|ssl|(^|_)ca(_|$)|cleartext|insecure|endpoint|^servers?$|^hosts?$|_uri$|_url$`)
-	for _, c := range []connector.Connector{postgres.New(), mysql.New(mysql.KindMySQL), mysql.New(mysql.KindMariaDB), s3.New(), ldap.New(ldap.KindLDAP), ldap.New(ldap.KindAD)} {
+	guards := regexp.MustCompile(`tls|ssl|(^|_)ca(_|$)|cleartext|insecure|endpoint|^servers?$|^hosts?$|^srv$|_uri$|_url$`)
+	for _, c := range []connector.Connector{postgres.New(), mysql.New(mysql.KindMySQL), mysql.New(mysql.KindMariaDB), s3.New(), ldap.New(ldap.KindLDAP), ldap.New(ldap.KindAD), mongodb.New(), redis.New(redis.KindRedis), redis.New(redis.KindValkey)} {
 		d := c.Descriptor()
 		for _, s := range d.Settings {
 			if guards.MatchString(s.Key) && !s.Secret && !s.Binds && s.Key != "tls_cert" && s.Key != "tls_key" {

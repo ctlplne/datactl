@@ -61,9 +61,9 @@ jobs:
         run: make ledgers
 
   connectors:
-    name: Connectors against real MySQL and MariaDB
+    name: Connectors against real MySQL, MariaDB, MongoDB and Valkey
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     # The images are pinned by digest. The servers are used as they are; the tests
     # create and drop their own databases and accounts and put every server
     # setting they change back.
@@ -100,6 +100,15 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: "1.27.5"
+      - name: Pull the MongoDB and Valkey images
+        # The MongoDB tests start their own containers (access control, a replica
+        # set, TLS, restarts and faults need server settings that a service cannot
+        # carry), so the image only has to be present, pinned by digest. Names under
+        # .localhost stand in for the members of a DNS seed list.
+        run: |
+          docker pull mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+          docker pull valkey/valkey@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
+          echo "127.0.0.1 node0.dev.localhost node1.dev.localhost" | sudo tee -a /etc/hosts
       - name: Connector tests
         # The end to end scan test needs PostgreSQL for the control plane.
         run: |

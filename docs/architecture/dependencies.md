@@ -17,6 +17,7 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | `github.com/go-ldap/ldap/v3` | MIT | The directory connector: encoding of searches and paging. The connector opens every connection itself through `internal/netx` and hands it over. The standard library has no LDAP client. |
 | `github.com/go-asn1-ber/asn1-ber` | MIT | The encoding below LDAP, used directly for server controls that go-ldap does not know. |
 | `github.com/go-sql-driver/mysql` | MPL-2.0 | The MySQL and MariaDB connector. The standard library has no driver. Used unmodified. |
+| `go.mongodb.org/mongo-driver/v2` | Apache-2.0 | The MongoDB connector: wire protocol, BSON, topology discovery, server selection and authentication. Every connection is opened through `internal/netx` by a dialer handed to the driver. The standard library has no MongoDB client, and writing SCRAM, OP_MSG and the discovery rules ourselves would be larger and riskier. |
 | `github.com/klauspost/compress` | BSD-3-Clause, Apache-2.0 and MIT | Zstandard and Snappy in scanned files. |
 | `github.com/ulikunitz/xz` | BSD-3-Clause | XZ in scanned files and the bundled PostgreSQL archive. |
 | `github.com/bodgit/sevenzip` | BSD-3-Clause | 7z archives in scanned files. Runs only inside the parser sandbox. |
@@ -42,6 +43,9 @@ Pulled in by the modules above:
 | `github.com/pierrec/lz4/v4` | BSD-3-Clause | parquet-go, sevenzip |
 | `github.com/spf13/afero` | Apache-2.0 | sevenzip |
 | `github.com/stangelandcl/ppmd` | MIT | sevenzip |
+| `github.com/xdg-go/scram` | Apache-2.0 | mongo-driver (SCRAM sign-in) |
+| `github.com/xdg-go/stringprep` | Apache-2.0 | mongo-driver (SASLprep of passwords) |
+| `github.com/youmark/pkcs8` | MIT | mongo-driver (encrypted client keys) |
 | `github.com/twpayne/go-geom` | BSD-2-Clause | parquet-go |
 | `go4.org` | Apache-2.0 | sevenzip |
 | `golang.org/x/sync` | BSD-3-Clause | pgx |

@@ -98,7 +98,7 @@ func TestReadinessNeedsAGreeting(t *testing.T) {
 	h, p, _ := net.SplitHostPort(ln.Addr().String())
 	s := &Server{Host: h}
 	s.Port = atoi(p)
-	if err := waitReady(s, 1500e6); err == nil {
+	if err := waitReady(s, 1500e6, nil); err == nil {
 		t.Error("a port that accepts and says nothing is not a ready server")
 	}
 }

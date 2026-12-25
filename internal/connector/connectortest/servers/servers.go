@@ -16,9 +16,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -52,6 +54,10 @@ type Spec struct {
 	DataDir string
 	// TmpfsSize bounds the tmpfs. Empty means 1536m.
 	TmpfsSize string
+	// HostPort is the loopback port to publish on. Zero lets Docker choose one,
+	// which Docker changes when the container restarts; a test that restarts
+	// the server needs a fixed one.
+	HostPort int
 }
 
 // Server is a reachable database server.
@@ -96,6 +102,13 @@ type defaults struct {
 	port   int
 	data   string
 	env    func(password string) map[string]string
+	// prefix is the start of the container name. Empty means "datactl-test-".
+	prefix string
+	// args are passed to the container's command in front of the test's own.
+	args func(password string) []string
+	// greet reports whether the final server accepts connections. Nil means
+	// that the server speaks first, as MySQL does.
+	greet func(c net.Conn) bool
 }
 
 var kinds = map[string]defaults{
@@ -105,6 +118,22 @@ var kinds = map[string]defaults{
 		env: func(pw string) map[string]string {
 			return map[string]string{"MYSQL_ROOT_PASSWORD": pw, "MYSQL_ROOT_HOST": "%"}
 		},
+	},
+	"mongodb": {
+		images: []string{"mongo:8.0", "mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c"},
+		port:   27017, data: "/data/db", prefix: "datactl-doc-",
+		env: func(pw string) map[string]string {
+			return map[string]string{"MONGO_INITDB_ROOT_USERNAME": "root", "MONGO_INITDB_ROOT_PASSWORD": pw}
+		},
+		greet: greetMongo,
+	},
+	"valkey": {
+		images: []string{"valkey/valkey:8-alpine", "valkey/valkey@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"},
+		port:   6379, data: "/data", prefix: "datactl-doc-",
+		args: func(pw string) []string {
+			return []string{"valkey-server", "--requirepass", pw, "--save", "", "--appendonly", "no"}
+		},
+		greet: greetRESP,
 	},
 	"mariadb": {
 		images: []string{"mariadb:11.8", "mariadb:lts", "mariadb@sha256:345fa26d595e8c7fe298e0c4098ed400356f502458769c8902229b3437d6da2b"},
@@ -217,8 +246,8 @@ func start(spec Spec) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := "datactl-test-" + spec.Kind + "-" + suffix
-	reapStale(spec.Kind)
+	name := def.namePrefix() + spec.Kind + "-" + suffix
+	reapStale(spec.Kind, def.namePrefix())
 
 	env := map[string]string{}
 	if def.env != nil {
@@ -235,7 +264,7 @@ func start(spec Spec) (*Server, error) {
 	}
 	args := []string{"run", "-d", "--rm", "--name", name,
 		"--label", "datactl.test=1", "--label", "datactl.test.owner=" + strconv.Itoa(os.Getpid()),
-		"-p", "127.0.0.1::" + strconv.Itoa(spec.Port), "--memory", mem, "--memory-swap", mem}
+		"-p", publish(spec), "--memory", mem, "--memory-swap", mem}
 	data := spec.DataDir
 	if data == "" {
 		data = def.data
@@ -251,13 +280,20 @@ func start(spec Spec) (*Server, error) {
 		args = append(args, "-e", k+"="+v)
 	}
 	args = append(args, image)
+	if def.args != nil {
+		args = append(args, def.args(pw)...)
+	}
 	args = append(args, spec.Args...)
 	out, err := dockerOut(30*time.Second, args...)
 	if err != nil {
 		return nil, fmt.Errorf("could not start a %s container from image %s: %w", spec.Kind, image, err)
 	}
 	_ = out
-	s := &Server{Kind: spec.Kind, Host: "127.0.0.1", User: "root", Password: pw, Container: name, Image: image}
+	user := "root"
+	if spec.Kind == "valkey" {
+		user = "default"
+	}
+	s := &Server{Kind: spec.Kind, Host: "127.0.0.1", User: user, Password: pw, Container: name, Image: image}
 	s.stop = func() {
 		_, _ = dockerOut(60*time.Second, "stop", "-t", "5", name)
 		_, _ = dockerOut(30*time.Second, "rm", "-f", name)
@@ -274,7 +310,7 @@ func start(spec Spec) (*Server, error) {
 		return nil, fmt.Errorf("unexpected docker port output %q", line)
 	}
 	s.Port, _ = strconv.Atoi(p)
-	if err := waitReady(s, 3*time.Minute); err != nil {
+	if err := waitReady(s, 3*time.Minute, def.greet); err != nil {
 		logs, _ := dockerOut(15*time.Second, "logs", "--tail", "15", name)
 		s.close()
 		return nil, fmt.Errorf("the %s container %s did not become ready: %w\nlast log lines:\n%s", spec.Kind, name, err, logs)
@@ -298,7 +334,7 @@ func fromEnv(kind, dsn string) (*Server, error) {
 		return nil, fmt.Errorf("%s has an invalid port", envName(kind, "DSN"))
 	}
 	s := &Server{Kind: kind, Host: host, Port: n, User: user, Password: pw}
-	if err := waitReady(s, 2*time.Minute); err != nil {
+	if err := waitReady(s, 2*time.Minute, kinds[kind].greet); err != nil {
 		return nil, fmt.Errorf("the server named by %s is not reachable: %w", envName(kind, "DSN"), err)
 	}
 	return s, nil
@@ -325,7 +361,7 @@ func pickImage(spec Spec, def defaults) (string, error) {
 // waitReady waits until the server sends its greeting. MySQL and MariaDB speak
 // first, and the temporary server of the image's init phase does not listen on
 // TCP, so a greeting means the final server is up.
-func waitReady(s *Server, limit time.Duration) error {
+func waitReady(s *Server, limit time.Duration, greet func(net.Conn) bool) error {
 	deadline := time.Now().Add(limit)
 	var last error
 	for time.Now().Before(deadline) {
@@ -337,6 +373,16 @@ func waitReady(s *Server, limit time.Duration) error {
 		c, err := net.DialTimeout("tcp", s.Addr(), 2*time.Second)
 		if err == nil {
 			_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			if greet != nil {
+				ok := greet(c)
+				_ = c.Close()
+				if ok {
+					return nil
+				}
+				last = errors.New("no answer to the greeting")
+				time.Sleep(500 * time.Millisecond)
+				continue
+			}
 			buf := make([]byte, 5)
 			n, rerr := c.Read(buf)
 			_ = c.Close()
@@ -359,8 +405,8 @@ func waitReady(s *Server, limit time.Duration) error {
 // started and could not stop, for example because it was killed. It only
 // touches containers carrying this package's label whose owner process no
 // longer exists.
-func reapStale(kind string) {
-	out, err := dockerOut(15*time.Second, "ps", "--filter", "label=datactl.test=1", "--filter", "name=datactl-test-"+kind+"-",
+func reapStale(kind, prefix string) {
+	out, err := dockerOut(15*time.Second, "ps", "--filter", "label=datactl.test=1", "--filter", "name="+prefix+kind+"-",
 		"--format", `{{.Names}} {{.Label "datactl.test.owner"}}`)
 	if err != nil {
 		return
@@ -405,4 +451,87 @@ func randomHex(n int) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+func (d defaults) namePrefix() string {
+	if d.prefix == "" {
+		return "datactl-test-"
+	}
+	return d.prefix
+}
+
+// greetMongo sends an OP_MSG hello and reports whether a server answers with
+// an OP_MSG. The temporary server of the image's init phase listens on the
+// container's loopback only, so it never answers through the published port.
+func greetMongo(c net.Conn) bool {
+	body := []byte{0x10}
+	body = append(body, "hello\x00"...)
+	body = binary.LittleEndian.AppendUint32(body, 1)
+	body = append(body, 0x02)
+	body = append(body, "$db\x00"...)
+	body = binary.LittleEndian.AppendUint32(body, 6)
+	body = append(body, "admin\x00"...)
+	body = append(body, 0)
+	doc := binary.LittleEndian.AppendUint32(nil, uint32(len(body)+4))
+	doc = append(doc, body...)
+	msg := binary.LittleEndian.AppendUint32(nil, uint32(16+4+1+len(doc)))
+	msg = binary.LittleEndian.AppendUint32(msg, 1)    // request id
+	msg = binary.LittleEndian.AppendUint32(msg, 0)    // response to
+	msg = binary.LittleEndian.AppendUint32(msg, 2013) // OP_MSG
+	msg = binary.LittleEndian.AppendUint32(msg, 0)    // flags
+	msg = append(msg, 0)                              // section kind 0
+	msg = append(msg, doc...)
+	if _, err := c.Write(msg); err != nil {
+		return false
+	}
+	hdr := make([]byte, 16)
+	if _, err := io.ReadFull(c, hdr); err != nil {
+		return false
+	}
+	return binary.LittleEndian.Uint32(hdr[12:]) == 2013
+}
+
+// Restart restarts the container and waits until the server answers again. The
+// data survives only when the server was started with DataDir "-".
+func (s *Server) Restart() error {
+	if s.External() {
+		return errors.New("the server was not started by this test run")
+	}
+	if _, err := dockerOut(90*time.Second, "restart", "-t", "2", s.Container); err != nil {
+		return err
+	}
+	return waitReady(s, 2*time.Minute, kinds[s.Kind].greet)
+}
+
+// Pause freezes every process of the container, which clients see as a server
+// that stopped answering without closing its connections.
+func (s *Server) Pause() error {
+	_, err := dockerOut(30*time.Second, "pause", s.Container)
+	return err
+}
+
+// Unpause undoes Pause.
+func (s *Server) Unpause() error {
+	_, err := dockerOut(30*time.Second, "unpause", s.Container)
+	return err
+}
+
+func publish(spec Spec) string {
+	if spec.HostPort != 0 {
+		return "127.0.0.1:" + strconv.Itoa(spec.HostPort) + ":" + strconv.Itoa(spec.Port)
+	}
+	return "127.0.0.1::" + strconv.Itoa(spec.Port)
+}
+
+// greetRESP sends PING and reports whether a RESP server answers, with PONG or
+// with an error such as NOAUTH, which a server that requires a password sends.
+func greetRESP(c net.Conn) bool {
+	if _, err := c.Write([]byte("*1\r\n$4\r\nPING\r\n")); err != nil {
+		return false
+	}
+	b := make([]byte, 1)
+	if _, err := io.ReadFull(c, b); err != nil {
+		return false
+	}
+	return b[0] == '+' || b[0] == '-'
 }

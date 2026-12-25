@@ -657,6 +657,10 @@ func (r *run) inspectTable(ctx context.Context, s connector.Session, eng *classi
 		names[i] = c.Name
 	}
 	insp := eng.Inspect(it.Name, names)
+	// Rows come back in the order of the discovered columns. A connector whose
+	// columns are not fixed by a schema, such as a document store, needs the
+	// list to build them the same way.
+	plan.Columns = names
 	var nested int64
 	stats, err := tr.ReadTable(ctx, it.Ref, plan, func(row connector.Row) error {
 		for i, v := range row.Values {

@@ -8,8 +8,10 @@ import (
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
+	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 )
 
@@ -35,6 +37,9 @@ func TestStepsNameWhatWasSetUp(t *testing.T) {
 		{"MinIO", s3.New(), map[string]string{"credential_mode": "static", "access_key_id": "scanner", "flavor": "minio", "endpoint": "https://minio.example", "admin_access_key_id": "boss"}, "", []string{"mc admin user remove ALIAS 'scanner'", "mc admin user remove ALIAS 'boss'"}, []string{"aws iam"}},
 		{"OpenLDAP", ldap.New(ldap.KindLDAP), map[string]string{"bind_dn": "cn=o'neil,dc=example,dc=org"}, "", []string{`ldapdelete`, `'cn=o'\''neil,dc=example,dc=org'`}, nil},
 		{"a directory without an account", ldap.New(ldap.KindLDAP), map[string]string{}, "", nil, []string{"ldapdelete"}},
+		{"MongoDB", mongodb.New(), map[string]string{"user": "datactl_scan"}, "", []string{`db.getSiblingDB("admin").dropUser("datactl_scan")`, `dropRole("datactlScan")`}, nil},
+		{"Redis", redis.New(redis.KindRedis), map[string]string{"user": "datactl_scan"}, "", []string{"ACL DELUSER datactl_scan"}, nil},
+		{"Redis with the common account", redis.New(redis.KindRedis), map[string]string{"user": "default"}, "", nil, []string{"DELUSER"}},
 		{"folders", files.New(), map[string]string{"roots": "/srv/a b\n/srv/c"}, "", []string{"setfacl -R -x u:datactl '/srv/a b'", "setfacl -R -x u:datactl '/srv/c'"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -26,8 +26,10 @@ import (
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
+	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/s3"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
@@ -58,7 +60,9 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	files.Register()
 	ldap.Register()
 	postgres.Register()
+	mongodb.Register()
 	mysql.Register()
+	redis.Register()
 	s3.Register()
 })
 

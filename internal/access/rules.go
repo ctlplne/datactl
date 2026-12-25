@@ -60,6 +60,8 @@ func rulesFor(kind string) *rules {
 		return &filesRules
 	case "mysql", "mariadb":
 		return &mysqlRules
+	case "mongodb":
+		return &mongoRules
 	}
 	return &genericRules
 }
@@ -230,6 +232,29 @@ func mysqlCounts(e *Evaluator, p *Principal, held map[ids.UUID]hold) func(g *Gra
 		}
 		return n == best
 	}
+}
+
+// MongoDB ---------------------------------------------------------------------
+
+// Rights are additive and there are no denials. A member holds the rights of
+// every role it holds, and a role holds those of the roles it inherits. A grant
+// on a database covers the collections in it, except the server's system
+// collections, which no pattern on a database or on every collection reaches.
+// The server has no row or field policies; a view is its own collection with
+// its own grants. A server that does not enforce access control gives every
+// right to the principal "anonymous", which counts as everybody.
+var mongoRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) {
+			return false, ""
+		}
+		if on != o && strings.HasPrefix(o.Name, "system.") {
+			return false, ""
+		}
+		return true, ""
+	},
+	missing: "Users and roles that the server learns from LDAP authorization or from x509 role mapping are not stored in it and are not read. Network restrictions of an account are listed as an attribute and not evaluated.",
 }
 
 // S3 --------------------------------------------------------------------------
