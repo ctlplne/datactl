@@ -275,9 +275,10 @@ func TestAzuriteSASAndAccessFacts(t *testing.T) {
 	}
 	var facts []connector.AccessFact
 	err = s.ReadAccess(context.Background(), connector.Scope{}, func(f connector.AccessFact) error { facts = append(facts, f); return nil })
-	// A SAS may not read container ACLs. That is reported, not left out.
-	if !errors.Is(err, connector.ErrDenied) || !strings.Contains(err.Error(), "stored access policies") {
-		t.Fatalf("a SAS cannot read stored access policies, and the gap must be reported: %v", err)
+	// A SAS may not read container ACLs. The container says so, and the read of
+	// the rest of the account is complete.
+	if err != nil || !slices.Equal(gaps(facts), []string{"azblob://devstoreaccount1/" + c}) {
+		t.Fatalf("a SAS cannot read stored access policies, and the gap must be reported: gaps %q, %v", gaps(facts), err)
 	}
 	facts = nil
 	k := a.session(t, ModeAccountKey, map[string]string{"containers": c}, nil)
