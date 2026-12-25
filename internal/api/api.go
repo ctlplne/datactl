@@ -59,7 +59,7 @@ type Route struct {
 	Method     string           `json:"method"`
 	Path       string           `json:"path"`
 	Permission authz.Permission `json:"permission,omitempty"`
-	Access     string           `json:"access"` // public, signed_in, permission or service
+	Access     string           `json:"access"` // public, signed_in, permission, service or credential
 	StepUp     bool             `json:"step_up,omitempty"`
 }
 
@@ -74,6 +74,7 @@ type Op struct {
 	Status      int // success status; 200 when zero, 204 when the output is empty
 
 	Public     bool             // no sign-in needed
+	Credential bool             // the operation checks a credential of its own kind, such as the bearer credential of provisioning
 	SignedIn   bool             // any signed-in person
 	Permission authz.Permission // required permission
 	Scoped     bool             // permission may be limited to a site or source; the handler filters
@@ -171,8 +172,9 @@ func New(mux *http.ServeMux, deps Deps) *API {
 	a := &API{deps: deps}
 	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer(&a.registering))
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		"token":   {Type: "http", Scheme: "bearer", Description: "API token (dctl_api_…) or service token (dctl_svc_…)"},
-		"session": {Type: "apiKey", In: "cookie", Name: "__Host-datactl", Description: "Console session. Unsafe methods also need the X-CSRF-Token header."},
+		"token":        {Type: "http", Scheme: "bearer", Description: "API token (dctl_api_…) or service token (dctl_svc_…)"},
+		"provisioning": {Type: "http", Scheme: "bearer", Description: "SCIM provisioning credential (dctl_scm_…) of one tenant; it can call nothing outside SCIM"},
+		"session":      {Type: "apiKey", In: "cookie", Name: "__Host-datactl", Description: "Console session. Unsafe methods also need the X-CSRF-Token header."},
 	}
 	a.huma = humago.New(mux, cfg)
 	a.registerInstallation()
@@ -195,6 +197,14 @@ func (a *API) Routes() []Route { return slices.Clone(a.routes) }
 // Deps gives extensions access to shared services.
 func (a *API) Deps() Deps { return a.deps }
 
+// SessionCookie builds the cookie of a new session.
+func (a *API) SessionCookie(value string, expires time.Time) http.Cookie {
+	return a.cookie(value, expires)
+}
+
+// Secure reports whether the console is reached over HTTPS.
+func (a *API) Secure() bool { return a.deps.SecureCookies }
+
 // CookieName is the session cookie. The __Host- prefix makes browsers refuse
 // cookies without Secure, with a Domain or from an insecure origin.
 func (a *API) CookieName() string {
@@ -210,7 +220,7 @@ func (o Op) access() (string, error) {
 	for _, c := range []struct {
 		on   bool
 		name string
-	}{{o.Public, "public"}, {o.SignedIn, "signed_in"}, {o.Permission != "", "permission"}, {len(o.Services) > 0, "service"}} {
+	}{{o.Public, "public"}, {o.SignedIn, "signed_in"}, {o.Permission != "", "permission"}, {len(o.Services) > 0, "service"}, {o.Credential, "credential"}} {
 		if c.on {
 			n++
 			kind = c.name
@@ -241,7 +251,10 @@ func Register[I, O any](a *API, o Op, handler func(ctx context.Context, p *authn
 	if hop.MaxBodyBytes == 0 {
 		hop.MaxBodyBytes = 1 << 20
 	}
-	if !o.Public {
+	if o.Credential {
+		hop.Security = []map[string][]string{{"provisioning": {}}}
+		hop.Errors = append(hop.Errors, http.StatusUnauthorized)
+	} else if !o.Public {
 		hop.Security = []map[string][]string{{"session": {}}, {"token": {}}}
 		hop.Errors = append(hop.Errors, http.StatusUnauthorized, http.StatusForbidden)
 	}
@@ -306,7 +319,7 @@ type PathID struct {
 // guard authenticates and authorises before the body is read.
 func (a *API) guard(o Op) func(huma.Context, func(huma.Context)) {
 	return func(c huma.Context, next func(huma.Context)) {
-		if o.Public {
+		if o.Public || o.Credential {
 			next(c)
 			return
 		}
@@ -466,6 +479,7 @@ var errorMap = []mapping{
 	{authn.ErrClaimed, http.StatusConflict, "already_claimed"},
 	{authn.ErrInvite, http.StatusForbidden, "invite_invalid"},
 	{authn.ErrForbidden, http.StatusForbidden, "forbidden"},
+	{authn.ErrSingleSignOn, http.StatusForbidden, "single_sign_on_required"},
 	{authn.ErrOwnPrivileges, http.StatusForbidden, "own_account"},
 	{authn.ErrPlatformScope, http.StatusForbidden, "platform_scope"},
 	{authn.ErrTokenAuthority, http.StatusForbidden, "token_authority"},

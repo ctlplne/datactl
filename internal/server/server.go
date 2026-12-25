@@ -39,6 +39,7 @@ import (
 	"github.com/ctlplne/datactl/internal/explorer"
 	"github.com/ctlplne/datactl/internal/gateway"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
+	"github.com/ctlplne/datactl/internal/identity"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/keys"
@@ -83,6 +84,7 @@ type App struct {
 	sources  *sources.Service
 	changes  *changes.Service
 	owners   *stewards.Service
+	identity *identity.Service
 	cases    *cases.Service
 	access   *access.Service
 	notify   *notify.Service
@@ -143,6 +145,17 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
 			}
 		}}
+	// An emergency account that signs in with a password is announced in the inbox of every administrator.
+	a.auth.OnEmergencySignIn(func(ctx context.Context, tx db.Tx, tenant, admin ids.UUID, subject, text string) error {
+		_, err := a.notify.Enqueue(ctx, tx, tenant, notify.Message{Recipient: admin, Key: "emergency-access/" + ids.New().String(), Subject: subject, Text: text, Severity: "high", Link: "/people"})
+		return err
+	})
+	a.identity = &identity.Service{DB: d, Keys: km, Authn: a.auth, PublicURL: cfg.PublicURL, Secrets: cfg.Place(), Held: func() bool { return a.backups.Held() },
+		Observe: func(at netx.Attempt) {
+			if !at.Allowed {
+				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
+			}
+		}}
 	post := messenger.New(a.notify)
 	a.cases = &cases.Service{DB: d, Exec: exec, Stewards: a.owners, Messenger: post, Log: log}
 	a.owners.Notify = post.Owner
@@ -162,7 +175,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held,
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)

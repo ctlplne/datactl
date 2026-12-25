@@ -48,6 +48,7 @@ type Service struct {
 	// serviceChanged runs in the transaction that changes a service identity,
 	// so that dependent state such as gateway bundles commits with it.
 	serviceChanged func(ctx context.Context, tx db.Tx, tenant ids.UUID, kind string) error
+	emergency      func(ctx context.Context, tx db.Tx, tenant, admin ids.UUID, subject, text string) error
 }
 
 // OnServiceChange installs the hook that runs when a service identity is
@@ -224,7 +225,9 @@ func bindingsFor(ctx context.Context, tx db.Tx, kind string, id ids.UUID) ([]aut
 	rows, err := tx.Query(ctx, `
 		SELECT role, scope_type, scope_id::text, expires_at FROM role_bindings
 		WHERE (principal_type = $1 AND principal_id = $2)
-		   OR (principal_type = 'group' AND $1 = 'user' AND principal_id IN (SELECT group_id FROM group_members WHERE user_id = $2))`,
+		   OR (principal_type = 'group' AND $1 = 'user' AND principal_id IN (SELECT group_id FROM group_members WHERE user_id = $2))
+		UNION ALL
+		SELECT role, 'tenant', NULL, NULL FROM idp_role_grants WHERE $1 = 'user' AND user_id = $2`,
 		kind, id.String())
 	if err != nil {
 		return nil, err

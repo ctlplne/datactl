@@ -29,6 +29,24 @@ export function SignIn() {
   const [choices, setChoices] = useState<Choice[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const ssoError = params.get("sso_error");
+  const offers = useQuery({
+    queryKey: ["sso-offers", email.trim().toLowerCase()],
+    queryFn: () => api.get<{ providers: { id: string; name: string }[] }>("/api/v1/sso/offers", { email: email.trim() }),
+    enabled: /^\S+@\S+\.\S+$/.test(email.trim()),
+    retry: false,
+  });
+  const startSso = async (provider: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await request<{ redirect_url: string }>("POST", "/api/v1/sso/start", { body: { provider, next }, idempotent: false, recover: false });
+      window.location.assign(r.redirect_url);
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
   const inst = useQuery({ queryKey: ["installation"], queryFn: () => api.get<Schemas["Installation"]>("/api/v1/installation"), retry: false });
 
   if (status === "ready") return <Navigate to={next} replace />;
@@ -70,6 +88,17 @@ export function SignIn() {
               </Select>
             )}
           </Field>
+        ) : null}
+        {ssoError ? <InlineError error={new Error(t("signin.sso.error", { code: ssoError }))} /> : null}
+        {offers.data?.providers.length ? (
+          <div className="grid gap-2">
+            {offers.data.providers.map((o) => (
+              <Button key={o.id} type="button" variant="primary" disabled={busy} onClick={() => void startSso(o.id)}>
+                {t("signin.sso.continue", { name: o.name })}
+              </Button>
+            ))}
+            <p className="text-caption text-muted-foreground">{t("signin.sso.or")}</p>
+          </div>
         ) : null}
         {err ? <InlineError error={err} /> : null}
         <Button type="submit" variant="primary" loading={busy} disabled={!email || !password}>

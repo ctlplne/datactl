@@ -87,6 +87,16 @@ func TestARestoredInstallationWaits(t *testing.T) {
 		Value string `json:"value"`
 	}
 	admin.Must("POST", "/api/v1/me/tokens", map[string]any{"name": "nightly", "permissions": []string{"sources.read"}, "days": 30}, &token)
+	// A provisioning credential and an offer to link an account, which the backup cannot know to be still wanted.
+	var scim struct {
+		Value string `json:"value"`
+	}
+	admin.Must("POST", "/api/v1/scim-credentials", map[string]any{"name": "Entra", "days": 30}, &scim)
+	var idp struct {
+		ID string `json:"id"`
+	}
+	admin.Must("POST", "/api/v1/identity-providers", map[string]any{"kind": "oidc", "name": "Restore test", "oidc": map[string]any{"issuer": "https://idp.halden.example", "client_id": "c"}, "client_secret": "s"}, &idp)
+	admin.Must("POST", "/api/v1/users/"+userOf(t, admin, "sam@halden.example")+"/identity-offers", map[string]any{"provider": idp.ID}, nil)
 	sam.Must("POST", "/api/v1/cases", map[string]any{"kind": "other", "severity": "high", "title": "Somebody has to look at this", "summary": "", "source_id": "", "assignee_id": ""}, nil)
 
 	recovery := crypto.NewRecoveryKey()
@@ -133,6 +143,9 @@ func TestARestoredInstallationWaits(t *testing.T) {
 	if status, _ := second.Bearer(t, token.Value).Do("GET", "/api/v1/sources", nil, nil); status != http.StatusUnauthorized {
 		t.Errorf("an API token from before the restore: %d", status)
 	}
+	if status, _ := scimGet(second.URL(), scim.Value); status != http.StatusServiceUnavailable {
+		t.Errorf("provisioning while held: %d", status)
+	}
 	gateway := second.Bearer(t, svc.Token)
 	if status, code := gateway.Do("GET", "/api/v1/gateway/bundle?after=57", nil, nil); status != http.StatusServiceUnavailable || code != "held" {
 		t.Errorf("a gateway gets a policy from a held installation: %d %s", status, code)
@@ -165,7 +178,7 @@ func TestARestoredInstallationWaits(t *testing.T) {
 	boss := signIn(t, second, "mira@halden.example", admin.Secret)
 	var r backup.Review
 	boss.Must("GET", "/api/v1/installation/restore", nil, &r)
-	if !r.Held || !r.NewerPolicy || len(r.Tenants) != 1 || r.Tenants[0].People != 2 || r.Ended.Tokens != 1 || !r.RestoredFrom.Equal(made.Manifest.SnapshotAt) {
+	if !r.Held || !r.NewerPolicy || len(r.Tenants) != 1 || r.Tenants[0].People != 2 || r.Ended.Tokens != 1 || r.Ended.Credentials != 1 || r.Ended.Offers != 1 || !r.RestoredFrom.Equal(made.Manifest.SnapshotAt) {
 		t.Errorf("the review: %+v", r)
 	}
 	var home struct {
@@ -196,6 +209,12 @@ func TestARestoredInstallationWaits(t *testing.T) {
 		t.Errorf("deadlines did not move: %s, then %s", before, after)
 	}
 	again.Must("GET", "/api/v1/sources", nil, nil)
+	if status, _ := scimGet(second.URL(), scim.Value); status != http.StatusUnauthorized {
+		t.Errorf("a provisioning credential from before the restore: %d", status)
+	}
+	if n := one("SELECT count(*)::text FROM datactl.identity_link_offers"); n != "0" {
+		t.Errorf("%s offers to link accounts survived", n)
+	}
 	for end := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if one("SELECT count(*)::text FROM datactl.jobs WHERE state = 'queued' AND id::text = ANY(string_to_array('"+waiting+"', ','))") == "0" {
 			break
@@ -207,4 +226,33 @@ func TestARestoredInstallationWaits(t *testing.T) {
 	if s := one("SELECT string_agg(action, ' ' ORDER BY seq) FROM datactl.audit_events WHERE action LIKE 'installation.%'"); !strings.HasSuffix(s, "installation.restore installation.release") {
 		t.Errorf("the audit trail says %q", s)
 	}
+}
+
+func userOf(t *testing.T, c *apitest.Client, email string) string {
+	t.Helper()
+	var page struct {
+		Items []struct{ ID, Email string }
+	}
+	c.Must("GET", "/api/v1/users?q="+email, nil, &page)
+	for _, u := range page.Items {
+		if u.Email == email {
+			return u.ID
+		}
+	}
+	t.Fatalf("no person %s", email)
+	return ""
+}
+
+func scimGet(base, token string) (int, error) {
+	req, err := http.NewRequest(http.MethodGet, base+"/api/v1/scim/v2/Users", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode, nil
 }

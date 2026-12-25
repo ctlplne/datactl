@@ -113,7 +113,9 @@ func TestAccessOfEveryOperation(t *testing.T) {
 	}
 	slices.Sort(public)
 	// confirm-notify-receipt is signed with the channel's shared secret instead of a sign-in.
-	want := []string{"accept-invite", "claim-installation", "confirm-notify-receipt", "get-installation", "sign-in"}
+	// The single sign-on operations are what a browser or a provider calls before any session exists.
+	want := []string{"accept-invite", "claim-installation", "confirm-notify-receipt", "get-installation", "list-sso-offers", "sign-in", "sso-oidc-backchannel-logout", "sso-oidc-callback",
+		"sso-oidc-jwks", "sso-saml-acs", "sso-saml-metadata", "start-sso"}
 	if !slices.Equal(public, want) {
 		t.Fatalf("public operations are %v, want %v", public, want)
 	}

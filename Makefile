@@ -9,7 +9,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race trial lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories dist dist-test dist-clean help
+.PHONY: all build test race trial lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-object-stores fuzz-connectors test-directories test-sign-on dist dist-test dist-clean help
 
 all: build
 
@@ -38,6 +38,9 @@ fuzz-connectors: ## Fuzz the parsers of provider answers of the cloud object sto
 
 test-directories: ## Run the directory tests against real OpenLDAP and Samba containers (Docker on amd64 with local images)
 	$(GO) test -tags connectors -count=1 -timeout 40m ./internal/connector/ldap
+
+test-sign-on: ## Run the single sign-on tests against a real Keycloak container (Docker with the pinned image)
+	$(GO) test -tags connectors -count=1 -timeout 30m -run Keycloak ./internal/identity
 
 race: ## Run Go tests with the race detector; "make dist-test" covers the release builder, which compresses whole releases
 	$(GO) test -race -count=1 -timeout 20m $$($(GO) list ./... | grep -v '^github.com/ctlplne/datactl/packaging')

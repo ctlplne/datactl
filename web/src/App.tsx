@@ -37,6 +37,7 @@ const DecisionDetail = page(() => import("@/pages/gateway/DecisionDetail"), "Dec
 const Classification = page(() => import("@/pages/classification/Classification"), "Classification");
 const People = page(() => import("@/pages/people/People"), "People");
 const Audit = page(() => import("@/pages/audit/Audit"), "Audit");
+const SignInSettings = page(() => import("@/pages/settings/SignInSettings"), "SignInSettings");
 const Account = page(() => import("@/pages/account/Account"), "Account");
 
 function Gate() {
@@ -106,6 +107,7 @@ export function App() {
           <Route path="classification/*" element={<Classification />} />
           <Route path="people/*" element={<People />} />
           <Route path="audit/*" element={<Audit />} />
+          <Route path="settings/sign-in" element={<SignInSettings />} />
           <Route path="account/*" element={<Account />} />
           <Route path="*" element={<NotFound />} />
         </Route>

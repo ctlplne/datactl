@@ -98,7 +98,7 @@ func (r *repository) scanTests() error {
 		for _, g := range f.Comments {
 			if g.Pos() < f.Package && strings.Contains(g.List[0].Text, "go:build") && strings.Contains(g.List[0].Text, "connectors") {
 				suite = "connectors"
-				if dir == "internal/connector/ldap" {
+				if dir == "internal/connector/ldap" || dir == "internal/identity" {
 					suite = "directories"
 				}
 			}

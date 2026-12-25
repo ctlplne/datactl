@@ -75,8 +75,11 @@ var changed = map[string][]string{
 	"api_tokens": {"revoked_at"}, "invites": {"expires_at"}, "task_grants": {"revoked_at", "revoke_reason"}, "changes": {"state", "closed_at", "outcome"},
 	"notify_deliveries": {"state", "expired_at", "next_attempt_at", "error_code", "error_text"}, "evidence_exports": {"state", "chunk_count"},
 	"jobs": {"state", "lease_owner", "lease_until", "run_at", "finished_at"}, "gateway_groups": {"sequence"},
-	"installation": {"held", "restored_at", "restored_from", "restore_detail", "released_at"},
+	"scim_credentials": {"revoked_at"}, "installation": {"held", "restored_at", "restored_from", "restore_detail", "released_at"},
 }
+
+// ended are tables whose rows a restore removes, because the backup cannot know whether they are still wanted.
+var ended = map[string]bool{"identity_link_offers": true}
 
 func contents(t *testing.T, dsn string, tables []Table) map[string]string {
 	t.Helper()
@@ -135,6 +138,12 @@ func TestRestoreIsExact(t *testing.T) {
 	}
 	after := contents(t, target, res.Manifest.Tables)
 	for name, want := range before {
+		if ended[name] { // a restore ends these rows altogether
+			if !strings.HasPrefix(after[name], "0 rows") {
+				t.Errorf("%s: %s, want none", name, after[name])
+			}
+			continue
+		}
 		if after[name] != want {
 			t.Errorf("%s: %s, want %s", name, after[name], want)
 		}

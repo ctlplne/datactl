@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -257,4 +259,71 @@ func Role(id string) authn.RoleGrant { return authn.RoleGrant{Role: id, ScopeTyp
 // RoleOn is shorthand for a role on one source.
 func RoleOn(id, source string) authn.RoleGrant {
 	return authn.RoleGrant{Role: id, ScopeType: "source", ScopeID: source}
+}
+
+// Browse sends a request the way a browser does, without following redirects,
+// and returns the answer. Cookies of the client are sent and kept. A form is
+// sent as application/x-www-form-urlencoded.
+func (c *Client) Browse(method, target string, form url.Values) (*Browsed, []byte) {
+	c.t.Helper()
+	var rd io.Reader
+	if form != nil {
+		rd = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(context.Background(), method, target, rd)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for k, v := range c.Header {
+		req.Header[k] = v
+	}
+	hc := *c.http
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := hc.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	return &Browsed{StatusCode: resp.StatusCode, Header: resp.Header, cookies: resp.Cookies()}, b
+}
+
+// Browsed is what a browser sees of an answer: its status, headers and cookies.
+type Browsed struct {
+	StatusCode int
+	Header     http.Header
+	cookies    []*http.Cookie
+}
+
+// Cookies are the cookies that the answer set.
+func (b *Browsed) Cookies() []*http.Cookie { return b.cookies }
+
+// URL is the address of the test server.
+func (e *Env) URL() string { return e.Server.URL }
+
+// CookieValue returns what the client's jar would send to an address for a cookie.
+func (c *Client) CookieValue(address, name string) string {
+	u, err := url.Parse(address)
+	if err != nil || c.http.Jar == nil {
+		return ""
+	}
+	for _, k := range c.http.Jar.Cookies(u) {
+		if k.Name == name {
+			return k.Value
+		}
+	}
+	return ""
+}
+
+// NextTOTP returns the code of the authenticator's next time step, which the
+// server accepts and has not seen, unlike the step that enrolment used.
+func (c *Client) NextTOTP() string {
+	code, err := crypto.TOTPCode(c.Secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return code
 }

@@ -259,9 +259,20 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput) (*SignedIn, error)
 	}
 	var out *SignedIn
 	err = s.inTenant(ctx, matched[0].tenant, func(ctx context.Context, tx db.Tx) error {
-		var err error
-		out, err = s.startSession(ctx, tx, matched[0].tenant, matched[0].user, "password", in.RemoteAddr, in.UserAgent)
-		return err
+		enforced, emergency, err := enforcedFor(ctx, tx, matched[0].user)
+		if err != nil {
+			return err
+		}
+		if enforced && !emergency {
+			return ErrSingleSignOn
+		}
+		if out, err = s.startSession(ctx, tx, matched[0].tenant, matched[0].user, "password", in.RemoteAddr, in.UserAgent); err != nil {
+			return err
+		}
+		if enforced {
+			return s.announceEmergency(ctx, tx, matched[0].tenant, matched[0].user, out.Principal.Email)
+		}
+		return nil
 	})
 	return out, err
 }

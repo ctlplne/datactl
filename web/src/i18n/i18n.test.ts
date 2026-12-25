@@ -11,9 +11,10 @@ import { home } from "./en/home";
 import { people } from "./en/people";
 import { policies } from "./en/policies";
 import { sources } from "./en/sources";
+import { sso } from "./en/sso";
 import { en, t, tn } from "./index";
 
-const parts = { common, durations, auth, home, sources, explorer, policies, gateway, classification, people, account, audit, access };
+const parts = { common, durations, auth, home, sources, explorer, policies, gateway, classification, people, account, audit, access, sso };
 
 describe("message catalogue", () => {
   it("has no key defined in two files, so that one screen cannot change another's words", () => {

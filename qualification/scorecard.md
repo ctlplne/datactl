@@ -9,7 +9,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | Area | planned | implemented | verified | rows |
 |---|---:|---:|---:|---:|
 | access | 2 | 1 | 1 | 4 |
-| admin | 3 | 2 | 5 | 10 |
+| admin | 0 | 7 | 5 | 12 |
 | ai | 1 | 3 | 1 | 5 |
 | assistant | 1 | 0 | 0 | 1 |
 | audit | 0 | 0 | 1 | 1 |
@@ -32,14 +32,14 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 8 | 11 | 28 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 36 | 38 | 32 | 106 |
+| **all** | 33 | 43 | 32 | 108 |
 
 ## Rows by strongest evidence
 
 | Area | real counterpart | emulator | stand-in | none | rows |
 |---|---:|---:|---:|---:|---:|
 | access | 2 | 0 | 0 | 2 | 4 |
-| admin | 7 | 0 | 0 | 3 | 10 |
+| admin | 7 | 0 | 0 | 5 | 12 |
 | ai | 2 | 0 | 2 | 1 | 5 |
 | assistant | 0 | 0 | 0 | 1 | 1 |
 | audit | 1 | 0 | 0 | 0 | 1 |
@@ -62,9 +62,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 0 | 0 | 1 | 1 |
 | sources | 12 | 2 | 4 | 10 | 28 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 47 | 2 | 19 | 38 | 106 |
+| **all** | 47 | 2 | 19 | 40 | 108 |
 
-Rows in total: 106.
+Rows in total: 108.
 
 ## Findings by severity
 

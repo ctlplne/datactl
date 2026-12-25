@@ -3,6 +3,7 @@ package authn
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -33,6 +34,7 @@ type User struct {
 	Source       string      `json:"source"`
 	TimeZone     string      `json:"time_zone"`
 	SecondFactor bool        `json:"second_factor"`
+	Emergency    bool        `json:"emergency_access" doc:"May sign in with a password while single sign-on is enforced"`
 	CreatedAt    time.Time   `json:"created_at"`
 	LastSignInAt *time.Time  `json:"last_sign_in_at,omitempty"`
 	Roles        []RoleGrant `json:"roles"`
@@ -136,8 +138,20 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, remote, age
 		if err := audit.Append(ctx, tx, tenant, audit.Event{Actor: audit.Actor{Type: "user", ID: ids.Format("usr", user)}, Action: "user.activate", Outcome: audit.Success}); err != nil {
 			return err
 		}
-		out, err = s.startSession(ctx, tx, tenant, user, "invite", remote, agent)
-		return err
+		enforced, emergency, err := enforcedFor(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		if enforced && !emergency {
+			return ErrSingleSignOn
+		}
+		if out, err = s.startSession(ctx, tx, tenant, user, "invite", remote, agent); err != nil {
+			return err
+		}
+		if enforced { // an emergency account came back with a new password, which is announced like any other use
+			return s.announceEmergency(ctx, tx, tenant, user, out.Principal.Email)
+		}
+		return nil
 	})
 	return out, err
 }
@@ -175,7 +189,7 @@ func (s *Service) Users(ctx context.Context, p *Principal, query, after string, 
 func listUsers(ctx context.Context, tx db.Tx, one, query, after string, limit int) ([]User, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT u.id::text, u.email, u.display_name, u.status, u.source, u.time_zone, u.created_at, u.last_sign_in_at,
-		       EXISTS (SELECT 1 FROM user_totp m WHERE m.user_id = u.id)
+		       EXISTS (SELECT 1 FROM user_totp m WHERE m.user_id = u.id), u.emergency_access
 		FROM users u
 		WHERE ($1 = '' OR u.id::text = $1) AND ($2 = '' OR u.email_norm LIKE '%' || lower($2) || '%' OR lower(u.display_name) LIKE '%' || lower($2) || '%')
 		  AND ($3 = '' OR u.id > $3::uuid)
@@ -188,7 +202,7 @@ func listUsers(ctx context.Context, tx db.Tx, one, query, after string, limit in
 	for rows.Next() {
 		var u User
 		var id string
-		if err := rows.Scan(&id, &u.Email, &u.Name, &u.Status, &u.Source, &u.TimeZone, &u.CreatedAt, &u.LastSignInAt, &u.SecondFactor); err != nil {
+		if err := rows.Scan(&id, &u.Email, &u.Name, &u.Status, &u.Source, &u.TimeZone, &u.CreatedAt, &u.LastSignInAt, &u.SecondFactor, &u.Emergency); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -422,6 +436,9 @@ func (s *Service) requireAdmin(ctx context.Context, tx db.Tx) error {
 	var n int
 	err := tx.QueryRow(ctx, `SELECT count(DISTINCT u.id) FROM users u JOIN role_bindings b ON b.principal_type = 'user' AND b.principal_id = u.id
 		WHERE u.status = 'active' AND b.role = 'tenant_admin' AND b.scope_type = 'tenant' AND (b.expires_at IS NULL OR b.expires_at > $1)`, s.now()).Scan(&n)
+	if err == nil && n == 0 {
+		err = tx.QueryRow(ctx, `SELECT count(*) FROM users u JOIN idp_role_grants g ON g.user_id = u.id WHERE u.status = 'active' AND g.role = 'tenant_admin'`).Scan(&n)
+	}
 	if err != nil {
 		return err
 	}
@@ -457,32 +474,17 @@ func (s *Service) SetStatus(ctx context.Context, p *Principal, user ids.UUID, st
 		}
 		detail := map[string]any{"from": cur.Status, "to": status}
 		if status != "active" {
-			n, err := revokeSessions(ctx, tx, user, ids.Nil, ids.Nil, "account_"+status, s.now())
-			if err != nil {
+			if last, err := lastWayBack(ctx, tx, user); err != nil {
 				return err
-			}
-			tag, err := tx.Exec(ctx, "UPDATE api_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL", s.now(), user.String())
-			if err != nil {
-				return err
-			}
-			detail["sessions_ended"], detail["tokens_revoked"] = n, tag.RowsAffected()
-		}
-		if status == "departed" {
-			tag, err := tx.Exec(ctx, "DELETE FROM role_bindings WHERE principal_type = 'user' AND principal_id = $1", user.String())
-			if err != nil {
-				return err
-			}
-			detail["roles_removed"] = tag.RowsAffected()
-			if _, err := tx.Exec(ctx, "DELETE FROM group_members WHERE user_id = $1", user.String()); err != nil {
-				return err
-			}
-			// Work owned by the person is reported for reassignment by the
-			// ownership module, which listens to this event.
-			if _, err := tx.Exec(ctx, `INSERT INTO outbox (tenant_id, id, topic, subject, payload) VALUES ($1,$2,'user.departed',$3,'{}')`,
-				p.Tenant.String(), ids.New().String(), ids.Format("usr", user)); err != nil {
-				return err
+			} else if last {
+				return fmt.Errorf("%w: this is the last emergency administrator of a tenant whose identity provider is enforced", ErrLastAdmin)
 			}
 		}
+		ended, err := s.EndAccess(ctx, tx, p.Tenant, user, status)
+		if err != nil {
+			return err
+		}
+		maps.Copy(detail, ended)
 		if err := s.requireAdmin(ctx, tx); err != nil {
 			return err
 		}

@@ -52,13 +52,15 @@ type Lost struct {
 // Ended counts what a restore ended because the backup cannot know whether it
 // was still valid.
 type Ended struct {
-	Tokens     int64 `json:"api_tokens"`
-	Invites    int64 `json:"invitations"`
-	Grants     int64 `json:"task_grants"`
-	Approvals  int64 `json:"approved_changes"`
-	Paused     int64 `json:"paused_changes"`
-	Deliveries int64 `json:"messages"`
-	Exports    int64 `json:"evidence_bundles"`
+	Tokens      int64 `json:"api_tokens"`
+	Invites     int64 `json:"invitations"`
+	Grants      int64 `json:"task_grants"`
+	Approvals   int64 `json:"approved_changes"`
+	Paused      int64 `json:"paused_changes"`
+	Deliveries  int64 `json:"messages"`
+	Exports     int64 `json:"evidence_bundles"`
+	Credentials int64 `json:"provisioning_credentials"`
+	Offers      int64 `json:"link_offers"`
 }
 
 // Restore reads a backup twice. The first pass checks all of it, so that
@@ -395,6 +397,9 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		count(&e.Approvals, "UPDATE datactl.changes SET state = 'expired', closed_at = $1, outcome = 'The approval ended because the installation was restored from a backup. Propose the change again.' WHERE state = 'approved'", now),
 		count(&e.Paused, "UPDATE datactl.changes SET state = 'paused', outcome = 'It was under way when the backup was made. Look at the provider before you continue.' WHERE state = 'executing'"),
 		count(&e.Deliveries, "UPDATE datactl.notify_deliveries SET state = 'expired', expired_at = $1, next_attempt_at = NULL, error_code = 'restored', error_text = 'Not sent, because the installation was restored from a backup.' WHERE state = 'queued'", now),
+		// A provider may have changed its mind about who exists and who may sign in.
+		count(&e.Credentials, "UPDATE datactl.scim_credentials SET revoked_at = $1 WHERE revoked_at IS NULL AND expires_at > $1", now),
+		count(&e.Offers, "DELETE FROM datactl.identity_link_offers"),
 		count(&e.Exports, "UPDATE datactl.evidence_exports SET state = 'expired', chunk_count = 0 WHERE state IN ('queued','building','ready')"),
 		count(nil, "UPDATE datactl.jobs SET state = 'queued', lease_owner = NULL, lease_until = NULL, run_at = $1 WHERE state = 'leased'", now),
 		count(nil, "UPDATE datactl.jobs SET state = 'cancelled', finished_at = $1 WHERE state = 'queued' AND kind IN ('notify.deliver','evidence.build','change.execute')", now),

@@ -106,7 +106,7 @@ func All(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, seed
 		cols, refs := f.columns(table), f.references(table)
 		got := 0
 		for try := 0; got < rows && try < 200+rows*40; try++ {
-			if f.insert(table, cols, refs) {
+			if f.insert(table, cols, refs, try) {
 				got++
 			}
 		}
@@ -250,9 +250,28 @@ func (f *Filler) value(c column) string {
 	return ""
 }
 
-func (f *Filler) insert(table string, cols []column, refs []reference) bool {
+// hasParents returns the tenants that have a row in every parent table, so that
+// a table with two parents does not fail only because the parents landed in
+// different tenants. When no tenant has them all, every tenant is tried.
+func (f *Filler) hasParents(refs []reference) []string {
+	out := f.Tenants
+	for _, r := range refs {
+		if r.parent == "tenants" || !slices.Contains(r.pcol, "tenant_id") {
+			continue
+		}
+		have := f.list("SELECT DISTINCT tenant_id::text FROM datactl." + r.parent)
+		out = slices.DeleteFunc(slices.Clone(out), func(t string) bool { return !slices.Contains(have, t) })
+	}
+	if len(out) == 0 {
+		return f.Tenants
+	}
+	return out
+}
+
+func (f *Filler) insert(table string, cols []column, refs []reference, try int) bool {
 	ctx := context.Background()
-	tenant := pick(f, f.Tenants)
+	cands := f.hasParents(refs)
+	tenant := cands[try%len(cands)] // in turn, so that every tenant gets rows and children find parents
 	fixed := map[string]*string{}
 	if slices.ContainsFunc(cols, func(c column) bool { return c.name == "tenant_id" }) {
 		fixed["tenant_id"] = &tenant

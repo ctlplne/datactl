@@ -27,6 +27,10 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `find_api_token` | Resolves an API token hash | Tenant and token IDs |
 | `find_service` | Resolves a worker, gateway or agent token hash | Tenant and service IDs |
 | `find_invite` | Resolves an invitation token hash | Tenant and invitation IDs |
+| `find_identity_providers` | Offers the sign-in page the active providers whose verified mail domain matches an address | Tenant, provider, kind and name |
+| `find_identity_provider` | Finds the tenant of a provider that a browser or provider names in a callback address | Tenant, kind and status |
+| `find_scim_credential` | Resolves a provisioning bearer credential hash | Tenant and credential IDs |
+| `identity_domain_verify` | A platform administrator confirms that a tenant controls a mail domain | Number of claims confirmed |
 | `throttle_record` | Counts failed sign-ins for a hashed key and computes the lockout | Lock end time |
 | `throttle_check` | Reads the lockout for a hashed key | Lock end time |
 | `jobs_claim` | Leases ready jobs fairly across tenants with a fencing token | Tenant, job and fence |

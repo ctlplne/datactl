@@ -15,7 +15,7 @@ import (
 // are public: clients generate code from them. So they are written down here
 // instead of being derived from the order in which packages register, where a
 // new type could take the name of an old one.
-var publicNames = map[string]string{
+var publicNames = map[string]string{ //nolint:gosec // schema names, not credentials
 	"access.Approval":        "AccessApproval",
 	"access.Explanation":     "AccessExplanation",
 	"access.Fix":             "AccessFix",
@@ -111,6 +111,22 @@ var publicNames = map[string]string{
 	"gatewayctl.Record":      "GatewayRecord",
 	"gatewayctl.Release":     "GatewayRelease",
 	"gatewayctl.Route":       "GatewayRoute",
+	"identity.Change":        "RoleMappingChange",
+	"identity.Config":        "IdentityProviderConfig",
+	"identity.CertView":      "IdentityCertificate",
+	"identity.Credential":    "ScimCredential",
+	"identity.NewCredential": "ScimCredentialIssued",
+	"identity.Domain":        "IdentityDomain",
+	"identity.Input":         "IdentityProviderInput",
+	"identity.Mapping":       "RoleMapping",
+	"identity.OIDCSettings":  "IdentityOidcSettings",
+	"identity.Offer":         "SsoOffer",
+	"identity.Preview":       "RoleMappingPreview",
+	"identity.Provider":      "IdentityProvider",
+	"identity.RotateInput":   "IdentityProviderRotation",
+	"identity.SAMLSettings":  "IdentitySamlSettings",
+	"identity.SecondFactor":  "IdentitySecondFactor",
+	"identity.TestResult":    "SsoTestResult",
 	"notify.Channel":         "NotifyChannel",
 	"notify.Contact":         "NotifyContact",
 	"notify.Created":         "NotifyChannelCreated",

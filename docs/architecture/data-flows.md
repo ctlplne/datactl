@@ -13,6 +13,7 @@ datactl has no telemetry, licence check, update check or model call of its own. 
 | Server (console, API, jobs) | Its PostgreSQL | yes | It is the product |
 | Scans and provider changes (run inside the server) | The sources you add | runs jobs; no source exists until you add one | `worker.enabled: false`, or pause or retire a source |
 | Gateway | Registered destinations; the control plane | built-in gateway listens on 127.0.0.1:8480 and refuses everything until a policy is deployed | `gateway.listen: ""` in the server configuration; do not run `datactl gateway` |
+| Single sign-on | The identity provider that you configured | no provider exists | Disable or delete the provider |
 | Notifications | The mail, webhook, chat and paging hosts of your channels | no channel exists | Disable or delete the channel |
 | Backups | A directory or an S3 bucket that you name | no | Do not pass `--backup-to`, do not enable the backup timer or job |
 | Audit checkpoint copies | A directory you name | no (checkpoints are signed every 15 minutes and kept in the database) | Leave `checkpoints.dir` empty |
@@ -85,6 +86,18 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 
 Credentials that a route names are read from a directory that the host operator set aside and are sent only to that route's upstream.
 
+## Single sign-on and provisioning
+
+| | |
+|---|---|
+| Reads | What a browser brings back from the identity provider, back-channel logout messages, and SCIM requests of a directory with its own credential. |
+| Stores | The provider's settings with the client secret sealed; for each person the issuer, the subject and the groups of the last sign-in; people and groups that a directory provisioned; hashes of answers that were used, until they would have expired. Not tokens or assertions. |
+| Sends | To the provider's own addresses and nowhere else: the discovery document, the key set and the exchange of a sign-in code (OpenID Connect), the metadata (SAML, when an address is given). The browser of the person who signs in is sent to the provider. SCIM only answers. |
+| Default | No provider and no provisioning credential exists. |
+| Turn off | Disable or delete the provider; revoke the provisioning credential. |
+
+A provider of an organisation that does not run the host cannot lead to the host itself, a private network or a cloud's metadata address: the address is checked after the name was resolved, at the moment of connecting (`internal/netx`).
+
 ## Notifications
 
 | | |
@@ -142,6 +155,8 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/sources` | Checks the addresses of a source |
 | `internal/gateway` | Destinations and the control plane |
 | `internal/gatewayctl` | A listening database connection for policy changes |
+| `internal/identity` | Discovery, keys, code exchange and metadata of identity providers |
+| `internal/oidc` | The requests to an OpenID Connect provider |
 | `internal/notify` | Channels |
 | `internal/server` | Egress observer and the parts above |
 | `internal/cli` | Healthcheck, certificate files, command wiring |

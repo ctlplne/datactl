@@ -388,23 +388,132 @@ capabilities:
     title: "Sign in with an OpenID Connect identity provider"
     section: "19"
     stage: D2
-    roles: [platform_admin]
-    status: planned
+    roles: [tenant_admin, platform_admin]
+    status: implemented
     evidence: none
+    counterpart: "Keycloak"
+    surfaces:
+      console: [/settings/sign-in]
+      api: [list-sso-offers, start-sso, sso-oidc-callback, sso-oidc-jwks, sso-oidc-backchannel-logout, sso-logout, start-sso-step-up, list-identity-providers, create-identity-provider, get-identity-provider, update-identity-provider, delete-identity-provider,
+        activate-identity-provider, disable-identity-provider, rotate-identity-provider, test-identity-provider, get-sso-test-result, link-my-identity, offer-identity-link, verify-identity-domain]
+      docs: [docs/operators/single-sign-on.md, docs/architecture/decisions/0012-enterprise-identity.md]
+    proof:
+      - test: internal/identity.TestKeycloakOpenIDConnect
+        asserts: "a person signs in through a real Keycloak and gets the role of their group"
+        kind: real
+      - test: internal/identity.TestOIDCSignInEndToEnd
+        asserts: "a whole sign-in with a provider written here: test, activation, sign-in, known by issuer and subject"
+        kind: stand_in
+      - test: internal/oidc.TestIdentityTokenAttacks
+        asserts: "tokens that are unsigned, signed with another key, for another client, old or replayed are refused"
+        kind: stand_in
+      - test: internal/identity.TestStateIsBoundToTheBrowserAndWorksOnce
+        asserts: "an answer works in the browser that began the sign-in, and once"
+        kind: stand_in
+      - test: internal/identity.TestIdentityIsIssuerAndSubjectNeverTheAddress
+        asserts: "a mail address alone never opens an existing account"
+        kind: stand_in
+      - test: internal/identity.TestAProviderThatNeverAnswersDoesNotStarveTheServer
+        asserts: "a provider that hangs holds no database connection and stops nobody else"
+        kind: stand_in
+      - spec: "web/e2e/11-single-sign-on.spec.ts"
+        title: "a provider is tested with a real sign-in, shown once, then turned on and off"
+        asserts: "an administrator adds, tests and activates a provider in the console and a person signs in through it"
+        kind: stand_in
+    unproven: "Never used with Entra ID, Okta, Google or another commercial provider. Two providers for one mail domain are not possible."
   - id: admin.sso.saml
     title: "Sign in with a SAML 2.0 identity provider"
     section: "19"
     stage: D2
-    roles: [platform_admin]
-    status: planned
+    roles: [tenant_admin, platform_admin]
+    status: implemented
     evidence: none
+    counterpart: "Keycloak"
+    surfaces:
+      console: [/settings/sign-in]
+      api: [sso-saml-acs, sso-saml-metadata]
+      docs: [docs/operators/single-sign-on.md]
+    proof:
+      - test: internal/identity.TestKeycloakSAML
+        asserts: "a person signs in through a real Keycloak with a signed response"
+        kind: real
+      - test: internal/saml.TestSignatureAttacks
+        asserts: "changed, unsigned and wrongly signed assertions are refused"
+        kind: stand_in
+      - test: internal/saml.TestSignatureWrappingPositions
+        asserts: "a second assertion in any place of the document is refused"
+        kind: stand_in
+      - test: internal/identity.TestSAMLProviderInitiatedSignInIsOffByDefaultAndUsedOnce
+        asserts: "sign-in that starts at the provider is off until allowed, and an assertion works once"
+        kind: stand_in
+    unproven: "Never used with AD FS, Entra ID or Okta. Encrypted assertions are refused."
+  - id: admin.sso.enforced
+    title: "Require single sign-on and keep a way back when the provider is down"
+    section: "19"
+    stage: D2
+    roles: [tenant_admin]
+    status: implemented
+    evidence: none
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/settings/sign-in]
+      api: [set-emergency-access]
+      docs: [docs/operators/single-sign-on.md]
+    proof:
+      - test: internal/identity.TestEnforcementAndEmergencyAccess
+        asserts: "passwords of a covered domain are refused, except for a named emergency account, whose use every administrator is told about"
+        kind: real
+      - test: internal/identity.TestTheWayBackStaysOpenWhenTheProviderIsGone
+        asserts: "with the provider gone, only the emergency account gets in and can disable the provider"
+        kind: real
+      - test: internal/identity.TestAHeldInstallationLetsOnlyPlatformAdministratorsSignInAndProvisionsNothing
+        asserts: "a restored installation that waits lets only platform administrators in"
+        kind: real
+    unproven: "No outage of a real provider was rehearsed with people."
+  - id: admin.sso.roles
+    title: "Turn groups of a directory into roles, with a preview of who gains and loses what"
+    section: "19"
+    stage: D2
+    roles: [tenant_admin]
+    status: implemented
+    evidence: none
+    counterpart: "datactl with PostgreSQL 16"
+    surfaces:
+      console: [/settings/sign-in]
+      api: [get-role-mappings, set-role-mappings, preview-role-mappings]
+      docs: [docs/operators/single-sign-on.md, docs/operators/provisioning.md]
+    proof:
+      - test: internal/identity.TestRoleMappingPreviewAndTheLastAdministrator
+        asserts: "the preview names who gains and loses a role, a platform role can never be mapped, and the last administrator stays"
+        kind: real
+    unproven: "The preview was not measured with thousands of people."
   - id: admin.scim
     title: "Provision and deprovision users and groups with SCIM 2.0"
     section: "19"
     stage: D2
-    roles: [platform_admin]
-    status: planned
+    roles: [tenant_admin]
+    status: implemented
     evidence: none
+    counterpart: "Entra ID and Okta"
+    surfaces:
+      console: [/settings/sign-in]
+      api: [list-scim-credentials, create-scim-credential, revoke-scim-credential, scim-list-users, scim-create-user, scim-get-user, scim-put-user, scim-patch-user, scim-delete-user, scim-list-groups, scim-create-group, scim-get-group, scim-put-group,
+        scim-patch-group, scim-delete-group, scim-service-provider-config, scim-resource-types, scim-schemas]
+      docs: [docs/operators/provisioning.md]
+    proof:
+      - test: internal/identity.TestEntraProvisioningSequence
+        asserts: "the documented requests of Entra ID in their order create, change and close a person"
+        kind: stand_in
+      - test: internal/identity.TestOktaProvisioningSequence
+        asserts: "the documented requests of Okta in their order create, change and close a person"
+        kind: stand_in
+      - test: internal/identity.TestDeprovisioningEndsEverythingAtOnce
+        asserts: "closing a person ends sessions, tokens and roles with the same request"
+        kind: stand_in
+      - test: internal/identity.TestAnotherProviderCannotNameAPersonOfTheDirectory
+        asserts: "a second identity provider cannot sign in as somebody whom the directory provisioned"
+        kind: stand_in
+    unproven: "Never used with a real directory. The requests of Entra ID and Okta are replayed from their documentation."
   - id: tenancy.isolation
     title: "Keep the records of each tenant separate"
     section: "4"

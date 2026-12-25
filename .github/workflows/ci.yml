@@ -192,7 +192,7 @@ jobs:
           make test-connectors
 
   directories:
-    name: Directories against real OpenLDAP and Samba
+    name: Directories and sign-on against real OpenLDAP, Samba and Keycloak
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -209,8 +209,14 @@ jobs:
           docker tag osixia/openldap@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28 osixia/openldap:1.5.0
           docker pull --quiet nowsci/samba-domain@sha256:953f973514f19f236b0eb838b0e8c98c274b44f70c2bf7f817a0aa931e8f3eb9
           docker tag nowsci/samba-domain@sha256:953f973514f19f236b0eb838b0e8c98c274b44f70c2bf7f817a0aa931e8f3eb9 nowsci/samba-domain:latest
+          docker pull --quiet quay.io/keycloak/keycloak@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
       - name: Directory tests
         run: make test-directories
+      - name: Single sign-on tests
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          export PATH="$pgbin:$PATH"
+          make test-sign-on
 
   lint:
     name: Static analysis

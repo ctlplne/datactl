@@ -69,7 +69,7 @@ type RouteEnd struct {
 
 // Connected is a credential or connection elsewhere.
 type Connected struct {
-	Type  string `json:"type" enum:"channel,token,worker,gateway,agent,application,integration,endpoint"`
+	Type  string `json:"type" enum:"channel,token,worker,gateway,agent,application,integration,endpoint,identity_provider,provisioning"`
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Where string `json:"where,omitempty"`
@@ -262,6 +262,9 @@ func connected(ctx context.Context, tx db.Tx, r *Report) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if err := identityEnds(ctx, tx, r); err != nil {
+		return err
+	}
 	rows, err = tx.Query(ctx, `SELECT kind, id::text, name, '' FROM service_identities WHERE status <> 'revoked'
 		UNION ALL SELECT 'token', t.id::text, t.name, u.display_name FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.revoked_at IS NULL AND t.expires_at > now() ORDER BY 1, 3 LIMIT $1`, maxItems)
 	if err != nil {
@@ -394,4 +397,51 @@ func (r *Report) Text() string {
 		b.WriteString("  - " + k + "\n")
 	}
 	return b.String()
+}
+
+// identityEnds lists what stays at the identity providers after datactl is gone.
+// Nothing there can be removed by datactl: the registration, the redirect
+// address, the claims mapping and the provisioning connection are the
+// provider's, and a person has to remove them there.
+func identityEnds(ctx context.Context, tx db.Tx, r *Report) error {
+	rows, err := tx.Query(ctx, `SELECT id::text, kind, name, COALESCE(config->'oidc'->>'issuer', config->'saml'->>'idp_entity_id', ''),
+		COALESCE(config->'oidc'->>'groups_claim', config->'saml'->>'groups_attribute', '') FROM identity_providers WHERE status <> 'draft' ORDER BY name LIMIT $1`, maxItems)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id, kind, name, where, groups string
+		if err := rows.Scan(&id, &kind, &name, &where, &groups); err != nil {
+			rows.Close()
+			return err
+		}
+		path := "/api/v1/sso/" + kind + "/" + public2("idp", id)
+		what := "At the provider, remove the application registration (client ID and secret), the redirect address " + path + "/callback, and the logout address " + path + "/backchannel-logout."
+		if kind == "saml" {
+			what = "At the provider, remove the relying party or application (our entity ID is " + path + "/metadata), the consumer address " + path + "/acs, and our signing certificate."
+		}
+		if groups != "" {
+			what += " Remove the claim that carries groups (" + groups + ") if it was added for datactl."
+		}
+		what += " People who signed in only through it need a way to sign in to the system that takes over."
+		r.Connected = append(r.Connected, Connected{Type: "identity_provider", ID: public2("idp", id), Name: name, Where: where, What: what})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, "SELECT id::text, name FROM scim_credentials WHERE revoked_at IS NULL AND expires_at > now() ORDER BY name LIMIT $1", maxItems)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return err
+		}
+		r.Connected = append(r.Connected, Connected{Type: "provisioning", ID: public2("scm", id), Name: name, Where: "/api/v1/scim/v2",
+			What: "At the provider, switch off provisioning to datactl and delete its connection and its credential. People it created stay in the provider; closing them here does not close them there."})
+	}
+	return rows.Err()
 }

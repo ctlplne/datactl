@@ -58,6 +58,12 @@ Avro files are read by our own bounded reader in `internal/parse/avro.go`. The c
 
 `internal/archtest` fails when the product links a module that is missing here or has another licence.
 
+## Considered and not used
+
+| Module | Why |
+|---|---|
+| `github.com/crewjam/saml` (BSD-2-Clause), `github.com/russellhaering/goxmldsig` (Apache-2.0) | A SAML service provider needs a signature check that cannot be wrapped. Both have a public record of signature bypasses (CVE-2020-27846, CVE-2020-15216, GHSA-rrfw-hg9m-j47h, GHSA-j2jp-wvqg-wc2g) found through advisories only; their code was not read. `internal/saml` implements the one shape SAML needs on `encoding/xml`: no DTD, comment or processing instruction, unique identifiers, exactly one assertion, one signature directly inside the element it covers, exclusive canonicalisation, pinned keys. Signature verification itself is in `internal/crypto`. |
+
 ## Console
 
 Direct runtime dependencies of the console in `web/`. Exact versions are in `web/package.json` and `web/package-lock.json`. Fonts are served from the binary; the console loads nothing from another host.

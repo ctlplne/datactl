@@ -14,8 +14,9 @@ import { people } from "./en/people";
 import { account } from "./en/account";
 import { audit } from "./en/audit";
 import { access } from "./en/access";
+import { sso } from "./en/sso";
 
-export const en = { ...common, ...durations, ...auth, ...home, ...sources, ...explorer, ...policies, ...gateway, ...classification, ...people, ...account, ...audit, ...access } as const;
+export const en = { ...common, ...durations, ...auth, ...home, ...sources, ...explorer, ...policies, ...gateway, ...classification, ...people, ...account, ...audit, ...access, ...sso } as const;
 
 export type MessageKey = keyof typeof en;
 type PluralBase<K> = K extends `${infer B}_one` ? B : never;
