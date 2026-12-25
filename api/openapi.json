@@ -1701,6 +1701,15 @@
     "/api/v1/installation/claim": {
       "post": {
         "operationId": "claim-installation",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1780,6 +1789,15 @@
     "/api/v1/invites/accept": {
       "post": {
         "operationId": "accept-invite",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2885,6 +2903,17 @@
     "/api/v1/services/{id}/status": {
       "post": {
         "operationId": "set-service-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3137,6 +3166,15 @@
       "post": {
         "description": "Answers 409 with code choose_tenant and the tenant list when the credentials match more than one tenant.",
         "operationId": "sign-in",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3724,6 +3762,17 @@
     "/api/v1/users/{id}/reset-factor": {
       "post": {
         "operationId": "reset-user-factor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3819,6 +3868,17 @@
     "/api/v1/users/{id}/roles": {
       "put": {
         "operationId": "set-user-roles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3922,6 +3982,17 @@
       "post": {
         "description": "Suspension and offboarding end every session and API token at once. Offboarding also removes roles and reports owned data for reassignment.",
         "operationId": "set-user-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

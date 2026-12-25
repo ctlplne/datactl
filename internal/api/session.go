@@ -11,7 +11,8 @@ import (
 	"github.com/ctlplne/datactl/internal/ids"
 )
 
-type remote struct {
+// Agent binds the User-Agent header. Embed it in an input type.
+type Agent struct {
 	Agent string `header:"User-Agent"`
 }
 
@@ -98,7 +99,7 @@ func (a *API) registerInstallation() {
 			return &struct{ Body authn.Installation }{in}, nil
 		})
 	type claimIn struct {
-		remote
+		Agent
 		Body struct {
 			Code     string `json:"code" doc:"One-time setup code printed on the host"`
 			Company  string `json:"company" minLength:"1" maxLength:"200"`
@@ -113,7 +114,7 @@ func (a *API) registerInstallation() {
 		func(ctx context.Context, _ *authn.Principal, in *claimIn) (*sessionOut, error) {
 			b := in.Body
 			out, err := a.deps.Authn.Claim(ctx, authn.ClaimInput{Code: b.Code, Company: b.Company, Slug: b.Slug, Name: b.Name, Email: b.Email,
-				Password: b.Password, RemoteAddr: RemoteAddr(ctx), UserAgent: in.Agent})
+				Password: b.Password, RemoteAddr: RemoteAddr(ctx), UserAgent: in.Agent.Agent})
 			if err != nil {
 				return nil, err
 			}
@@ -123,7 +124,7 @@ func (a *API) registerInstallation() {
 
 func (a *API) registerSession() {
 	type signInIn struct {
-		remote
+		Agent
 		Body struct {
 			Email    string `json:"email" maxLength:"320"`
 			Password string `json:"password" maxLength:"1024"`
@@ -134,7 +135,7 @@ func (a *API) registerSession() {
 		Summary: "Sign in with email and password", Description: "Answers 409 with code choose_tenant and the tenant list when the credentials match more than one tenant."},
 		func(ctx context.Context, _ *authn.Principal, in *signInIn) (*sessionOut, error) {
 			out, err := a.deps.Authn.SignIn(ctx, authn.SignInInput{Email: in.Body.Email, Password: in.Body.Password, Tenant: in.Body.Tenant,
-				RemoteAddr: RemoteAddr(ctx), UserAgent: in.Agent})
+				RemoteAddr: RemoteAddr(ctx), UserAgent: in.Agent.Agent})
 			var choose *authn.ChooseTenant
 			if errors.As(err, &choose) {
 				return nil, &ChooseTenantProblem{Problem: *Fail(http.StatusConflict, "choose_tenant", "Choose which tenant to sign in to."), Tenants: choose.Tenants}
@@ -222,12 +223,9 @@ func (a *API) registerSession() {
 			}
 			return &struct{ Body Page[authn.Session] }{PageOf(ss, 500, func(authn.Session) string { return "" })}, nil
 		})
-	type idIn struct {
-		ID string `path:"id" maxLength:"40"`
-	}
 	Register(a, Op{ID: "end-my-session", Method: http.MethodDelete, Path: "/api/v1/me/sessions/{id}", Tag: "Session", SignedIn: true,
 		Summary: "End one of your sessions", Status: http.StatusNoContent},
-		func(ctx context.Context, p *authn.Principal, in *idIn) (*empty, error) {
+		func(ctx context.Context, p *authn.Principal, in *PathID) (*empty, error) {
 			id, err := ids.Parse("ses", in.ID)
 			if err != nil {
 				return nil, err
@@ -253,7 +251,7 @@ func (a *API) registerSession() {
 			Days        int                `json:"days" minimum:"1" maximum:"366" doc:"Lifetime in days"`
 		}
 	}
-	Register(a, Op{ID: "create-my-token", Method: http.MethodPost, Path: "/api/v1/me/tokens", Tag: "Session", SignedIn: true, StepUp: true,
+	Register(a, Op{ID: "create-my-token", Secret: true, Method: http.MethodPost, Path: "/api/v1/me/tokens", Tag: "Session", SignedIn: true, StepUp: true,
 		Summary: "Create an API token; its value is shown once", Status: http.StatusCreated},
 		func(ctx context.Context, p *authn.Principal, in *tokenIn) (*struct{ Body NewToken }, error) {
 			t, value, err := a.deps.Authn.CreateAPIToken(ctx, p, in.Body.Name, in.Body.Permissions, time.Duration(in.Body.Days)*24*time.Hour)
@@ -264,7 +262,7 @@ func (a *API) registerSession() {
 		})
 	Register(a, Op{ID: "revoke-my-token", Method: http.MethodDelete, Path: "/api/v1/me/tokens/{id}", Tag: "Session", SignedIn: true,
 		Summary: "Revoke one of your API tokens", Status: http.StatusNoContent},
-		func(ctx context.Context, p *authn.Principal, in *idIn) (*empty, error) {
+		func(ctx context.Context, p *authn.Principal, in *PathID) (*empty, error) {
 			id, err := ids.Parse("tok", in.ID)
 			if err != nil {
 				return nil, err

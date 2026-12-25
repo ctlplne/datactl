@@ -97,10 +97,24 @@ func (c Config) Setting(d Descriptor, key string) string {
 // Budget bounds the load placed on a source. Zero values mean the connector's
 // documented default, never "unlimited".
 type Budget struct {
-	MaxConcurrency    int           `json:"max_concurrency,omitempty"`
-	RequestsPerSecond float64       `json:"requests_per_second,omitempty"`
-	BytesPerSecond    int64         `json:"bytes_per_second,omitempty"`
-	StatementTimeout  time.Duration `json:"statement_timeout,omitempty"`
+	MaxConcurrency    int
+	RequestsPerSecond float64
+	BytesPerSecond    int64
+	StatementTimeout  time.Duration
+}
+
+// BudgetSpec is the stored and public form of a budget.
+type BudgetSpec struct {
+	MaxConcurrency     int     `json:"max_concurrency,omitempty" minimum:"0" maximum:"64" doc:"Parallel requests or connections; 0 uses the connector default"`
+	RequestsPerSecond  float64 `json:"requests_per_second,omitempty" minimum:"0"`
+	BytesPerSecond     int64   `json:"bytes_per_second,omitempty" minimum:"0"`
+	StatementTimeoutMS int64   `json:"statement_timeout_ms,omitempty" minimum:"0" maximum:"3600000"`
+}
+
+// Budget converts to the form connectors use.
+func (b BudgetSpec) Budget() Budget {
+	return Budget{MaxConcurrency: b.MaxConcurrency, RequestsPerSecond: b.RequestsPerSecond, BytesPerSecond: b.BytesPerSecond,
+		StatementTimeout: time.Duration(b.StatementTimeoutMS) * time.Millisecond}
 }
 
 // Connector creates read sessions for one kind of system.

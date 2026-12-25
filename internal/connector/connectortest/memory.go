@@ -1,0 +1,142 @@
+// Package connectortest provides an in-memory connector for tests of the scan
+// pipeline and the API.
+package connectortest
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/netx"
+)
+
+// Memory is a connector over an in-memory store that a test can change.
+type Memory struct {
+	mu     sync.Mutex
+	kind   string
+	Files  map[string]string
+	Denied map[string]bool
+	Tables map[string][][]string // the first column is Name, the second Card
+	Broken error
+}
+
+// New returns an empty store that registers under kind.
+func New(kind string) *Memory { return &Memory{kind: kind} }
+
+// Set changes the store while no session reads it.
+func (m *Memory) Set(f func(*Memory)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f(m)
+}
+
+// Descriptor implements connector.Connector.
+func (m *Memory) Descriptor() connector.Descriptor {
+	return connector.Descriptor{Kind: m.kind, Title: "Memory", Family: "file",
+		Settings:    []connector.Setting{{Key: "label", Title: "Label"}, {Key: "password", Title: "Password", Secret: true}},
+		Permissions: []connector.Permission{{Operation: "discover", Grant: "read", Why: "lists objects"}},
+		Operations:  []connector.Operation{{Name: "discover", Support: "yes"}, {Name: "sample", Support: "yes"}, {Name: "full_read", Support: "yes"}}}
+}
+
+// Endpoints implements connector.Connector.
+func (m *Memory) Endpoints(connector.Config) ([]netx.Rule, error) { return nil, nil }
+
+// Open implements connector.Connector.
+func (m *Memory) Open(context.Context, connector.Config) (connector.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return &session{m}, m.Broken
+}
+
+type session struct{ m *Memory }
+
+func (s *session) Check(context.Context) (connector.CheckReport, error) {
+	return connector.CheckReport{Reachable: true, Identity: "reader", ReadProof: "listed the store"}, nil
+}
+func (s *session) Estimate(context.Context, connector.Scope) (connector.Estimate, error) {
+	return connector.Estimate{}, nil
+}
+func (s *session) Close() error { return nil }
+
+func (s *session) Discover(ctx context.Context, scope connector.Scope, _ string, emit func(connector.Object) error, checkpoint func(string) error) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	if err := emit(connector.Object{Ref: connector.Ref{Namespace: "store", ID: "root", Path: ""}, Kind: "folder", Name: "store"}); err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps(s.m.Files)) {
+		if ok, _ := scope.Match(name); !ok {
+			continue
+		}
+		state := connector.StatePresent
+		if s.m.Denied[name] {
+			state = connector.StateDenied
+		}
+		body := s.m.Files[name]
+		o := connector.Object{Ref: connector.Ref{Namespace: "store", ID: "f:" + name, Path: name, Revision: fmt.Sprint(len(body), body[:min(8, len(body))])}, Parent: "root", Kind: "file", Name: name, Size: int64(len(body)), State: state}
+		if err := emit(o); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps(s.m.Tables)) {
+		rows := s.m.Tables[name]
+		if err := emit(connector.Object{Ref: connector.Ref{Namespace: "store", ID: "t:" + name, Path: name, Revision: fmt.Sprint(len(rows))}, Parent: "root", Kind: "table", Name: name,
+			Rows: int64(len(rows)), Columns: []connector.Column{{Name: "Name"}, {Name: "Card"}}}); err != nil {
+			return err
+		}
+	}
+	return checkpoint("done")
+}
+
+func maps[V any](m map[string]V) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+func (s *session) OpenObject(_ context.Context, ref connector.Ref, plan connector.ReadPlan) (io.ReadCloser, connector.ObjectVersion, error) {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	body, ok := s.m.Files[ref.Path]
+	if !ok {
+		return nil, connector.ObjectVersion{}, connector.ErrNotFound
+	}
+	if s.m.Denied[ref.Path] {
+		return nil, connector.ObjectVersion{}, connector.ErrDenied
+	}
+	v := connector.ObjectVersion{Revision: fmt.Sprint(len(body), body[:min(8, len(body))]), Size: int64(len(body))}
+	r := io.Reader(strings.NewReader(body))
+	if plan.MaxBytes > 0 {
+		r = io.LimitReader(r, plan.MaxBytes)
+	}
+	return io.NopCloser(r), v, nil
+}
+
+func (s *session) ReadTable(_ context.Context, ref connector.Ref, plan connector.ReadPlan, emit func(connector.Row) error) (connector.ReadStats, error) {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	var st connector.ReadStats
+	for i, r := range s.m.Tables[ref.Path] {
+		if plan.MaxRows > 0 && st.Rows >= plan.MaxRows {
+			return st, nil
+		}
+		vals := make([]*string, len(r))
+		for j := range r {
+			vals[j] = &r[j]
+		}
+		if err := emit(connector.Row{Number: int64(i + 1), Values: vals}); err != nil {
+			return st, err
+		}
+		st.Rows++
+	}
+	st.Complete = true
+	return st, nil
+}

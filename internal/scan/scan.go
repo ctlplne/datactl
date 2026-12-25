@@ -157,7 +157,7 @@ func (r *run) begin(ctx context.Context) error {
 		if r.src.ID, err = ids.ParseUUID(source); err != nil {
 			return err
 		}
-		if err := loadSource(ctx, tx, &r.src); err != nil {
+		if err := LoadSource(ctx, tx, &r.src); err != nil {
 			return err
 		}
 		if r.lookup, err = r.x.Keys.Data(ctx, tx, r.tenant, keys.Lookup); err != nil {
@@ -168,7 +168,8 @@ func (r *run) begin(ctx context.Context) error {
 	})
 }
 
-func loadSource(ctx context.Context, tx db.Tx, s *Source) error {
+// LoadSource reads what a session needs to connect.
+func LoadSource(ctx context.Context, tx db.Tx, s *Source) error {
 	var settings, scope, budget []byte
 	if err := tx.QueryRow(ctx, "SELECT kind, name, settings, scope, budget, read_mode FROM sources WHERE id = $1 AND status <> 'retired'", s.ID.String()).
 		Scan(&s.Kind, &s.Name, &settings, &scope, &budget, &s.ReadMode); err != nil {
@@ -177,14 +178,16 @@ func loadSource(ctx context.Context, tx db.Tx, s *Source) error {
 		}
 		return err
 	}
+	var spec connector.BudgetSpec
 	for _, d := range []struct {
 		raw []byte
 		out any
-	}{{settings, &s.Settings}, {scope, &s.Scope}, {budget, &s.Budget}} {
+	}{{settings, &s.Settings}, {scope, &s.Scope}, {budget, &spec}} {
 		if err := json.Unmarshal(d.raw, d.out); err != nil {
 			return err
 		}
 	}
+	s.Budget = spec.Budget()
 	rows, err := tx.Query(ctx, "SELECT key, sealed, COALESCE(reference,'') FROM source_secrets WHERE source_id = $1", s.ID.String())
 	if err != nil {
 		return err

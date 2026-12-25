@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -78,6 +79,7 @@ type Op struct {
 	PendingMFA bool             // reachable before the second factor is done
 	StepUp     bool             // needs a second factor confirmed in the last minutes
 	MaxBody    int64            // request body limit; 1 MiB when zero
+	Secret     bool             // the answer holds a one-time secret that is never stored
 }
 
 // Problem is the error body, an RFC 9457 problem document with a stable code.
@@ -139,6 +141,7 @@ type ctxKey int
 const (
 	principalKey ctxKey = iota
 	requestIDKey
+	idempotencyCtx
 )
 
 // PrincipalFrom returns the caller, or nil for public operations.
@@ -247,12 +250,52 @@ func Register[I, O any](a *API, o Op, handler func(ctx context.Context, p *authn
 	hop.Middlewares = huma.Middlewares{a.guard(o)}
 	a.routes = append(a.routes, Route{ID: o.ID, Method: o.Method, Path: o.Path, Permission: o.Permission, Access: access, StepUp: o.StepUp})
 	huma.Register(a.huma, hop, func(ctx context.Context, in *I) (*O, error) {
-		out, err := handler(ctx, PrincipalFrom(ctx), in)
+		p := PrincipalFrom(ctx)
+		var out *O
+		var err error
+		if key := idempotencyKey(ctx); key != "" && p != nil && o.Method == http.MethodPost {
+			out, err = idempotent(ctx, a, o, p, key, in, handler)
+		} else {
+			out, err = handler(ctx, p, in)
+		}
 		if err != nil {
 			return nil, a.problem(ctx, o, err)
 		}
 		return out, nil
 	})
+	a.checkPath(o)
+}
+
+// checkPath refuses an operation whose input does not receive every path
+// parameter. Huma skips embedded structs with unexported names without a
+// warning, and the handler would then see an empty identifier.
+func (a *API) checkPath(o Op) {
+	item := a.huma.OpenAPI().Paths[o.Path]
+	var op *huma.Operation
+	switch o.Method {
+	case http.MethodGet:
+		op = item.Get
+	case http.MethodPost:
+		op = item.Post
+	case http.MethodPut:
+		op = item.Put
+	case http.MethodPatch:
+		op = item.Patch
+	case http.MethodDelete:
+		op = item.Delete
+	}
+	for _, m := range pathParam.FindAllStringSubmatch(o.Path, -1) {
+		if op == nil || !slices.ContainsFunc(op.Parameters, func(p *huma.Param) bool { return p.In == "path" && p.Name == m[1] }) {
+			panic(fmt.Sprintf("api: operation %s does not bind path parameter %q; embed api.PathID or an exported type", o.ID, m[1]))
+		}
+	}
+}
+
+var pathParam = regexp.MustCompile(`\{([a-z_]+)\}`)
+
+// PathID binds the {id} path parameter. Embed it in an input type.
+type PathID struct {
+	ID string `path:"id" maxLength:"40"`
 }
 
 // guard authenticates and authorises before the body is read.
@@ -300,7 +343,15 @@ func (a *API) guard(o Op) func(huma.Context, func(huma.Context)) {
 			a.write(c, prob)
 			return
 		}
-		next(huma.WithValue(c, principalKey, p))
+		c = huma.WithValue(c, principalKey, p)
+		if key := strings.TrimSpace(c.Header("Idempotency-Key")); key != "" {
+			if len(key) > 200 {
+				a.write(c, Fail(http.StatusBadRequest, "invalid_request", "The Idempotency-Key header may have at most 200 characters."))
+				return
+			}
+			c = huma.WithValue(c, idempotencyCtx, key)
+		}
+		next(c)
 	}
 }
 

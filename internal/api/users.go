@@ -30,7 +30,7 @@ func (a *API) registerUsers() {
 			Roles []authn.RoleGrant `json:"roles" maxItems:"50"`
 		}
 	}
-	Register(a, Op{ID: "invite-user", Method: http.MethodPost, Path: "/api/v1/users", Tag: "People and roles", Permission: authz.UsersManage, StepUp: true,
+	Register(a, Op{ID: "invite-user", Secret: true, Method: http.MethodPost, Path: "/api/v1/users", Tag: "People and roles", Permission: authz.UsersManage, StepUp: true,
 		Summary: "Invite a person", Description: "Returns a one-time invitation token for the link. It is shown once.", Status: http.StatusCreated},
 		func(ctx context.Context, p *authn.Principal, in *inviteIn) (*struct{ Body authn.Invited }, error) {
 			if len(in.Body.Roles) > 0 && !p.Access.Can(authz.RolesManage) {
@@ -43,7 +43,7 @@ func (a *API) registerUsers() {
 			return &struct{ Body authn.Invited }{*out}, nil
 		})
 	type acceptIn struct {
-		remote
+		Agent
 		Body struct {
 			Token    string `json:"token" maxLength:"100"`
 			Password string `json:"password" minLength:"12" maxLength:"1024"`
@@ -52,17 +52,14 @@ func (a *API) registerUsers() {
 	Register(a, Op{ID: "accept-invite", Method: http.MethodPost, Path: "/api/v1/invites/accept", Tag: "People and roles", Public: true,
 		Summary: "Accept an invitation, choose a password and sign in"},
 		func(ctx context.Context, _ *authn.Principal, in *acceptIn) (*sessionOut, error) {
-			out, err := a.deps.Authn.AcceptInvite(ctx, in.Body.Token, in.Body.Password, RemoteAddr(ctx), in.Agent)
+			out, err := a.deps.Authn.AcceptInvite(ctx, in.Body.Token, in.Body.Password, RemoteAddr(ctx), in.Agent.Agent)
 			if err != nil {
 				return nil, err
 			}
 			return a.signedIn(out), nil
 		})
-	type userID struct {
-		ID string `path:"id" maxLength:"40"`
-	}
 	type rolesIn struct {
-		userID
+		PathID
 		Body struct {
 			Roles []authn.RoleGrant `json:"roles" maxItems:"50"`
 		}
@@ -81,7 +78,7 @@ func (a *API) registerUsers() {
 			return &struct{ Body authn.User }{*u}, nil
 		})
 	type statusIn struct {
-		userID
+		PathID
 		Body struct {
 			Status string `json:"status" enum:"active,suspended,departed"`
 			Reason string `json:"reason" minLength:"1" maxLength:"200"`
@@ -101,7 +98,7 @@ func (a *API) registerUsers() {
 			return &struct{ Body authn.User }{*u}, nil
 		})
 	type resetIn struct {
-		userID
+		PathID
 		Body struct {
 			Reason string `json:"reason" minLength:"10" maxLength:"200" doc:"How you confirmed the person's identity"`
 		}
@@ -145,7 +142,7 @@ func (a *API) registerServices() {
 		authn.ServiceIdentity
 		Token string `json:"token" doc:"Shown only once"`
 	}
-	Register(a, Op{ID: "create-service", Method: http.MethodPost, Path: "/api/v1/services", Tag: "Services", Permission: authz.ServicesManage, StepUp: true,
+	Register(a, Op{ID: "create-service", Secret: true, Method: http.MethodPost, Path: "/api/v1/services", Tag: "Services", Permission: authz.ServicesManage, StepUp: true,
 		Summary: "Enrol a worker, gateway, agent or application", Status: http.StatusCreated},
 		func(ctx context.Context, p *authn.Principal, in *createIn) (*struct{ Body created }, error) {
 			var site ids.UUID
@@ -161,11 +158,8 @@ func (a *API) registerServices() {
 			}
 			return &struct{ Body created }{created{*s, token}}, nil
 		})
-	type svcID struct {
-		ID string `path:"id" maxLength:"40"`
-	}
 	type statusIn struct {
-		svcID
+		PathID
 		Body struct {
 			Status string `json:"status" enum:"active,suspended,revoked"`
 			Reason string `json:"reason" minLength:"1" maxLength:"200"`
@@ -180,9 +174,9 @@ func (a *API) registerServices() {
 			}
 			return nil, a.deps.Authn.SetServiceStatus(ctx, p, id, in.Body.Status, in.Body.Reason)
 		})
-	Register(a, Op{ID: "rotate-service-token", Method: http.MethodPost, Path: "/api/v1/services/{id}/rotate", Tag: "Services", Permission: authz.ServicesManage, StepUp: true,
+	Register(a, Op{ID: "rotate-service-token", Secret: true, Method: http.MethodPost, Path: "/api/v1/services/{id}/rotate", Tag: "Services", Permission: authz.ServicesManage, StepUp: true,
 		Summary: "Replace a service token; the old one stops at once"},
-		func(ctx context.Context, p *authn.Principal, in *svcID) (*struct{ Body ServiceToken }, error) {
+		func(ctx context.Context, p *authn.Principal, in *PathID) (*struct{ Body ServiceToken }, error) {
 			id, err := ids.Parse("svc", in.ID)
 			if err != nil {
 				return nil, err

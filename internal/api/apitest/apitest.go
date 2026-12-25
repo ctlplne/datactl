@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,9 +58,25 @@ func New(t testing.TB, build func(e *Env) []api.Extension) *Env {
 	return e
 }
 
-type lockedWriter struct{ b *bytes.Buffer }
+type lockedWriter struct {
+	mu sync.Mutex
+	b  *bytes.Buffer
+}
 
-func (l *lockedWriter) Write(p []byte) (int, error) { return l.b.Write(p) }
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+// logTail returns the end of the server log for failure messages.
+func (e *Env) logTail() string {
+	b := e.Log.Bytes()
+	if len(b) > 2000 {
+		b = b[len(b)-2000:]
+	}
+	return string(b)
+}
 
 // Client is one signed-in browser or token.
 type Client struct {
@@ -70,6 +87,7 @@ type Client struct {
 	Token  string // bearer token instead of cookies
 	Secret string // authenticator secret when enrolled
 	Email  string
+	Header http.Header // extra headers for the next requests
 }
 
 // Anonymous returns a client without a session.
@@ -111,6 +129,9 @@ func (c *Client) Do(method, path string, body, out any) (int, string) {
 	if c.CSRF != "" {
 		req.Header.Set("X-CSRF-Token", c.CSRF)
 	}
+	for k, v := range c.Header {
+		req.Header[k] = v
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
@@ -144,7 +165,7 @@ func (c *Client) Do(method, path string, body, out any) (int, string) {
 func (c *Client) Must(method, path string, body, out any) {
 	c.t.Helper()
 	if status, code := c.Do(method, path, body, out); status >= 400 {
-		c.t.Fatalf("%s %s: status %d code %s", method, path, status, code)
+		c.t.Fatalf("%s %s: status %d code %s\nserver log:\n%s", method, path, status, code, c.env.logTail())
 	}
 }
 

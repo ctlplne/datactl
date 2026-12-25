@@ -1,0 +1,257 @@
+package sources_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/api"
+	"github.com/ctlplne/datactl/internal/api/apitest"
+	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/classify"
+	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/connectortest"
+	"github.com/ctlplne/datactl/internal/ids"
+	"github.com/ctlplne/datactl/internal/jobs"
+	"github.com/ctlplne/datactl/internal/parse"
+	"github.com/ctlplne/datactl/internal/scan"
+	"github.com/ctlplne/datactl/internal/sources"
+)
+
+var store = connectortest.New("shelf")
+
+func init() { connector.Register(store) }
+
+type marker struct{}
+
+func (marker) Info() classify.DetectorInfo {
+	return classify.DetectorInfo{ID: "m", Classes: []string{"payment.pan"}, Version: "1", MaxSpan: 8}
+}
+
+var cardRE = regexp.MustCompile(`CARD-\d{3}`)
+
+func (marker) Find(in *classify.Input, emit func(classify.Match)) {
+	for _, loc := range cardRE.FindAllStringIndex(in.Text, -1) {
+		emit(classify.Match{Class: "payment.pan", Start: loc[0], End: loc[1], Confidence: 0.95})
+	}
+}
+
+type world struct {
+	*apitest.Env
+	svc    *sources.Service
+	runner *jobs.Runner
+}
+
+func start(t *testing.T) *world {
+	t.Helper()
+	w := &world{}
+	w.Env = apitest.New(t, func(e *apitest.Env) []api.Extension {
+		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+		eng := classify.NewEngine(classify.Options{Detectors: []classify.Detector{marker{}}})
+		x := &scan.Executor{DB: e.DB, Keys: e.Keys, Log: quiet, Parse: parse.Parse, Limits: parse.DefaultLimits(), Worker: "test",
+			Engine: func(context.Context, ids.UUID) (*classify.Engine, error) { return eng, nil }}
+		w.svc = &sources.Service{DB: e.DB, Keys: e.Keys, Exec: x}
+		w.runner = jobs.NewRunner(e.DB, quiet, jobs.Options{Owner: "test", Queues: []string{"scan"}, Poll: 20 * time.Millisecond})
+		w.runner.Handle(scan.JobKind, x.Handle)
+		return []api.Extension{w.svc}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); w.runner.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	store.Set(func(m *connectortest.Memory) {
+		m.Files = map[string]string{"pay.txt": "CARD-123", "plain.txt": "nothing"}
+		m.Denied = map[string]bool{}
+		m.Tables = map[string][][]string{}
+		m.Broken = nil
+	})
+	return w
+}
+
+func waitScan(t *testing.T, c *apitest.Client, id string) sources.Scan {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var s sources.Scan
+		c.Must("GET", "/api/v1/scans/"+id, nil, &s)
+		if s.FinishedAt != nil {
+			return s
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scan did not finish: %+v", s)
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+func TestSourceFromDraftToFindings(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	input := map[string]any{"kind": "shelf", "name": "Shelf", "description": "", "site_id": "", "environment": "production",
+		"settings": map[string]string{"label": "x"}, "secrets": map[string]string{"password": "hunter-two-22"}, "scope": map[string]any{}, "budget": map[string]any{},
+		"read_mode": "full", "schedule": "manual", "quiet_hours": []any{}, "version": 0}
+	var src sources.Source
+	admin.Must("POST", "/api/v1/sources", input, &src)
+	if src.Status != "draft" || len(src.Secrets) != 1 || src.Secrets[0].Storage != "sealed" {
+		t.Fatalf("created: %+v", src)
+	}
+	if status, code := admin.Do("POST", "/api/v1/sources/"+src.ID+"/status", map[string]any{"status": "active", "reason": "go"}, nil); status != http.StatusConflict || code != "conflict" {
+		t.Fatalf("activation without a check: %d %s", status, code)
+	}
+	var chk sources.CheckResult
+	admin.Must("POST", "/api/v1/sources/"+src.ID+"/check", map[string]any{}, &chk)
+	if !chk.OK || chk.Report.ReadProof == "" || len(chk.Permissions) == 0 || len(chk.DataFlow.Never) == 0 {
+		t.Fatalf("check: %+v", chk)
+	}
+	admin.Must("POST", "/api/v1/sources/"+src.ID+"/status", map[string]any{"status": "active", "reason": "ready"}, &src)
+	var sc sources.Scan
+	admin.Must("POST", "/api/v1/sources/"+src.ID+"/scans", map[string]any{"kind": "full"}, &sc)
+	if status, code := admin.Do("POST", "/api/v1/sources/"+src.ID+"/scans", map[string]any{"kind": "full"}, nil); status != http.StatusConflict || code != "scan_running" {
+		t.Logf("second scan while the first runs: %d %s (the first may already have finished)", status, code)
+	}
+	done := waitScan(t, admin, sc.ID)
+	if done.Status != "succeeded" {
+		t.Fatalf("scan: %+v", done)
+	}
+	admin.Must("GET", "/api/v1/sources/"+src.ID, nil, &src)
+	if src.Counts.Tiers["restricted"] != 1 || src.Counts.Content["complete"] != 2 || src.Counts.Unstewarded != 1 {
+		t.Fatalf("counts: %+v", src.Counts)
+	}
+	// Neither the API nor the log ever shows the password.
+	raw, _ := json.Marshal(src)
+	if strings.Contains(string(raw), "hunter-two") || strings.Contains(w.Log.String(), "hunter-two") {
+		t.Fatal("a credential leaked")
+	}
+	if status, code := admin.Do("PUT", "/api/v1/sources/"+src.ID, input, nil); status != http.StatusConflict || code != "version_conflict" {
+		t.Fatalf("an update with an old version: %d %s", status, code)
+	}
+	input["version"] = src.Version
+	input["secrets"] = map[string]string{}
+	admin.Must("PUT", "/api/v1/sources/"+src.ID, input, &src)
+	if len(src.Secrets) != 1 || src.CheckOK != nil && !*src.CheckOK {
+		t.Fatalf("an update without secrets must keep them: %+v", src)
+	}
+	admin.Must("POST", "/api/v1/sources/"+src.ID+"/status", map[string]any{"status": "retired", "reason": "moved"}, &src)
+	if len(src.Secrets) != 0 {
+		t.Fatal("retiring must delete credentials")
+	}
+}
+
+func TestScopedEngineersSeeOnlyTheirSources(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	mk := func(name string) string {
+		var s sources.Source
+		admin.Must("POST", "/api/v1/sources", map[string]any{"kind": "shelf", "name": name, "description": "", "site_id": "", "environment": "test", "settings": map[string]string{},
+			"secrets": map[string]string{}, "scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "sample", "schedule": "manual", "quiet_hours": []any{}, "version": 0}, &s)
+		return s.ID
+	}
+	mine, other := mk("Mine"), mk("Other")
+	eng := admin.Join("engineer@halden.example", authn.RoleGrant{Role: "data_engineer", ScopeType: "source", ScopeID: mine})
+	var page api.Page[sources.Source]
+	eng.Must("GET", "/api/v1/sources", nil, &page)
+	if len(page.Items) != 1 || page.Items[0].ID != mine {
+		t.Fatalf("scoped list: %+v", page.Items)
+	}
+	if status, code := eng.Do("GET", "/api/v1/sources/"+other, nil, nil); status != http.StatusNotFound || code != "not_found" {
+		t.Fatalf("another source must look absent: %d %s", status, code)
+	}
+	if status, _ := eng.Do("POST", "/api/v1/sources/"+other+"/check", map[string]any{}, nil); status != http.StatusNotFound {
+		t.Fatalf("checking another source: %d", status)
+	}
+	if status, _ := eng.Do("POST", "/api/v1/sources", map[string]any{"kind": "shelf", "name": "New", "description": "", "site_id": "", "environment": "test", "settings": map[string]string{},
+		"secrets": map[string]string{}, "scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "sample", "schedule": "manual", "quiet_hours": []any{}, "version": 0}, nil); status != http.StatusBadRequest {
+		t.Fatalf("a source-scoped engineer created a source outside the scope: %d", status)
+	}
+}
+
+func TestInvalidConfigurationsAreExplained(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	base := func() map[string]any {
+		return map[string]any{"kind": "shelf", "name": "X", "description": "", "site_id": "", "environment": "test", "settings": map[string]string{}, "secrets": map[string]string{},
+			"scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "sample", "schedule": "manual", "quiet_hours": []any{}, "version": 0}
+	}
+	cases := map[string]func(m map[string]any){
+		"unknown kind":          func(m map[string]any) { m["kind"] = "nothing" },
+		"unknown setting":       func(m map[string]any) { m["settings"] = map[string]string{"nope": "1"} },
+		"secret among settings": func(m map[string]any) { m["settings"] = map[string]string{"password": "x"} },
+		"bad reference":         func(m map[string]any) { m["secrets"] = map[string]string{"password": "file:relative"} },
+		"unknown quiet timezone": func(m map[string]any) {
+			m["quiet_hours"] = []any{map[string]any{"days": []int{1}, "start": "22:00", "end": "06:00", "time_zone": "Mars/Base"}}
+		},
+	}
+	for name, change := range cases {
+		m := base()
+		change(m)
+		if status, code := admin.Do("POST", "/api/v1/sources", m, nil); status != http.StatusBadRequest || code != "invalid_request" {
+			t.Errorf("%s: %d %s", name, status, code)
+		}
+	}
+}
+
+func TestQuietHours(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	night := []sources.QuietWindow{{Days: []int{5}, Start: "22:00", End: "06:00", TimeZone: "Europe/Berlin"}}
+	at := func(day, hour int) time.Time { return time.Date(2026, 3, day, hour, 30, 0, 0, berlin) }
+	// 6 March 2026 is a Friday; the window runs into Saturday morning.
+	cases := map[time.Time]bool{at(6, 21): false, at(6, 23): true, at(7, 5): true, at(7, 7): false, at(7, 23): false}
+	for tm, want := range cases {
+		if got := sources.Quiet(night, tm); got != want {
+			t.Errorf("%s: quiet=%v", tm, got)
+		}
+	}
+	// The spring change to summer time skips 02:00 to 03:00 on 29 March 2026.
+	sat := []sources.QuietWindow{{Days: []int{6}, Start: "23:00", End: "04:00", TimeZone: "Europe/Berlin"}}
+	if !sources.Quiet(sat, time.Date(2026, 3, 29, 3, 30, 0, 0, berlin)) {
+		t.Error("the window must cover the hour after the time change")
+	}
+}
+
+func TestSchedulerQueuesDueSourcesOnce(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	var s sources.Source
+	admin.Must("POST", "/api/v1/sources", map[string]any{"kind": "shelf", "name": "Daily", "description": "", "site_id": "", "environment": "test", "settings": map[string]string{}, "secrets": map[string]string{},
+		"scope": map[string]any{}, "budget": map[string]any{}, "read_mode": "full", "schedule": "daily", "quiet_hours": []any{}, "version": 0}, &s)
+	admin.Must("POST", "/api/v1/sources/"+s.ID+"/check", map[string]any{}, nil)
+	admin.Must("POST", "/api/v1/sources/"+s.ID+"/status", map[string]any{"status": "active", "reason": "go"}, nil)
+	var me api.SessionBody
+	admin.Must("GET", "/api/v1/session", nil, &me)
+	tenant, err := ids.Parse("ten", me.Tenant.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	n, err := w.svc.Schedule(context.Background(), tenant, log)
+	if err != nil || n != 1 {
+		t.Fatalf("first pass queued %d: %v", n, err)
+	}
+	var page api.Page[sources.Scan]
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		admin.Must("GET", "/api/v1/sources/"+s.ID+"/scans", nil, &page)
+		if len(page.Items) == 1 && page.Items[0].FinishedAt != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scheduled scan did not finish")
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if n, err := w.svc.Schedule(context.Background(), tenant, log); err != nil || n != 0 {
+		t.Fatalf("a source scanned today was queued again: %d %v", n, err)
+	}
+	if page.Items[0].Trigger != "schedule" {
+		t.Fatalf("trigger %q", page.Items[0].Trigger)
+	}
+}
