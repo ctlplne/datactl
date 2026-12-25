@@ -17,12 +17,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ctlplne/datactl/internal/ai"
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/api/apitest"
 	"github.com/ctlplne/datactl/internal/classifiers"
@@ -148,6 +150,9 @@ type world struct {
 	dir     string
 	cfg     gateway.Config
 	ctl     *gatewayctl.Service
+	ai      *ai.Service
+	// orders is the tool server that stands behind the route.
+	orders atomic.Pointer[sdk.Server]
 }
 
 func toolServer(touched *sync.Map) *sdk.Server {
@@ -194,7 +199,8 @@ func start(t *testing.T) *world {
 		cls := &classifiers.Service{DB: e.DB, Keys: e.Keys, Loader: loader, OnChange: ctl.RulesChanged}
 		e.Authn.OnServiceChange(ctl.ServiceChanged)
 		w.ctl = ctl
-		return []api.Extension{ctl, cls, &policies.Service{DB: e.DB}}
+		w.ai = &ai.Service{DB: e.DB, Published: ctl.DefinitionsChanged}
+		return []api.Extension{ctl, cls, &policies.Service{DB: e.DB}, w.ai}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -206,7 +212,12 @@ func start(t *testing.T) *world {
 	w.model = newReceiver(t, answerJSON("Order HO-1001 is in transit and arrives 3 to 5 March: Two-person tent for three seasons."))
 	w.outside = newReceiver(t, answerJSON("ok"))
 	w.drop = newReceiver(t, func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusCreated) })
-	mcpHandler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return toolServer(w.touched) }, nil)
+	mcpHandler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server {
+		if s := w.orders.Load(); s != nil {
+			return s
+		}
+		return toolServer(w.touched)
+	}, nil)
 	w.tools = newReceiver(t, mcpHandler.ServeHTTP)
 
 	w.admin = w.Admin(t)

@@ -68,6 +68,8 @@ type Service struct {
 	Notify func(ctx context.Context, tx db.Tx, tenant ids.UUID, n Note) error
 	// Changed hears about every change of who owns something in a source.
 	Changed func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error
+	// ChangedAI hears about a change of who owns an AI system.
+	ChangedAI func(ctx context.Context, tx db.Tx, tenant ids.UUID) error
 }
 
 func (s *Service) now() time.Time {
@@ -86,7 +88,7 @@ func (s *Service) notify(ctx context.Context, tx db.Tx, tenant ids.UUID, n Note)
 
 // Target is what somebody answers for.
 type Target struct {
-	Type string   `json:"type" enum:"source,object,agent,destination"`
+	Type string   `json:"type" enum:"source,object,agent,destination,ai"`
 	ID   string   `json:"id" maxLength:"40"`
 	Name string   `json:"name,omitempty"`
 	id   ids.UUID // parsed ID
@@ -95,7 +97,7 @@ type Target struct {
 	site   ids.UUID
 }
 
-var prefixes = map[string]string{"source": "src", "object": "obj", "agent": "svc", "destination": "dst"}
+var prefixes = map[string]string{"source": "src", "object": "obj", "agent": "svc", "destination": "dst", "ai": "ais"}
 
 func (t *Target) link() string {
 	switch t.Type {
@@ -105,6 +107,9 @@ func (t *Target) link() string {
 		return "/objects/" + t.ID
 	case "agent":
 		return "/agents/" + t.ID
+	}
+	if t.Type == "ai" {
+		return "/ai/" + t.ID
 	}
 	return "/destinations/" + t.ID
 }
@@ -132,6 +137,8 @@ func find(ctx context.Context, tx db.Tx, typ string, u ids.UUID) (*Target, error
 		err = tx.QueryRow(ctx, "SELECT s.name || ': ' || o.path, s.id::text, COALESCE(s.site_id::text, '') FROM objects o JOIN sources s ON s.id = o.source_id WHERE o.id = $1 AND o.removed_at IS NULL", u.String()).Scan(&t.Name, &source, &site)
 	case "agent":
 		err = tx.QueryRow(ctx, "SELECT name FROM service_identities WHERE id = $1 AND status <> 'revoked'", u.String()).Scan(&t.Name)
+	case "ai":
+		err = tx.QueryRow(ctx, "SELECT name FROM ai_assets WHERE id = $1 AND merged_into IS NULL AND status <> 'retired'", u.String()).Scan(&t.Name)
 	case "destination":
 		err = tx.QueryRow(ctx, "SELECT name FROM destinations WHERE id = $1 AND retired_at IS NULL", u.String()).Scan(&t.Name)
 	}
@@ -265,7 +272,7 @@ func (s *Service) one(ctx context.Context, tx db.Tx, id ids.UUID) (*Stewardship,
 
 // Proposal asks a person to take something on.
 type Proposal struct {
-	Type     string `json:"target_type" enum:"source,object,agent,destination"`
+	Type     string `json:"target_type" enum:"source,object,agent,destination,ai"`
 	Target   string `json:"target_id" maxLength:"40"`
 	Role     string `json:"role" enum:"owner,deputy,custodian,responder"`
 	User     string `json:"user_id" maxLength:"40"`
@@ -437,6 +444,9 @@ func (s *Service) answered(ctx context.Context, tx db.Tx, p *authn.Principal, id
 }
 
 func (s *Service) spread(ctx context.Context, tx db.Tx, tenant ids.UUID, w *Stewardship) error {
+	if w.Target.Type == "ai" && s.ChangedAI != nil {
+		return s.ChangedAI(ctx, tx, tenant)
+	}
 	if w.Role != "owner" || w.Target.source.IsNil() {
 		return nil
 	}

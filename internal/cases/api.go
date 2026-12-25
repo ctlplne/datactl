@@ -20,7 +20,7 @@ import (
 type Case struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name" doc:"Short name for people, such as C-12"`
-	Kind        string     `json:"kind" enum:"exposure,access_change,ownership,coverage,change,blocked,incident,other"`
+	Kind        string     `json:"kind" enum:"exposure,access_change,ownership,coverage,change,blocked,incident,ai,other"`
 	Severity    string     `json:"severity" enum:"critical,high,medium,low"`
 	Title       string     `json:"title"`
 	Summary     string     `json:"summary,omitempty"`
@@ -351,7 +351,7 @@ func (s *Service) Register(a *api.API) {
 		api.Limit
 		After    string `query:"after" maxLength:"40"`
 		State    string `query:"state" enum:"open,taken,fixed,verified,accepted,closed,unfinished,"`
-		Kind     string `query:"kind" enum:"exposure,access_change,ownership,coverage,change,blocked,incident,other,"`
+		Kind     string `query:"kind" enum:"exposure,access_change,ownership,coverage,change,blocked,incident,ai,other,"`
 		Severity string `query:"severity" enum:"critical,high,medium,low,"`
 		Source   string `query:"source" maxLength:"40"`
 		Mine     bool   `query:"mine" doc:"Only cases that wait for you"`

@@ -14,6 +14,13 @@ A case makes sure that somebody deals with a problem. It has a number, a named p
 | datactl can no longer see a source | Reading fails, many objects vanished at once, or the source was not looked at for three times its schedule | It is read again |
 | A change did not end as planned | A change is partial, failed or unconfirmed | It is taken back, or somebody accepts what is left |
 | An agent keeps trying something that is blocked | The gateway refused the same agent for the same reason ten times within an hour | A person decides what it was |
+| An unapproved AI system is in use | A gateway reported a use of something that nobody approved, within 7 days | It is approved, or no use is reported for 7 days |
+| A prohibited AI system was seen | It was observed after it was prohibited | It is not observed for 7 days |
+| An approved AI system has no owner | Nobody has accepted an approved application, assistant or agent | Somebody accepts it |
+| The definition of a tool in use changed | A tool used in the last 30 days changed its approved definition | A person accepts or rejects the change |
+| An AI system reaches restricted data without approval | Its accounts can read restricted data that is not approved for it | The access is removed or restricted data is approved |
+
+The five AI rules belong to the [AI inventory](ai-inventory.md).
 
 You can switch rules off and set their severity. Switching one off leaves its open cases open. People can open cases too, for example about one access that should end.
 

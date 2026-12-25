@@ -493,6 +493,26 @@ var factList = []*Fact{
 			return resourceStrings(c, func(r decision.Resource) []string { return []string{r.Environment} }, "environment", false)
 		}},
 
+	{Name: "tool.definition", Type: TypeEnum, Values: []string{"approved", "unapproved"}, Label: "whether the tool definition is the approved one", CanBeUnknown: true,
+		Description: "Unapproved when a tool has no approved definition in the AI inventory, or offers another one now. Unknown when no tool is called or the gateway has not seen the definition.",
+		From:        []string{"resources[].definition"},
+		compute: func(c *factCtx) Val {
+			value := ""
+			for _, r := range c.req.Resources {
+				if r.Kind != "tool" {
+					continue
+				}
+				if r.Definition == "unapproved" {
+					return strVal("unapproved")
+				}
+				if r.Definition != "approved" {
+					return unk("the gateway has not seen the definition of this tool")
+				}
+				value = r.Definition
+			}
+			return enumVal(value, "the request calls no tool")
+		}},
+
 	{Name: "destination.id", Type: TypeString, Label: "the destination", CanBeUnknown: true,
 		Description: "The registered destination. An unregistered destination has no identifier and is unknown.",
 		From:        []string{"destination.id"},

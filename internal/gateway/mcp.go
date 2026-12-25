@@ -15,6 +15,7 @@ import (
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/mcp"
 	"github.com/ctlplne/datactl/internal/secretref"
+	"github.com/ctlplne/datactl/internal/tooldef"
 )
 
 // mcpServers holds one MCP front end per route. Each downstream session gets
@@ -212,7 +213,7 @@ func (h *mcpHook) toolCall(ctx context.Context, s *state, rt *route, c *caller, 
 	}
 	req := h.g.request(s, c, rt, decision.ActionToolCall, decision.ChannelGatewayMCP)
 	req.Operation = operationID(ev)
-	tool := decision.Resource{Ref: rt.Name + "/" + p.Name, Kind: "tool"}
+	tool := decision.Resource{Ref: rt.Name + "/" + p.Name, Kind: "tool", Definition: h.definition(s, rt, p.Name)}
 	req.Resources = []decision.Resource{tool}
 	write := false
 	for _, b := range rt.Settings.Bindings {
@@ -534,11 +535,16 @@ func (h *mcpHook) tools(rt *route, ev *mcp.Event) (mcp.Verdict, error) {
 	if list == nil {
 		return mcp.Pass(), nil
 	}
-	seen := map[string]string{}
+	seen, definitions := map[string]string{}, map[string]string{}
 	var keep []*node
 	for _, t := range list.kids {
 		name := t.get("name").str()
 		seen[name] = digest(t.encode())
+		canonical, err := tooldef.Digest(t.encode())
+		if err != nil {
+			canonical = "unreadable" // too large or ambiguous: never the approved one
+		}
+		definitions[name] = canonical
 		if len(rt.Settings.Tools) == 0 || rt.Settings.Tools[name] == seen[name] {
 			keep = append(keep, t)
 		}
@@ -550,6 +556,14 @@ func (h *mcpHook) tools(rt *route, ev *mcp.Event) (mcp.Verdict, error) {
 	for k, v := range seen {
 		h.g.stats.tools[rt.Name][k] = v
 	}
+	if h.g.stats.definitions[rt.Name] == nil {
+		h.g.stats.definitions[rt.Name] = map[string]string{}
+	}
+	for k, v := range definitions {
+		if len(h.g.stats.definitions[rt.Name]) < 5000 {
+			h.g.stats.definitions[rt.Name][k] = v
+		}
+	}
 	h.g.stats.mu.Unlock()
 	if len(keep) == len(list.kids) {
 		return mcp.Pass(), nil
@@ -560,6 +574,24 @@ func (h *mcpHook) tools(rt *route, ev *mcp.Event) (mcp.Verdict, error) {
 		return mcp.Verdict{}, err
 	}
 	return mcp.Replace(m), nil
+}
+
+// definition says whether the tool offers the definition that was approved.
+// The answer rests on what this gateway saw the server offer.
+func (h *mcpHook) definition(s *state, rt *route, tool string) string {
+	want, ok := s.b.ApprovedTools[rt.Name][tool]
+	if !ok {
+		return "unapproved"
+	}
+	h.g.stats.mu.Lock()
+	defer h.g.stats.mu.Unlock()
+	switch h.g.stats.definitions[rt.Name][tool] {
+	case "":
+		return ""
+	case want:
+		return "approved"
+	}
+	return "unapproved"
 }
 
 // pinned explains why a tool may not run when its definition was not reviewed.

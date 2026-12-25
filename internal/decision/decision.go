@@ -157,6 +157,9 @@ type Resource struct {
 	Labels      []string `json:"labels,omitempty"`
 	TenantMatch *bool    `json:"tenant_match,omitempty"` // false when the resource belongs to another customer or tenant
 	Environment string   `json:"environment,omitempty"`  // production, test or unknown
+	// Definition of a tool: approved, unapproved, or empty when the enforcement
+	// point has not seen it.
+	Definition string `json:"definition,omitempty"`
 }
 
 // Destination is where the result goes.

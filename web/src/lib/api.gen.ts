@@ -93,6 +93,254 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List AI systems */
+        get: operations["list-ai-assets"];
+        put?: never;
+        /** Declare an AI system */
+        post: operations["register-ai-asset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show one AI system with its facts and links */
+        get: operations["get-ai-asset"];
+        /** Change what is declared about an AI system */
+        put: operations["update-ai-asset"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/assets/{id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve, restrict, prohibit or retire an AI system */
+        post: operations["approve-ai-asset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/assets/{id}/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that two entries are not one */
+        post: operations["keep-ai-assets-apart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/assets/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that two entries are one */
+        post: operations["merge-ai-assets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/assets/{id}/reach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what an AI system can reach
+         * @description Also needs access.read on the sources concerned. What cannot be known is listed.
+         */
+        get: operations["get-ai-asset-reach"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/assets/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the review of an AI system
+         * @description Approving, restricting, prohibiting and retiring also need ai.approve.
+         */
+        post: operations["set-ai-asset-status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List where discovery looks and how that went */
+        get: operations["list-ai-discovery-sources"];
+        put?: never;
+        /** Name a place for discovery to read */
+        post: operations["create-ai-discovery-source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/discovery/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a discovery source */
+        put: operations["update-ai-discovery-source"];
+        post?: never;
+        /** Stop looking at a place */
+        delete: operations["delete-ai-discovery-source"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/discovery/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look now */
+        post: operations["run-ai-discovery-source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or import a registry of AI systems */
+        post: operations["import-ai-assets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare what runs with what was approved */
+        get: operations["get-ai-reconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List changes of AI systems */
+        get: operations["list-ai-reviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/reviews/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept or reject a change */
+        post: operations["decide-ai-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit/events": {
         parameters: {
             query?: never;
@@ -3324,6 +3572,392 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AIAccount: {
+            id: string;
+            name: string;
+            source_id: string;
+            /** @description Why the account counts: its own identity, a declared account, or a tool server or store that it uses */
+            via: string;
+        };
+        AIAsset: {
+            approved_destinations: string[];
+            approved_digest?: string;
+            approved_tiers: string[];
+            declared: boolean;
+            deputy_id?: string;
+            deputy_name?: string;
+            /** @description Untrusted text */
+            description?: string;
+            /** @description Of the definition or the model version as last observed */
+            digest?: string;
+            /** @enum {string} */
+            environment: "production" | "test" | "development" | "unknown";
+            /**
+             * Format: date-time
+             * @description Absent for an entry that was declared and never observed
+             */
+            first_seen_at?: string;
+            /**
+             * Format: date-time
+             * @description A complete listing no longer had it
+             */
+            gone_at?: string;
+            id: string;
+            kind: string;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /**
+             * Format: date-time
+             * @description Last use a gateway reported
+             */
+            last_used_at?: string;
+            /** @description From outside unless a person declared it; show it as untrusted text */
+            name: string;
+            /** Format: int64 */
+            open_reviews: number;
+            /** @description The person who accepted to be the owner */
+            owner_id?: string;
+            owner_name?: string;
+            parent_id?: string;
+            purpose?: string;
+            /** Format: date-time */
+            reach_at?: string;
+            /** @description False: the numbers are a lower bound, or nobody knows */
+            reach_complete: boolean;
+            /** Format: int64 */
+            reach_confidential: number;
+            /**
+             * Format: int64
+             * @description Restricted objects it can read, when reach_at is set
+             */
+            reach_restricted: number;
+            service_id?: string;
+            /** @enum {string} */
+            status: "discovered" | "under_review" | "approved" | "restricted" | "prohibited" | "retired";
+            /** Format: date-time */
+            status_at?: string;
+            status_by?: string;
+            status_note?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AIAssetDetail: {
+            approved_destinations: string[];
+            approved_digest?: string;
+            approved_tiers: string[];
+            conflicts: components["schemas"]["AIConflict"][];
+            declared: boolean;
+            /** @description The current definition of a tool, resource or prompt. Every text in it is untrusted */
+            definition?: unknown;
+            definitions_digest?: string;
+            deputy_id?: string;
+            deputy_name?: string;
+            /** @description Untrusted text */
+            description?: string;
+            /** @description Of the definition or the model version as last observed */
+            digest?: string;
+            /** @enum {string} */
+            environment: "production" | "test" | "development" | "unknown";
+            facts: components["schemas"]["AIFact"][];
+            /**
+             * Format: date-time
+             * @description Absent for an entry that was declared and never observed
+             */
+            first_seen_at?: string;
+            /**
+             * Format: date-time
+             * @description A complete listing no longer had it
+             */
+            gone_at?: string;
+            id: string;
+            /** @description The evidence by which observations are recognised as this entry */
+            identities: string[];
+            kind: string;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /**
+             * Format: date-time
+             * @description Last use a gateway reported
+             */
+            last_used_at?: string;
+            /** @description What datactl cannot see about it */
+            limits: string[];
+            links: components["schemas"]["AILink"][];
+            /** @description From outside unless a person declared it; show it as untrusted text */
+            name: string;
+            /** Format: int64 */
+            open_reviews: number;
+            /** @description The person who accepted to be the owner */
+            owner_id?: string;
+            owner_name?: string;
+            parent_id?: string;
+            purpose?: string;
+            /** Format: date-time */
+            reach_at?: string;
+            /** @description False: the numbers are a lower bound, or nobody knows */
+            reach_complete: boolean;
+            /** Format: int64 */
+            reach_confidential: number;
+            /**
+             * Format: int64
+             * @description Restricted objects it can read, when reach_at is set
+             */
+            reach_restricted: number;
+            service_id?: string;
+            /** @enum {string} */
+            status: "discovered" | "under_review" | "approved" | "restricted" | "prohibited" | "retired";
+            /** Format: date-time */
+            status_at?: string;
+            status_by?: string;
+            status_note?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AIAssetEdit: {
+            /** @description Accounts in connected sources that it reads data with; they are added to what was declared before */
+            account_ids: string[];
+            approved_destinations: string[];
+            /** @description Data tiers it may reach and receive */
+            approved_tiers: string[];
+            description: string;
+            /** @enum {string} */
+            environment: "production" | "test" | "development" | "unknown";
+            name: string;
+            purpose: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AIConflict: {
+            attribute: string;
+            values: string[];
+        };
+        AIDiscoverySource: {
+            /** @description A reference, never the secret */
+            credential?: string;
+            enabled: boolean;
+            /** @enum {string} */
+            environment: "production" | "test" | "development" | "unknown";
+            /**
+             * Format: int64
+             * @description Entries of the last run
+             */
+            found: number;
+            id: string;
+            /** @enum {string} */
+            kind: "mcp" | "openai_models" | "ollama" | "files";
+            /** Format: date-time */
+            last_complete_at?: string;
+            /** Format: date-time */
+            last_run_at?: string;
+            name: string;
+            problem?: string;
+            /** @enum {string} */
+            schedule: "manual" | "hourly" | "daily";
+            /** @description The files source that is read */
+            source_id?: string;
+            /**
+             * @description Anything but ok means that there may be AI systems here that the inventory does not have
+             * @enum {string}
+             */
+            state: "never" | "ok" | "partial" | "failed" | "refused";
+            url?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AIDiscoverySourceInput: {
+            /** @description env:DATACTL_SECRET_NAME or file:/path, sent as a bearer token */
+            credential?: string;
+            enabled: boolean;
+            /** @enum {string} */
+            environment?: "production" | "test" | "development" | "unknown" | "";
+            /** @enum {string} */
+            kind: "mcp" | "openai_models" | "ollama" | "files";
+            name: string;
+            /** @enum {string} */
+            schedule?: "manual" | "hourly" | "daily" | "";
+            source_id?: string;
+            /** @description For mcp the Streamable HTTP endpoint; for model services the base address */
+            url?: string;
+            /** Format: int64 */
+            version?: number;
+        };
+        AIDuplicate: {
+            first: components["schemas"]["AIAsset"];
+            second: components["schemas"]["AIAsset"];
+            why: string;
+        };
+        AIEntry: {
+            /** @description Accounts in connected sources that it reads data with */
+            account_ids?: string[];
+            description?: string;
+            /** @description Digest of a model file or dataset, as sha256:… */
+            digest?: string;
+            /** @enum {string} */
+            environment?: "production" | "test" | "development" | "unknown" | "";
+            /** @enum {string} */
+            kind: "application" | "assistant" | "agent" | "model" | "model_runtime" | "model_gateway" | "mcp_server" | "vector_store" | "retrieval_index" | "knowledge_source" | "training_dataset" | "evaluation_dataset" | "framework" | "model_file";
+            /** @description For a model the name that the service uses */
+            name: string;
+            purpose?: string;
+            /** @description The registered identity of an agent or application */
+            service_id?: string;
+            /** @description Address of an MCP server, or of the service that offers a model */
+            url?: string;
+        };
+        AIFact: {
+            attribute: string;
+            /** @enum {string} */
+            basis: "declared" | "observed" | "inferred";
+            /** Format: date-time */
+            first_seen_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** @description person, import, registry, gateway, access, or the discovery source */
+            origin: string;
+            /** @description Untrusted text */
+            value: string;
+        };
+        AIImportRequest: {
+            /** @description False only previews */
+            apply: boolean;
+            /** @description CSV with a header row, or a JSON array of entries */
+            content: string;
+            /** @enum {string} */
+            format: "csv" | "json";
+            /** @description Required to apply: the digest of the preview you looked at */
+            preview_digest?: string;
+        };
+        AIImportResult: {
+            applied: boolean;
+            counts: {
+                [key: string]: number;
+            };
+            preview_digest: string;
+            rows: components["schemas"]["AIImportRow"][];
+        };
+        AIImportRow: {
+            /**
+             * @description annotate adds what is declared to an entry that exists
+             * @enum {string}
+             */
+            action: "create" | "annotate" | "invalid";
+            asset_id?: string;
+            kind: string;
+            name: string;
+            problem?: string;
+            /** Format: int64 */
+            row: number;
+            warning?: string;
+        };
+        AILink: {
+            asset_kind: string;
+            basis: string;
+            /** @enum {string} */
+            direction: "out" | "in";
+            id: string;
+            /** @enum {string} */
+            kind: "uses" | "offers" | "serves" | "declares";
+            /** Format: date-time */
+            last_seen_at: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Decisions in the last 30 days
+             */
+            uses?: number;
+        };
+        AIReach: {
+            accounts: components["schemas"]["AIAccount"][];
+            /** @description Grants and memberships to remove, ready for a change proposal */
+            changes: components["schemas"]["AIReachChange"][];
+            classes: string[];
+            /** @description False: there may be more, see unknown */
+            complete: boolean;
+            /** @description Objects by tier */
+            counts: {
+                [key: string]: number;
+            };
+            destinations: components["schemas"]["AIReachDestination"][];
+            items: components["schemas"]["AIReached"][];
+            truncated: boolean;
+            unknown: string[];
+        };
+        AIReachChange: {
+            grants: string[];
+            memberships: string[];
+            source_id: string;
+        };
+        AIReachDestination: {
+            /** @description Listed in the approved destinations of this entry */
+            approved: boolean;
+            id: string;
+            locality: string;
+            name: string;
+            route: string;
+            trust: string;
+        };
+        AIReached: {
+            account_id: string;
+            classes: string[];
+            /** @description The shortest way, in words */
+            how: string;
+            object_id: string;
+            /** @description Everybody at the source, or anybody, can read it too */
+            overshared: boolean;
+            path: string;
+            source_id: string;
+            /** @enum {string} */
+            state: "allowed" | "limited" | "possible";
+            tier: string;
+            via: string;
+        };
+        AIReconciliation: {
+            /** @description Approved, and no gateway reported a use in the last 30 days */
+            approved_unused: components["schemas"]["AIAsset"][];
+            limits: string[];
+            possible_duplicates: components["schemas"]["AIDuplicate"][];
+            /** @description A list is longer than what is shown */
+            truncated: boolean;
+            /** @description Not approved, and a gateway reported a use in the last 30 days */
+            unapproved_in_use: components["schemas"]["AIAsset"][];
+            /** @description Nobody has accepted to be the owner */
+            without_owner: components["schemas"]["AIAsset"][];
+        };
+        AIReview: {
+            asset_id: string;
+            asset_kind: string;
+            asset_name: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decided_by?: string;
+            /** @description What changed. Names, descriptions and schema texts are untrusted */
+            detail: unknown;
+            digest?: string;
+            id: string;
+            /** @enum {string} */
+            kind: "definition_changed" | "new_tool" | "wider_permission" | "new_model_version" | "new_destination" | "new_data_class";
+            note?: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** @description Who has to look: the owner of the entry or of the server that offers it */
+            owner_id?: string;
+            owner_name?: string;
+            /** @enum {string} */
+            state: "open" | "accepted" | "rejected" | "superseded";
+            /** @description What stays allowed until somebody decides */
+            until_then: string;
+        };
+        AIStatusDecision: {
+            /** @description Only with approved or restricted */
+            approved_destinations?: string[];
+            /** @description Only with approved or restricted */
+            approved_tiers?: string[];
+            /** @description Required to approve an entry that has definitions: the one you looked at */
+            definitions_digest?: string;
+            note: string;
+            /** @enum {string} */
+            status: "discovered" | "under_review" | "approved" | "restricted" | "prohibited" | "retired";
+        };
         APIToken: {
             /** Format: date-time */
             created_at: string;
@@ -3705,7 +4339,7 @@ export interface components {
             goal?: components["schemas"]["CaseGoal"];
             id: string;
             /** @enum {string} */
-            kind: "exposure" | "access_change" | "ownership" | "coverage" | "change" | "blocked" | "incident" | "other";
+            kind: "exposure" | "access_change" | "ownership" | "coverage" | "change" | "blocked" | "incident" | "ai" | "other";
             /** Format: date-time */
             last_seen_at: string;
             links?: components["schemas"]["CaseLink"][];
@@ -4453,6 +5087,10 @@ export interface components {
             approve: boolean;
             note: string;
         };
+        DecideAiReviewRequest: {
+            accept: boolean;
+            note: string;
+        };
         DecideExceptionRequest: {
             approve: boolean;
             note: string;
@@ -4574,6 +5212,7 @@ export interface components {
         };
         DecisionResource: {
             classes?: string[];
+            definition?: string;
             environment?: string;
             kind: string;
             labels?: string[];
@@ -5318,6 +5957,9 @@ export interface components {
             name: string;
             roles: components["schemas"]["RoleGrant"][];
         };
+        KeepAiAssetsApartRequest: {
+            other_id: string;
+        };
         LeavingChange: {
             /** Format: date-time */
             at?: string;
@@ -5335,7 +5977,7 @@ export interface components {
             id: string;
             name: string;
             /** @enum {string} */
-            type: "channel" | "token" | "worker" | "gateway" | "agent" | "application" | "integration" | "endpoint" | "identity_provider" | "provisioning";
+            type: "channel" | "discovery" | "token" | "worker" | "gateway" | "agent" | "application" | "integration" | "endpoint" | "identity_provider" | "provisioning";
             /** @description What to do about it */
             what: string;
             where?: string;
@@ -5390,7 +6032,7 @@ export interface components {
             state: string;
             title: string;
             /** @enum {string} */
-            type: "change" | "case" | "exception" | "scan" | "task" | "mail";
+            type: "change" | "case" | "exception" | "scan" | "task" | "mail" | "ai review";
             /** Format: date-time */
             until?: string;
         };
@@ -5518,6 +6160,10 @@ export interface components {
             id: string;
             name: string;
             time_zone: string;
+        };
+        MergeAiAssetsRequest: {
+            /** @description The entry that stays */
+            into_id: string;
         };
         MoveGatewayRequest: {
             group: string;
@@ -5948,6 +6594,21 @@ export interface components {
             /** @enum {string} */
             strength: "strong" | "weak";
             user_id: string;
+        };
+        PageAIAsset: {
+            items: components["schemas"]["AIAsset"][];
+            /** @description Pass as after to get the next page; absent on the last page */
+            next?: string;
+        };
+        PageAIDiscoverySource: {
+            items: components["schemas"]["AIDiscoverySource"][];
+            /** @description Pass as after to get the next page; absent on the last page */
+            next?: string;
+        };
+        PageAIReview: {
+            items: components["schemas"]["AIReview"][];
+            /** @description Pass as after to get the next page; absent on the last page */
+            next?: string;
         };
         PageAPIToken: {
             items: components["schemas"]["APIToken"][];
@@ -7053,14 +7714,14 @@ export interface components {
             role: "owner" | "deputy" | "custodian" | "responder";
             target_id: string;
             /** @enum {string} */
-            target_type: "source" | "object" | "agent" | "destination";
+            target_type: "source" | "object" | "agent" | "destination" | "ai";
             user_id: string;
         };
         StewardshipTarget: {
             id: string;
             name?: string;
             /** @enum {string} */
-            type: "source" | "object" | "agent" | "destination";
+            type: "source" | "object" | "agent" | "destination" | "ai";
         };
         TakeCaseRequest: {
             /** @description Take it even when somebody else has it. Needs the right to work on cases. */
@@ -7698,6 +8359,1407 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Agent"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-ai-assets": {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                after?: string;
+                kind?: "application" | "assistant" | "agent" | "model" | "model_runtime" | "model_gateway" | "mcp_server" | "mcp_tool" | "mcp_resource" | "mcp_prompt" | "vector_store" | "retrieval_index" | "knowledge_source" | "training_dataset" | "evaluation_dataset" | "framework" | "model_file" | "";
+                status?: "discovered" | "under_review" | "approved" | "restricted" | "prohibited" | "retired" | "";
+                /** @description Part of the name */
+                q?: string;
+                parent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAIAsset"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "register-ai-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIEntry"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAssetDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAssetDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-ai-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIAssetEdit"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAssetDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "approve-ai-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIStatusDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAssetDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "keep-ai-assets-apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeepAiAssetsApartRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "merge-ai-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeAiAssetsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAssetDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-asset-reach": {
+        parameters: {
+            query?: {
+                /** @description Only data that everybody or anybody can read too */
+                overshared?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIReach"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-ai-asset-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIStatusDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAssetDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-ai-discovery-sources": {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAIDiscoverySource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-ai-discovery-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIDiscoverySourceInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIDiscoverySource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-ai-discovery-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIDiscoverySourceInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIDiscoverySource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-ai-discovery-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "run-ai-discovery-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "import-ai-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIImportResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIReconciliation"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-ai-reviews": {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                after?: string;
+                state?: "open" | "accepted" | "rejected" | "superseded" | "";
+                asset_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAIReview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "decide-ai-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideAiReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIReview"];
                 };
             };
             /** @description Bad Request */
@@ -8481,7 +10543,7 @@ export interface operations {
                 limit?: number;
                 after?: string;
                 state?: "open" | "taken" | "fixed" | "verified" | "accepted" | "closed" | "unfinished" | "";
-                kind?: "exposure" | "access_change" | "ownership" | "coverage" | "change" | "blocked" | "incident" | "other" | "";
+                kind?: "exposure" | "access_change" | "ownership" | "coverage" | "change" | "blocked" | "incident" | "ai" | "other" | "";
                 severity?: "critical" | "high" | "medium" | "low" | "";
                 source?: string;
                 /** @description Only cases that wait for you */
@@ -22270,7 +24332,7 @@ export interface operations {
                 /** @description A person, or me */
                 user?: string;
                 status?: "proposed" | "accepted" | "declined" | "ended" | "open" | "late" | "";
-                target_type?: "source" | "object" | "agent" | "destination" | "";
+                target_type?: "source" | "object" | "agent" | "destination" | "ai" | "";
                 target_id?: string;
             };
             header?: never;
@@ -22425,7 +24487,7 @@ export interface operations {
     "get-route": {
         parameters: {
             query: {
-                target_type: "source" | "object" | "agent" | "destination";
+                target_type: "source" | "object" | "agent" | "destination" | "ai";
                 target_id: string;
             };
             header?: never;
@@ -22502,7 +24564,7 @@ export interface operations {
     "suggest-stewards": {
         parameters: {
             query: {
-                target_type: "source" | "object" | "agent" | "destination";
+                target_type: "source" | "object" | "agent" | "destination" | "ai";
                 target_id: string;
             };
             header?: never;

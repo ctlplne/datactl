@@ -45,6 +45,7 @@ var usual = map[string]string{
 	"created_by": "usr", "updated_by": "usr", "granted_by": "usr", "requested_by": "usr", "proposed_by": "usr", "decided_by": "usr", "executed_by": "usr", "closed_by": "usr",
 	"activated_by": "usr", "ended_by": "usr", "issued_by": "usr", "revoked_by": "usr", "started_by": "usr", "asked_by": "usr", "opened_by": "usr", "taken_by": "usr",
 	"fixed_by": "usr", "added_by": "usr", "identity_by": "usr", "exception_by": "usr",
+	"status_by": "usr",
 }
 
 // tables are in an export, in this order.
@@ -101,7 +102,7 @@ var tables = []table{
 
 	// Who is responsible, and what they did.
 	{name: "stewardships", about: "A person asked to be responsible for a source, object, agent or destination, and the answer", key: "id", ids: map[string]string{"id": "stw"},
-		by: map[string]choice{"target_id": {"target_type", map[string]string{"source": "src", "object": "obj", "agent": "svc", "destination": "dst"}}}},
+		by: map[string]choice{"target_id": {"target_type", map[string]string{"source": "src", "object": "obj", "agent": "svc", "destination": "dst", "ai": "ais"}}}},
 	{name: "cases", about: "A problem that somebody had to deal with", key: "id", ids: map[string]string{"id": "cas"},
 		by: map[string]choice{"target_id": {"target_type", caseTargets}}},
 	{name: "case_asked", about: "A person who was asked to deal with a case", key: "case_id,user_id,round"},
@@ -140,10 +141,21 @@ var tables = []table{
 		without: map[string]string{"code_hash": "The hash of a one-time code.", "code_sealed": "A one-time code."}},
 	{name: "notify_deliveries", about: "One message to one receiver and what became of it", key: "id", ids: map[string]string{"id": "ntf"}},
 
+	// The AI inventory.
+	{name: "ai_assets", about: "An AI system: an application, agent, model, tool server, store, dataset or framework, with its review", key: "id",
+		ids: map[string]string{"id": "ais", "parent_id": "ais", "merged_into": "ais", "approved_destinations": "dst"}},
+	{name: "ai_identities", about: "The evidence by which an observation is recognised as an entry", key: "key", ids: map[string]string{"asset_id": "ais"}},
+	{name: "ai_facts", about: "One statement about an entry, whether declared, observed or inferred, and where it came from", key: "asset_id,attribute,value,basis,origin", ids: map[string]string{"asset_id": "ais"}},
+	{name: "ai_definitions", about: "A version of the definition of a tool, resource or prompt, as the server gave it", key: "asset_id,digest", ids: map[string]string{"asset_id": "ais"}},
+	{name: "ai_links", about: "An entry that uses, offers or serves another", key: "from_id,to_id,kind", ids: map[string]string{"from_id": "ais", "to_id": "ais"}},
+	{name: "ai_reviews", about: "A change that somebody had to look at, and the decision", key: "id", ids: map[string]string{"id": "air", "asset_id": "ais"}},
+	{name: "ai_distinct", about: "Two entries that somebody found to be different things", key: "first_id,second_id", ids: map[string]string{"first_id": "ais", "second_id": "ais"}},
+	{name: "ai_discovery", about: "A server or files source that discovery reads; credentials are references", key: "id", ids: map[string]string{"id": "aid"}},
+
 	{name: "evidence_exports", about: "An evidence bundle that somebody asked for. The bundles themselves are files you downloaded", key: "id", ids: map[string]string{"id": "evd"}},
 }
 
-var caseTargets = map[string]string{"source": "src", "object": "obj", "principal": "prn", "agent": "svc", "service": "svc", "destination": "dst", "change": "chg", "identity": "idn", "gateway": "svc", "case": "cas", "scan": "scn"}
+var caseTargets = map[string]string{"ai": "ais", "source": "src", "object": "obj", "principal": "prn", "agent": "svc", "service": "svc", "destination": "dst", "change": "chg", "identity": "idn", "gateway": "svc", "case": "cas", "scan": "scn"}
 
 // absent are tables that are not in an export, with the reason.
 var absent = map[string]string{

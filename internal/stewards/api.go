@@ -28,7 +28,7 @@ func (s *Service) Register(a *api.API) {
 		After  string `query:"after" maxLength:"40"`
 		User   string `query:"user" maxLength:"40" doc:"A person, or me"`
 		Status string `query:"status" enum:"proposed,accepted,declined,ended,open,late,"`
-		Type   string `query:"target_type" enum:"source,object,agent,destination,"`
+		Type   string `query:"target_type" enum:"source,object,agent,destination,ai,"`
 		Target string `query:"target_id" maxLength:"40"`
 	}
 	// Signed-in people without any role still see what they were asked.
@@ -97,7 +97,7 @@ func (s *Service) Register(a *api.API) {
 			return one(s.End(ctx, p, id, in.Body.Note))
 		})
 	type targetIn struct {
-		Type   string `query:"target_type" enum:"source,object,agent,destination" required:"true"`
+		Type   string `query:"target_type" enum:"source,object,agent,destination,ai" required:"true"`
 		Target string `query:"target_id" maxLength:"40" required:"true"`
 	}
 	api.Register(a, api.Op{ID: "suggest-stewards", Method: http.MethodGet, Path: "/api/v1/stewardships/suggestions", Tag: tag, Permission: authz.InventoryRead, Scoped: true, Summary: "Suggest owners from evidence at the source"},

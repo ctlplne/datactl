@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/datactl/internal/access"
+	"github.com/ctlplne/datactl/internal/ai"
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
@@ -90,6 +91,7 @@ type App struct {
 	owners   *stewards.Service
 	identity *identity.Service
 	cases    *cases.Service
+	ai       *ai.Service
 	access   *access.Service
 	notify   *notify.Service
 	gwctl    *gatewayctl.Service
@@ -164,6 +166,15 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.cases = &cases.Service{DB: d, Exec: exec, Stewards: a.owners, Messenger: post, Log: log}
 	a.owners.Notify = post.Owner
 	a.notify.OnResult = post.Result(a.cases)
+	reconsider := func(ctx context.Context, tx db.Tx, tenant ids.UUID) error { return cases.EnqueueAI(ctx, tx, tenant) }
+	a.ai = &ai.Service{DB: d, Exec: exec, Log: log, Secrets: cfg.Place(), Engine: loader.Engine, Published: a.gwctl.DefinitionsChanged, Reconsider: reconsider,
+		Observe: func(at netx.Attempt) {
+			if !at.Allowed {
+				log.Warn("outbound connection refused", "address", at.Address, "purpose", at.Purpose)
+			}
+		}}
+	a.cases.AI = a.ai.Findings
+	a.owners.ChangedAI = reconsider
 	a.leaving = &leaving.Service{DB: d, Keys: km}
 	a.backups = &backup.Service{DB: d, Released: func(ctx context.Context, tx db.Tx, tenant ids.UUID, gap time.Duration) error {
 		if err := a.cases.Shift(ctx, tx, gap); err != nil {
@@ -179,7 +190,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held,
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -207,6 +218,10 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		a.runner.Handle(kind, h)
 	}
 	a.runner.Handle(cases.JobEvaluate, a.cases.Handle)
+	a.runner.Handle(cases.JobEvaluateAI, a.cases.HandleAI)
+	for kind, h := range a.ai.Handlers() {
+		a.runner.Handle(kind, h)
+	}
 	for kind, h := range a.notify.Handlers() {
 		a.runner.Handle(kind, h)
 	}
@@ -391,6 +406,9 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.access.Expire(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("approvals could not be ended", "error", err)
+			}
+			if err := a.ai.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("the AI inventory could not be brought up to date", "error", err)
 			}
 			if _, err := a.cases.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Error("cases could not be moved on; deadlines are not being watched", "error", err)

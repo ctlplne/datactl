@@ -10,7 +10,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 |---|---:|---:|---:|---:|
 | access | 2 | 1 | 1 | 4 |
 | admin | 0 | 7 | 5 | 12 |
-| ai | 1 | 3 | 1 | 5 |
+| ai | 0 | 5 | 1 | 6 |
 | assistant | 1 | 0 | 0 | 1 |
 | audit | 0 | 0 | 1 | 1 |
 | cases | 0 | 2 | 0 | 2 |
@@ -32,7 +32,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 12 | 11 | 32 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 32 | 49 | 32 | 113 |
+| **all** | 31 | 51 | 32 | 114 |
 
 ## Rows by strongest evidence
 
@@ -40,7 +40,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 |---|---:|---:|---:|---:|---:|
 | access | 2 | 0 | 0 | 2 | 4 |
 | admin | 7 | 0 | 0 | 5 | 12 |
-| ai | 2 | 0 | 2 | 1 | 5 |
+| ai | 2 | 0 | 2 | 2 | 6 |
 | assistant | 0 | 0 | 0 | 1 | 1 |
 | audit | 1 | 0 | 0 | 0 | 1 |
 | cases | 1 | 0 | 1 | 0 | 2 |
@@ -62,9 +62,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 0 | 0 | 1 | 1 |
 | sources | 12 | 2 | 4 | 14 | 32 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 47 | 2 | 18 | 46 | 113 |
+| **all** | 47 | 2 | 18 | 47 | 114 |
 
-Rows in total: 113.
+Rows in total: 114.
 
 ## Findings by severity
 

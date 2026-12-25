@@ -97,6 +97,9 @@ type Service struct {
 	Messenger Messenger
 	Log       *slog.Logger
 	Now       func() time.Time
+	// AI says which problems with AI systems exist and which ones it cannot
+	// decide now.
+	AI func(ctx context.Context, tx db.Tx) ([]Finding, []string, error)
 }
 
 func (s *Service) now() time.Time {
@@ -496,6 +499,7 @@ var headline = map[string]string{
 	"change":        "a change did not end as planned",
 	"blocked":       "an agent keeps trying something that is blocked",
 	"incident":      "an incident needs you",
+	"ai":            "an AI system needs a decision",
 	"other":         "something needs you",
 }
 
@@ -516,7 +520,7 @@ func (s *Service) when(ctx context.Context, tx db.Tx, user ids.UUID, t time.Time
 // out.
 func (s *Service) roster(ctx context.Context, tx db.Tx, c *row, who []string) (list []asked, reasons []string, err error) {
 	typ, id := c.target, c.targetID
-	if typ != "source" && typ != "object" && typ != "agent" && typ != "destination" {
+	if typ != "source" && typ != "object" && typ != "agent" && typ != "destination" && typ != "ai" {
 		typ, id = "source", c.source
 	}
 	var route stewards.Route

@@ -89,6 +89,8 @@ type stats struct {
 	latency  [8]int64 // decision time buckets
 	started  time.Time
 	tools    map[string]map[string]string // route to observed tool digests
+	// definitions are the same tools by the digest that approvals use.
+	definitions map[string]map[string]string
 }
 
 var latencyBounds = []time.Duration{time.Millisecond, 2 * time.Millisecond, 5 * time.Millisecond, 10 * time.Millisecond, 25 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond}
@@ -112,7 +114,7 @@ func New(cfg Config) (*Gateway, error) {
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
 	}
-	g := &Gateway{cfg: cfg, log: cfg.Log, net: netx.NewPolicy(), ledger: newLedger(), beat: make(chan struct{}, 1), stats: stats{outcomes: map[string]int64{}, started: cfg.Now(), tools: map[string]map[string]string{}}}
+	g := &Gateway{cfg: cfg, log: cfg.Log, net: netx.NewPolicy(), ledger: newLedger(), beat: make(chan struct{}, 1), stats: stats{outcomes: map[string]int64{}, started: cfg.Now(), tools: map[string]map[string]string{}, definitions: map[string]map[string]string{}}}
 	g.lastError.Store("")
 	g.net.Observe(func(a netx.Attempt) {
 		if !a.Allowed {

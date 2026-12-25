@@ -1753,9 +1753,52 @@ capabilities:
     title: "Discover models, agents, tools, retrieval sources and the data they can reach"
     section: "10"
     stage: D3
-    roles: [ai_developer]
-    status: planned
+    roles: [ai_developer, security_analyst, tenant_admin]
+    status: implemented
     evidence: none
+    counterpart: "MCP servers, vLLM, LiteLLM and Ollama"
+    surfaces:
+      api: [list-ai-assets, get-ai-asset, register-ai-asset, update-ai-asset, get-ai-asset-reach, import-ai-assets, list-ai-discovery-sources, create-ai-discovery-source, update-ai-discovery-source, delete-ai-discovery-source, run-ai-discovery-source]
+      docs: [docs/operators/ai-inventory.md, docs/architecture/decisions/0013-ai-inventory.md]
+    proof:
+      - test: internal/ai.TestDiscoveryListsAndNeverCalls
+        asserts: "an MCP server built with the official library sees list requests only, and its tools appear with their definitions"
+        kind: stand_in
+      - test: internal/ai.TestWhatTheGatewaySeesAndWhatWasApproved
+        asserts: "agents, models and tools that pass a gateway appear, and those that nobody approved are listed"
+        kind: stand_in
+      - test: internal/ai.TestAFailedLookIsNeverNoAIHere
+        asserts: "a refused, failed, endless or garbled answer is reported as such and removes nothing"
+        kind: stand_in
+      - test: internal/ai.TestReachJoinsAccountsWithTheAccessGraph
+        asserts: "what an agent can reach is listed by class and tier with the path to it, and what is not known is named"
+        kind: stand_in
+      - test: internal/ai.TestFilesThatShowAI
+        asserts: "client configurations, manifests, model files and dependency files show AI in use"
+        kind: stand_in
+    unproven: "Nothing was tried against vLLM, LiteLLM, Ollama or MCP servers of others. No cloud AI services, no MCP over standard input and output. The console has no page for it. Not measured with many decisions."
+  - id: ai.governance
+    title: "Approve AI systems, notice what changed about them, and hold tools whose definition nobody approved"
+    section: "10"
+    stage: D3
+    roles: [tenant_admin, approver, security_analyst]
+    status: implemented
+    evidence: none
+    counterpart: "a gateway with an MCP server"
+    surfaces:
+      api: [set-ai-asset-status, approve-ai-asset, get-ai-reconciliation, merge-ai-assets, keep-ai-assets-apart, list-ai-reviews, decide-ai-review]
+      docs: [docs/operators/ai-inventory.md, docs/operators/cases.md]
+    proof:
+      - test: internal/ai.TestAChangedOrNewToolIsReviewedOnce
+        asserts: "a changed definition and a new tool each open one review, however often and by how many runs they are seen"
+        kind: stand_in
+      - test: internal/gateway.TestAChangedToolIsHeldByPolicy
+        asserts: "through a real gateway, a call of a tool whose definition changed after its approval does not reach the server"
+        kind: stand_in
+      - test: internal/ai.TestWhoMayReadFilesAndMergeAwayAProhibition
+        asserts: "a prohibition cannot be merged away, and reading files needs the right to the source"
+        kind: stand_in
+    unproven: "The console has no page for it. After a restart a gateway does not know the definitions until a client listed the tools; a rule about them then holds calls."
   - id: ai.gateway.model
     title: "Enforce policy on model requests, responses, streams and attachments"
     section: "10"

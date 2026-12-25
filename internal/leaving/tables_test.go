@@ -21,6 +21,7 @@ var harmless = map[string]string{
 	"notify_contacts.code_attempts":   "a count",
 	"notify_contacts.last_code_at":    "a time",
 	"gateway_routes.credential":       "env:NAME or file:/path, never the credential itself",
+	"ai_discovery.credential":         "env:NAME or file:/path, never the credential itself",
 	"source_secrets.reference":        "env:NAME or file:/path, never the credential itself",
 }
 

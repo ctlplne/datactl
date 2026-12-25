@@ -27,7 +27,7 @@ type Report struct {
 
 // Unfinished is one piece of work that is under way.
 type Unfinished struct {
-	Type  string     `json:"type" enum:"change,case,exception,scan,task,mail"`
+	Type  string     `json:"type" enum:"change,case,exception,scan,task,mail,ai review"`
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
 	State string     `json:"state"`
@@ -69,7 +69,7 @@ type RouteEnd struct {
 
 // Connected is a credential or connection elsewhere.
 type Connected struct {
-	Type  string `json:"type" enum:"channel,token,worker,gateway,agent,application,integration,endpoint,identity_provider,provisioning"`
+	Type  string `json:"type" enum:"channel,discovery,token,worker,gateway,agent,application,integration,endpoint,identity_provider,provisioning"`
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Where string `json:"where,omitempty"`
@@ -121,6 +121,7 @@ func unfinished(ctx context.Context, tx db.Tx, r *Report) error {
 		UNION ALL SELECT 'scan', 'scn', c.id::text, s.name, c.status, NULL FROM scans c JOIN sources s ON s.id = c.source_id WHERE c.status IN ('queued','running')
 		UNION ALL SELECT 'task', 'gnt', g.id::text, a.name || ': ' || g.purpose, 'active', CASE WHEN isfinite(g.expires_at) THEN g.expires_at END FROM task_grants g JOIN service_identities a ON a.id = g.agent_id WHERE g.revoked_at IS NULL AND g.expires_at > now()
 		UNION ALL SELECT 'mail', 'mhd', m.id::text, 'Held mail on route ' || m.route, m.state, CASE WHEN isfinite(m.expires_at) THEN m.expires_at END FROM mail_holds m WHERE m.state = 'held' AND m.expires_at > now()
+		UNION ALL SELECT 'ai review', 'air', r.id::text, a.name || ': ' || replace(r.kind, '_', ' '), r.state, NULL FROM ai_reviews r JOIN ai_assets a ON a.id = r.asset_id WHERE r.state = 'open'
 		ORDER BY 1, 3 LIMIT $1`, maxItems)
 	if err != nil {
 		return err
@@ -270,6 +271,26 @@ func connected(ctx context.Context, tx db.Tx, r *Report) error {
 			what = "Remove the credential at the receiver."
 		}
 		r.Connected = append(r.Connected, Connected{Type: "channel", ID: public2("ntc", id), Name: name, Where: target, What: what})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, "SELECT id::text, name, url, credential FROM ai_discovery WHERE url <> '' ORDER BY name LIMIT $1", maxItems)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id, name, address, credential string
+		if err := rows.Scan(&id, &name, &address, &credential); err != nil {
+			rows.Close()
+			return err
+		}
+		what := "datactl stops reading it with the server. Nothing was set up there."
+		if credential != "" {
+			what = "Withdraw at that server the credential that datactl used (" + credential + ")."
+		}
+		r.Connected = append(r.Connected, Connected{Type: "discovery", ID: public2("aid", id), Name: name, Where: address, What: what})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

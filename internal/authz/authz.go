@@ -50,6 +50,11 @@ const (
 	AgentsManage Permission = "agents.manage"
 	GrantsIssue  Permission = "grants.issue"
 
+	AIRead     Permission = "ai.read"
+	AIManage   Permission = "ai.manage"   // declare, edit and reconcile entries of the AI inventory
+	AIApprove  Permission = "ai.approve"  // approve or prohibit AI systems and accept their changes
+	AIDiscover Permission = "ai.discover" // name the servers and files that discovery reads
+
 	ChangesRead    Permission = "changes.read"
 	ChangesPropose Permission = "changes.propose"
 	ChangesApprove Permission = "changes.approve"
@@ -82,7 +87,7 @@ type Role struct {
 }
 
 // readBase is what every human role can see inside its scope.
-var readBase = []Permission{SourcesRead, InventoryRead, AccessRead, PoliciesRead, AgentsRead, ChangesRead, CasesRead, ReportsRead}
+var readBase = []Permission{SourcesRead, InventoryRead, AccessRead, PoliciesRead, AgentsRead, AIRead, ChangesRead, CasesRead, ReportsRead}
 
 func with(base []Permission, more ...Permission) []Permission {
 	out := append(slices.Clone(base), more...)
@@ -97,11 +102,12 @@ var roles = []Role{
 	{ID: "tenant_admin", Name: "Tenant administrator", Privileged: true,
 		Description: "Manages people, roles, sources and services of one tenant. Cannot approve own changes or view content.",
 		Permissions: with(readBase, UsersRead, UsersManage, RolesManage, SettingsManage, ServicesRead, ServicesManage, SourcesManage, SourcesScan,
-			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport, MailRead)},
+			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport, MailRead,
+			AIManage, AIApprove, AIDiscover)},
 	{ID: "security_analyst", Name: "Security analyst", Privileged: true,
 		Description: "Investigates exposure, reviews findings, proposes changes and policies, works cases.",
 		Permissions: with(readBase, UsersRead, SourcesScan, FindingsReview, ClassifiersManage, OwnershipManage, PoliciesAuthor, DecisionsRead,
-			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease)},
+			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease, AIManage)},
 	{ID: "responder", Name: "Incident responder", Privileged: true,
 		Description: "Works cases, contains exposure through reviewed changes and hands evidence to others.",
 		Permissions: with(readBase, CasesWork, ChangesPropose, ChangesExecute, DecisionsRead, AuditRead, EvidenceExport, AssistantUse)},
@@ -119,13 +125,13 @@ var roles = []Role{
 		Permissions: with(readBase, PoliciesAuthor, PoliciesDeploy, DecisionsRead, AssistantUse)},
 	{ID: "approver", Name: "Independent approver", Privileged: true,
 		Description: "Approves or refuses policies, exceptions and changes that someone else proposed.",
-		Permissions: with(readBase, PoliciesApprove, ChangesApprove, DecisionsRead, AuditRead, MailRead, MailRelease)},
+		Permissions: with(readBase, PoliciesApprove, ChangesApprove, DecisionsRead, AuditRead, MailRead, MailRelease, AIApprove)},
 	{ID: "change_operator", Name: "Change operator", Privileged: true,
 		Description: "Executes approved provider changes and verifies their effect.",
 		Permissions: with(readBase, ChangesPropose, ChangesExecute, CasesWork)},
 	{ID: "ai_developer", Name: "AI developer",
 		Description: "Registers agents and requests task grants for them.",
-		Permissions: with(nil, InventoryRead, SourcesRead, PoliciesRead, AgentsRead, AgentsManage, GrantsIssue, DecisionsRead)},
+		Permissions: with(nil, InventoryRead, SourcesRead, PoliciesRead, AgentsRead, AgentsManage, AIRead, AIManage, GrantsIssue, DecisionsRead)},
 	{ID: "privacy_officer", Name: "Privacy officer", Privileged: true,
 		Description: "Runs privacy requests, processing records and assessments, and approves disclosures.",
 		Permissions: with(readBase, PrivacyRead, PrivacyWork, PrivacyApprove, AuditRead, AssistantUse)},

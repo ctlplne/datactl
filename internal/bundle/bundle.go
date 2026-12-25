@@ -40,6 +40,10 @@ type Bundle struct {
 	GrantKeys      []string            `json:"grant_keys"`
 	RevokedGrants  []string            `json:"revoked_grants"`
 	Rules          classifiers.RuleSet `json:"rules"`
+	// ApprovedTools holds, by route name and tool name, the digests of the tool
+	// definitions that somebody approved. A policy can test them with the fact
+	// tool.definition; without such a rule they change nothing.
+	ApprovedTools map[string]map[string]string `json:"approved_tools,omitempty"`
 }
 
 // Destination is a place data may go.

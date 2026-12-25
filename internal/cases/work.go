@@ -164,6 +164,9 @@ func (s *Service) Fixed(ctx context.Context, p *authn.Principal, id ids.UUID, no
 		if err := s.event(ctx, tx, p.Tenant, id, p.ID, "fixed", strings.TrimSpace(note), nil); err != nil {
 			return err
 		}
+		if c.aboutAI() {
+			return EnqueueAI(ctx, tx, p.Tenant)
+		}
 		if c.checkable() && !c.source.IsNil() {
 			return Enqueue(ctx, tx, p.Tenant, c.source, true)
 		}
@@ -174,11 +177,14 @@ func (s *Service) Fixed(ctx context.Context, p *authn.Principal, id ids.UUID, no
 // Check looks at the source again now.
 func (s *Service) Check(ctx context.Context, p *authn.Principal, id ids.UUID) (*Case, error) {
 	return s.act(ctx, p, id, "case.check", func(ctx context.Context, tx db.Tx, c *row, _ relation) error {
-		if !c.checkable() || c.source.IsNil() {
+		if !c.checkable() || c.source.IsNil() && !c.aboutAI() {
 			return fmt.Errorf("%w: datactl cannot see by itself whether this is solved", ErrState)
 		}
 		if err := s.event(ctx, tx, p.Tenant, id, p.ID, "check", "", nil); err != nil {
 			return err
+		}
+		if c.aboutAI() {
+			return EnqueueAI(ctx, tx, p.Tenant)
 		}
 		return Enqueue(ctx, tx, p.Tenant, c.source, true)
 	})

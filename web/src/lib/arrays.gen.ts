@@ -1,5 +1,7 @@
 // Generated from api/openapi.json by scripts/gen-api-types.mjs. Do not edit.
 export const arrayKeys: ReadonlySet<string> = new Set([
+  "account_ids",
+  "accounts",
   "acr",
   "actions",
   "agents",
@@ -7,6 +9,9 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "allow_fields",
   "amr",
   "applied",
+  "approved_destinations",
+  "approved_tiers",
+  "approved_unused",
   "asked",
   "attention",
   "bindings",
@@ -25,6 +30,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "columns",
   "commands",
   "conditions",
+  "conflicts",
   "connected",
   "container",
   "context",
@@ -58,6 +64,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "holidays",
   "host_options",
   "hosts",
+  "identities",
   "include",
   "items",
   "keep",
@@ -92,6 +99,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "paths",
   "permissions",
   "positive_examples",
+  "possible_duplicates",
   "problems",
   "programs",
   "providers",
@@ -107,6 +115,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "roles",
   "roles_from_groups",
   "routes",
+  "rows",
   "rule_ids",
   "rules",
   "runs",
@@ -126,10 +135,12 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "to",
   "transitions",
   "trusted_proxies",
+  "unapproved_in_use",
   "uncovered",
   "unfinished",
   "unknown",
   "values",
   "warnings",
-  "who"
+  "who",
+  "without_owner"
 ]);

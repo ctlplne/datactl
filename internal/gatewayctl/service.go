@@ -27,6 +27,7 @@ import (
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/secretref"
+	"github.com/ctlplne/datactl/internal/tooldef"
 )
 
 // Errors mapped to API answers.
@@ -456,6 +457,12 @@ func (s *Service) RulesChanged(ctx context.Context, tx db.Tx, tenant ids.UUID) e
 	return s.rebuildAll(ctx, tx, tenant, "classifier.change")
 }
 
+// DefinitionsChanged reissues bundles after somebody approved, or withdrew
+// the approval of, a tool definition.
+func (s *Service) DefinitionsChanged(ctx context.Context, tx db.Tx, tenant ids.UUID) error {
+	return s.rebuildAll(ctx, tx, tenant, "ai.approval")
+}
+
 // Restored makes new bundles after a restore. The backup does not hold the old
 // ones, and their numbers have jumped so that every gateway accepts these.
 func (s *Service) Restored(ctx context.Context, tx db.Tx, tenant ids.UUID) error {
@@ -533,6 +540,9 @@ func (s *Service) rebuild(ctx context.Context, tx db.Tx, tenant ids.UUID, group,
 			b.Routes = append(b.Routes, r.Route)
 		}
 	}
+	if b.ApprovedTools, err = approvedTools(ctx, tx, b.Routes); err != nil {
+		return err
+	}
 	if b.Agents, err = bundleAgents(ctx, tx); err != nil {
 		return err
 	}
@@ -584,6 +594,45 @@ func (s *Service) rebuild(ctx context.Context, tx db.Tx, tenant ids.UUID, group,
 	// Waiting gateways wake when this transaction commits.
 	_, err = tx.Exec(ctx, "SELECT pg_notify('datactl_bundle', $1)", tenant.String()+"/"+group)
 	return err
+}
+
+// maxApproved bounds the approved tool definitions in one bundle. A tool that
+// does not fit is not approved for a gateway, which restricts.
+const maxApproved = 5000
+
+// approvedTools lists, per MCP route, the digests of the tool definitions that
+// somebody approved for the server the route leads to.
+func approvedTools(ctx context.Context, tx db.Tx, routes []bundle.Route) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
+	n := 0
+	for _, r := range routes {
+		u := tooldef.URL(r.Upstream)
+		if r.Kind != "mcp" || u == "" || n >= maxApproved {
+			continue
+		}
+		rows, err := tx.Query(ctx, `SELECT a.name, a.approved_digest FROM ai_identities i JOIN ai_assets a ON a.parent_id = i.asset_id
+			WHERE i.key = $1 AND a.kind = 'mcp_tool' AND a.approved_digest <> '' AND a.merged_into IS NULL ORDER BY a.id LIMIT $2`, "mcp:"+u, maxApproved-n)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var name, digest string
+			if err := rows.Scan(&name, &digest); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if out[r.Name] == nil {
+				out[r.Name] = map[string]string{}
+			}
+			out[r.Name][name] = digest
+			n++
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func bundleAgents(ctx context.Context, tx db.Tx) ([]bundle.Agent, error) {

@@ -14,6 +14,7 @@ datactl has no telemetry, licence check, update check or model call of its own. 
 | Scans and provider changes (run inside the server) | The sources you add | runs jobs; no source exists until you add one | `worker.enabled: false`, or pause or retire a source |
 | Gateway | Registered destinations; the control plane | built-in gateway listens on 127.0.0.1:8480 and refuses everything until a policy is deployed | `gateway.listen: ""` in the server configuration; do not run `datactl gateway` |
 | Single sign-on | The identity provider that you configured | no provider exists | Disable or delete the provider |
+| AI discovery | The MCP servers and model services that you named | no place is named | Disable or delete the discovery source |
 | Notifications | The mail, webhook, chat and paging hosts of your channels | no channel exists | Disable or delete the channel |
 | Backups | A directory or an S3 bucket that you name | no | Do not pass `--backup-to`, do not enable the backup timer or job |
 | Audit checkpoint copies | A directory you name | no (checkpoints are signed every 15 minutes and kept in the database) | Leave `checkpoints.dir` empty |
@@ -88,6 +89,17 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 
 Credentials that a route names are read from a directory that the host operator set aside and are sent only to that route's upstream.
 
+## AI discovery
+
+| | |
+|---|---|
+| Reads | The lists of tools, resources and prompts of an MCP server, the list of models of a model service, and files of a `files` source that show AI in use. It never calls a tool, reads a resource or renders a prompt. |
+| Works on it | In memory on the server host. |
+| Stores | Names, versions, digests, links and definitions of tools, from which secrets were removed. Definitions come from the other side and are treated as untrusted text. |
+| Sends | List requests to the address that you named, with the credential that you named for it, and nowhere else. Redirects are not followed. |
+| Default | Nothing is looked at until you name it. What gateways report is counted without any connection. |
+| Turn off | Disable or delete the discovery source. |
+
 ## Single sign-on and provisioning
 
 | | |
@@ -159,6 +171,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/sources` | Checks the addresses of a source |
 | `internal/gateway` | Destinations and the control plane |
 | `internal/gatewayctl` | A listening database connection for policy changes |
+| `internal/ai` | Lists of MCP servers and model services |
 | `internal/identity` | Discovery, keys, code exchange and metadata of identity providers |
 | `internal/oidc` | The requests to an OpenID Connect provider |
 | `internal/notify` | Channels |

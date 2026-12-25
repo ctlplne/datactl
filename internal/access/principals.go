@@ -581,7 +581,7 @@ func (s *Service) newIdentity(ctx context.Context, tx db.Tx, p *authn.Principal,
 			return id, err
 		}
 		var existing *string
-		if err := tx.QueryRow(ctx, `SELECT s.name, (SELECT i.id::text FROM identities i WHERE i.service_id = s.id) FROM services s WHERE s.id = $1`, u.String()).Scan(&name, &existing); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT s.name, (SELECT i.id::text FROM identities i WHERE i.service_id = s.id) FROM service_identities s WHERE s.id = $1 AND s.kind IN ('agent','application')`, u.String()).Scan(&name, &existing); err != nil {
 			if db.IsNoRows(err) {
 				return id, fmt.Errorf("%w: the agent does not exist", ErrInvalid)
 			}
@@ -639,3 +639,66 @@ func LinkByEmail(ctx context.Context, tx db.Tx, tenant, source ids.UUID) (int64,
 	}
 	return tag.RowsAffected(), nil
 }
+
+// Hit is one object that an identity can act on, with the evaluation that says
+// how.
+type Hit struct {
+	Object    *Object
+	Tier      string
+	Access    Access
+	Evaluator *Evaluator
+}
+
+// Walk calls fn for every object of the given tiers that a principal can, or
+// possibly can, act on. It reports false when the source was too large to look
+// at everything, so that what was found is a lower bound.
+func Walk(ctx context.Context, tx db.Tx, g *Graph, who ids.UUID, action string, tiers []string, fn func(Hit)) (bool, error) {
+	p := g.principals[who]
+	if p == nil {
+		return true, nil
+	}
+	for _, tier := range tiers {
+		after := ""
+		for looked := 0; ; looked += reachBatch {
+			if looked >= sumObjects {
+				return false, nil
+			}
+			objs, _, err := loadBatch(ctx, tx, g.Source, []string{tier}, after, reachBatch)
+			if err != nil {
+				return false, err
+			}
+			if len(objs) == 0 {
+				break
+			}
+			var list []ids.UUID
+			for _, o := range objs {
+				list = append(list, o.ID)
+				after = o.Path + "\x00" + o.ID.String()
+			}
+			evs, err := Evaluators(ctx, tx, g, list, action, time.Time{})
+			if err != nil {
+				return false, err
+			}
+			for _, o := range objs {
+				e := evs[o.ID]
+				if a := e.For(p); stateRank[a.State] >= stateRank[Possible] {
+					fn(Hit{Object: o, Tier: tier, Access: a, Evaluator: e})
+				}
+			}
+			if len(objs) < reachBatch {
+				break
+			}
+		}
+	}
+	return true, nil
+}
+
+// Readable reports whether a principal can, or possibly can, act on the
+// object of a hit.
+func (h Hit) Readable(who ids.UUID) bool {
+	p := h.Evaluator.g.principals[who]
+	return p != nil && stateRank[h.Evaluator.For(p).State] >= stateRank[Possible]
+}
+
+// Words describes the shortest way of a hit.
+func (h Hit) Words() string { return h.Evaluator.reader(h.Access).Summary }
