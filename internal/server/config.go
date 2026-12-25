@@ -210,7 +210,9 @@ func (c *Config) Logger() *slog.Logger {
 }
 
 // RootKey reads the root key file, or creates it when create is set. The file
-// protects every stored credential; without it a backup cannot be read.
+// protects every stored credential: without it nobody can open the ones in a
+// copy of the database. A backup made by datactl holds it, sealed to the
+// recovery keys.
 func RootKey(path string, create bool) (crypto.Key, bool, error) {
 	b, err := os.ReadFile(path)
 	if err == nil {

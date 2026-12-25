@@ -324,13 +324,20 @@ func (l *loader) part(table string, b []byte) error {
 		}(l.done)
 	}
 	if _, err := l.pipe.Write(b); err != nil {
-		if cerr := <-l.done; cerr != nil {
+		if cerr := l.wait(); cerr != nil {
 			err = cerr
 		}
-		l.pipe = nil
 		return fmt.Errorf("table %s: %w", table, err)
 	}
 	return nil
+}
+
+// wait returns when the copy that is running has ended, with its error. The
+// connection is free again only then.
+func (l *loader) wait() error {
+	err := <-l.done
+	l.pipe = nil
+	return err
 }
 
 // end finishes the table that is being loaded.
@@ -339,9 +346,7 @@ func (l *loader) end() error {
 		return nil
 	}
 	_ = l.pipe.Close()
-	err := <-l.done
-	l.pipe = nil
-	if err != nil {
+	if err := l.wait(); err != nil {
 		return fmt.Errorf("table %s: %w", l.table, err)
 	}
 	return nil
@@ -350,8 +355,7 @@ func (l *loader) end() error {
 func (l *loader) stop() {
 	if l.pipe != nil {
 		_ = l.pipe.CloseWithError(errors.New("the restore stopped"))
-		<-l.done
-		l.pipe = nil
+		_ = l.wait() // the error above, coming back
 	}
 }
 

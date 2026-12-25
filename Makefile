@@ -1,11 +1,15 @@
 GO ?= go
+# The linter that CI runs; .github/workflows/ci.yml names the same version, and
+# a test keeps the two equal. Another version finds other things.
+GOLANGCI_VERSION := v2.16.0
+GOLANGCI ?= $(CURDIR)/bin/tools/golangci-lint
 # golangci-lint must not be older than the Go release it analyses with.
 LINT_TOOLCHAIN ?= go1.26.12
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/ctlplne/datactl/internal/version.Version=$(VERSION) -X github.com/ctlplne/datactl/internal/version.Commit=$(COMMIT)
 
-.PHONY: all build test race lint fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-directories help
+.PHONY: all build test race lint lint-tool fmt vet check console console-test console-e2e ledgers vuln secrets test-connectors test-directories help
 
 all: build
 
@@ -33,9 +37,14 @@ fmt: ## Fail when any Go file needs formatting
 vet:
 	$(GO) vet ./...
 
-lint: fmt vet ## Run formatting, vet and golangci-lint, also for Linux
-	GOTOOLCHAIN=$(LINT_TOOLCHAIN) golangci-lint run --allow-parallel-runners ./...
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=$(LINT_TOOLCHAIN) golangci-lint run --allow-parallel-runners ./...
+lint-tool:
+	@if ! "$(GOLANGCI)" version 2>/dev/null | grep -qF " $(GOLANGCI_VERSION:v%=%) "; then \
+	  echo "installing golangci-lint $(GOLANGCI_VERSION) into $(dir $(GOLANGCI))"; \
+	  GOBIN="$(abspath $(dir $(GOLANGCI)))" $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION); fi
+
+lint: fmt vet lint-tool ## Run formatting, vet and golangci-lint, also for Linux
+	GOTOOLCHAIN=$(LINT_TOOLCHAIN) "$(GOLANGCI)" run --allow-parallel-runners --build-tags connectors ./...
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=$(LINT_TOOLCHAIN) "$(GOLANGCI)" run --allow-parallel-runners --build-tags connectors ./...
 
 ledgers: ## Validate the qualification ledgers
 	$(GO) run ./cmd/datactl-qual check
