@@ -14,17 +14,17 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | ai | 0 | 5 | 1 | 6 |
 | assistant | 1 | 0 | 0 | 1 |
 | audit | 0 | 0 | 1 | 1 |
-| cases | 0 | 2 | 0 | 2 |
+| cases | 0 | 1 | 1 | 2 |
 | change | 0 | 0 | 2 | 2 |
 | classify | 1 | 1 | 5 | 7 |
 | dlp | 3 | 3 | 0 | 6 |
-| evidence | 0 | 1 | 0 | 1 |
+| evidence | 0 | 0 | 1 | 1 |
 | identity | 1 | 0 | 1 | 2 |
 | install | 0 | 6 | 0 | 6 |
 | integrations | 1 | 0 | 0 | 1 |
 | interfaces | 1 | 0 | 1 | 2 |
 | mcp | 1 | 0 | 0 | 1 |
-| notify | 1 | 6 | 0 | 7 |
+| notify | 1 | 5 | 1 | 7 |
 | ops | 4 | 5 | 0 | 9 |
 | ownership | 0 | 2 | 0 | 2 |
 | policy | 0 | 1 | 3 | 4 |
@@ -33,7 +33,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 24 | 11 | 44 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 28 | 69 | 35 | 132 |
+| **all** | 28 | 66 | 38 | 132 |
 
 ## Rows by strongest evidence
 
@@ -45,7 +45,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | ai | 2 | 0 | 4 | 0 | 6 |
 | assistant | 0 | 0 | 0 | 1 | 1 |
 | audit | 1 | 0 | 0 | 0 | 1 |
-| cases | 1 | 0 | 1 | 0 | 2 |
+| cases | 2 | 0 | 0 | 0 | 2 |
 | change | 2 | 0 | 0 | 0 | 2 |
 | classify | 5 | 0 | 1 | 1 | 7 |
 | dlp | 2 | 0 | 1 | 3 | 6 |
@@ -58,13 +58,13 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | notify | 1 | 0 | 5 | 1 | 7 |
 | ops | 3 | 0 | 0 | 6 | 9 |
 | ownership | 2 | 0 | 0 | 0 | 2 |
-| policy | 3 | 0 | 1 | 0 | 4 |
+| policy | 4 | 0 | 0 | 0 | 4 |
 | privacy | 0 | 0 | 0 | 5 | 5 |
 | risk | 0 | 0 | 0 | 1 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 12 | 2 | 8 | 22 | 44 |
+| sources | 12 | 2 | 17 | 13 | 44 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 54 | 2 | 30 | 46 | 132 |
+| **all** | 56 | 2 | 37 | 37 | 132 |
 
 Rows in total: 132.
 
@@ -74,8 +74,8 @@ Rows in total: 132.
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
 | high | 7 | 1 | 13 | 0 |
-| medium | 0 | 4 | 15 | 0 |
-| low | 1 | 8 | 4 | 0 |
+| medium | 0 | 1 | 18 | 0 |
+| low | 1 | 5 | 7 | 0 |
 
 ## Open findings
 
@@ -98,4 +98,7 @@ Rows in total: 132.
 | ci-51828660235 | b466d52 | go success, packaging success, connectors success, directories success, console failure, lint success, supply_chain success, walkthrough success |
 | ci-51828660193 | b466d52 | chart success |
 | ci-51839820196 | 766f660 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough failure, channels success |
+| ci-51848666424 | abb9d66 | go success, packaging success, connectors success, directories success, console failure, lint success, supply_chain success, walkthrough success, channels success |
+| ci-51858006516 | 56752b9 | go success, packaging success, connectors failure, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
+| blind-20261226-9943e02 | 9943e02 |  |
 | trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

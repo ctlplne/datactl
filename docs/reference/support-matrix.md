@@ -15,9 +15,9 @@ What datactl does with each data source and channel, and what that has been trie
 | PostgreSQL | verified | real counterpart | PostgreSQL 16 |
 | S3-compatible storage | verified | real counterpart | MinIO (release of October 2025) |
 | Amazon S3 | implemented | stand-in | Never against AWS. A TLS fake that returns answers shaped like the documentation. |
-| Amazon Web Services accounts | implemented | none | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
-| Azure subscriptions | implemented | none | Never against Azure. A stand-in written from the documentation. |
-| Google Cloud projects | implemented | none | Never against Google Cloud. A stand-in written from the documentation. |
+| Amazon Web Services accounts | implemented | stand-in | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
+| Azure subscriptions | implemented | stand-in | Never against Azure. A stand-in written from the documentation. |
+| Google Cloud projects | implemented | stand-in | Never against Google Cloud. A stand-in written from the documentation. |
 | Local and mounted folders | verified | real counterpart | Linux file system in CI |
 | MySQL | verified | real counterpart | MySQL 8.4 (8.4.13 by the source page) |
 | MariaDB | verified | real counterpart | MariaDB 11.8 (11.8.5 by the source page) |
@@ -27,9 +27,9 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Blob Storage | implemented | emulator | Azurite 3.35.0 (emulator) and fakes |
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
-| Google BigQuery | implemented | none | A stand-in written here. Never a project. |
+| Google BigQuery | implemented | stand-in | A stand-in written here. Never a project. |
 | Amazon Redshift | implemented | none | A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse. |
-| Snowflake | implemented | none | A stand-in written here. Never an account. |
+| Snowflake | implemented | stand-in | A stand-in written here. Never an account. |
 | Google Workspace | implemented | stand-in | A stand-in written here. Never a tenant. |
 | OpenLDAP | verified | real counterpart | OpenLDAP 2.4.57 |
 | Samba AD | verified | real counterpart | Samba domain controller (amd64, CI) |
@@ -38,7 +38,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Elasticsearch and DynamoDB | planned | none | Nothing |
 | Snowflake, BigQuery, Redshift, Databricks | planned | none | Nothing |
 | Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | stand-in | A stand-in written here. Never a tenant. |
-| Slack | implemented | none | A stand-in written here. Never a workspace. |
+| Slack | implemented | stand-in | A stand-in written here. Never a workspace. |
 | Box, Dropbox | planned | none | Nothing |
 | Salesforce, ServiceNow, Jira, Confluence | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |
@@ -298,7 +298,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Endpoints | planned | none | Nothing |
 | Outgoing mail (SMTP relay) | implemented | real counterpart | Postfix 3.7 |
 | Existing security controls | planned | none | Nothing |
-| Inbox | implemented | real counterpart | datactl with PostgreSQL 16 |
+| Inbox | verified | real counterpart | datactl with PostgreSQL 16 |
 | Email (SMTP) | implemented | stand-in | Stand-in receivers on the same machine |
 | Signed webhook | implemented | stand-in | Stand-in receivers on the same machine |
 | Slack | implemented | stand-in | Stand-in receivers on the same machine |

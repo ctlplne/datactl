@@ -316,7 +316,8 @@ findings:
     expected: "For automatic blocking of a class: lower 95% bounds of 0.99 precision and 0.95 recall"
     observed: "On 1,664 documents nobody tuned against: precision 0.909, recall 0.804, F1 0.853 (3,478 right, 349 wrong, 847 missed, counted per class and file); 116 of 353 clean files had a finding"
     impact: "Missed sensitive data and false alerts; no class can be promised for blocking"
-    remaining: "Improve the detectors and measure again on documents nobody has seen. The measurement is not a run in runs.yaml; record the next one there."
+    remaining: "The same documents after round 5 (run blind-20261226-9943e02): precision 0.935, recall 0.797; 64 of 353 clean files had a finding that would expose somebody. Precision rose and recall did not. Next: the causes of missed values, then a measurement on documents that were never measured before."
+    last_replay: blind-20261226-9943e02
     capabilities: [classify.accuracy]
   - id: F-0024
     title: "Console has no screens for large parts of the product"
@@ -606,7 +607,7 @@ findings:
   - id: F-0045
     title: "The scan command has no test"
     severity: low
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "Search internal/cli for a test of scan."
@@ -614,7 +615,9 @@ findings:
     observed: "datactl scan has none"
     impact: "It can break without notice"
     fix: "9943e02"
-    remaining: "The test runs the command on a folder of invented files; no operator has replayed it. It found that a path that could not be opened ended with exit code 0, that a file that could not be listed was left out, and that --fail-on passed a file that had not been read."
+    regression: [internal/cli.TestScanTellsTheStatesOfAFolderApart, internal/cli.TestScanPrintsATableWithoutValues, internal/cli.TestScanExitCodes, internal/cli.TestScanDoesNotFollowLinks]
+    last_replay: ci-51848666424
+    remaining: "The test found that a path that could not be opened ended with exit code 0, that a file that could not be listed was left out, and that --fail-on passed a file that had not been read."
     capabilities: [scan.cli.ondemand]
   - id: F-0046
     title: "A source that belongs to a site is never read"
@@ -661,7 +664,7 @@ findings:
   - id: F-0049
     title: "The judge of the walkthrough took digits that stood together by chance for a date of birth"
     severity: low
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "CI run 51839820196, commit 766f660"
     reproduction: "Search a database dump of 1.5 MB for the digits of every date from 1940 to 2005, without separators: 9 of 24,107 are there."
@@ -670,11 +673,11 @@ findings:
     impact: "One run in about ten fails for no reason, and people learn to ignore the step that matters most"
     fix: "b7e8018"
     regression: [lab/services/verify.TestDatesAreFoundInOtherSpellingsAndNotByChance]
-    remaining: "Needs a recorded run."
+    last_replay: ci-51848666424
   - id: F-0050
     title: "A scan read the whole inventory of its source again for every hundred objects"
     severity: medium
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-26, building the load harness"
     reproduction: "Run the regression test named below, or scan a large source and count the rows that the database reads."
@@ -683,11 +686,12 @@ findings:
     impact: "Long scans of large sources and load on the database"
     fix: "aeebbfa"
     regression: [internal/inventory.TestEveryObjectIsAskedForOnceAndReadingThemCostsAsMuchAsThereAre]
+    last_replay: ci-51858006516
     capabilities: [sources.incremental, classify.parse]
   - id: F-0051
     title: "Loading objects for an access answer read the whole inventory once for every batch"
     severity: medium
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-26, building the load harness"
     reproduction: "Run the regression test named below."
@@ -696,11 +700,12 @@ findings:
     impact: "Slower access explanations, impact previews and case evaluation on large sources"
     fix: "aeebbfa"
     regression: [internal/access.TestLoadingObjectsCostsAsMuchAsTheyAre]
+    last_replay: ci-51858006516
     capabilities: [access.effective]
   - id: F-0052
     title: "The control plane stored decision records one round trip at a time"
     severity: low
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-26, building the load harness"
     reproduction: "Run the regression test named below."
@@ -709,11 +714,12 @@ findings:
     impact: "Records arrived slowly when the database was busy or far away"
     fix: "aeebbfa"
     regression: [internal/gatewayctl.TestABatchOfRecordsIsStoredByOneStatement]
+    last_replay: ci-51858006516
     capabilities: [ai.gateway.model]
   - id: F-0053
     title: "A gateway rewrote its whole record file after every uploaded batch"
     severity: medium
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-26, building the load harness"
     reproduction: "Run the regression tests named below."
@@ -722,4 +728,5 @@ findings:
     impact: "After the control plane had been away, decisions were delayed and the disk was busy; a 14 MB backlog wrote 640 MB"
     fix: "aeebbfa"
     regression: [internal/gateway.TestDrainingABacklogDoesNotRewriteItForEveryBatch, internal/gateway.TestAFullStoreHasRoomAfterAnUpload]
+    last_replay: ci-51858006516
     capabilities: [ai.gateway.model]

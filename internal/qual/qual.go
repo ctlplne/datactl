@@ -156,7 +156,7 @@ type Runs struct {
 // Run is one execution of tests at one commit.
 type Run struct {
 	ID     string            `yaml:"id"`
-	Kind   string            `yaml:"kind"` // ci or trial
+	Kind   string            `yaml:"kind"` // ci, trial or measurement
 	Commit string            `yaml:"commit"`
 	Date   string            `yaml:"date"`
 	Source string            `yaml:"source"` // where the result can be read
@@ -165,6 +165,9 @@ type Run struct {
 	// tests of every other package of that job ran and passed.
 	Failed []string          `yaml:"failed"`
 	Steps  map[string]string `yaml:"steps"` // trial: "scenario/step" to pass, fail or blocked
+	// Measured are the totals of a measurement. It proves no capability by
+	// itself; a finding or a page refers to it.
+	Measured map[string]float64 `yaml:"measured"`
 }
 
 // Findings is the defect and gap ledger.
@@ -451,12 +454,15 @@ func checkRuns(file string, r Runs, l ledgers) []Problem {
 		c.required(x.ID, "id", x.ID)
 		c.required(x.ID, "date", x.Date)
 		c.required(x.ID, "source", x.Source)
-		c.oneOf(x.ID, "kind", x.Kind, []string{"ci", "trial"})
+		c.oneOf(x.ID, "kind", x.Kind, []string{"ci", "trial", "measurement"})
 		if !commitID.MatchString(x.Commit) {
 			c.add(x.ID, "commit %q is not a commit id", x.Commit)
 		}
-		if len(x.Suites) == 0 && len(x.Steps) == 0 {
-			c.add(x.ID, "a run needs suites or steps")
+		switch tests := len(x.Suites) + len(x.Steps); {
+		case x.Kind == "measurement" && (tests > 0 || len(x.Measured) == 0):
+			c.add(x.ID, "a measurement needs what was measured, and nothing else")
+		case x.Kind != "measurement" && (tests == 0 || len(x.Measured) > 0):
+			c.add(x.ID, "a run needs suites or steps; only a measurement has totals")
 		}
 		for k, v := range x.Suites {
 			c.oneOf(x.ID, "suite", k, suites)

@@ -239,6 +239,7 @@ capabilities:
         title: "leaving: the report says what to do, and the complete export passes the real datactl-verify"
         asserts: "the console lists what is left behind at each system, and its complete export verifies"
         kind: real
+        run: ci-51858006516
     unproven: "Nothing imports an export into another installation. No migration from another product."
   - id: admin.rootkey
     title: "Create the root key of a server, and replace it without encrypting the data again"
@@ -294,6 +295,7 @@ capabilities:
         title: "the signing keys have a purpose, a fingerprint to compare and a key file"
         asserts: "the console shows every signing key with its purpose, fingerprint and file"
         kind: real
+        run: ci-51858006516
     unproven: "The console shows the keys and cannot replace them yet. Gateways with keys that were given by hand were not rehearsed."
 
   # Identity, tenancy and administration
@@ -776,7 +778,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Amazon Web Services account and organisation"
     surfaces:
       api: [list-cloud-stores, get-cloud-summary, list-cloud-changes]
@@ -785,15 +787,19 @@ capabilities:
       - test: internal/connector/awsaccount.TestDiscoverFindsEveryKindOfStoreWithItsFacts
         asserts: "one store of every kind is found with public, encrypted and backup facts from a stand-in that the AWS SDK decodes"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/awsaccount.TestARefusedServiceIsDeniedAndNeverEmpty
         asserts: "a refused, throttled or failed list is kept as such and never as empty"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/awsaccount.TestIdentityPoliciesNeverUnderReportAndNeverClaimWhatIsNotAllowed
         asserts: "random identity policies answer no less and claim no more than an evaluator written from the IAM documentation"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/awsaccount.TestFromAnAccountToCoverageProposalsChangesAndAccess
         asserts: "with PostgreSQL: scan, coverage, proposals, changes, access answers and tenant separation through the API"
         kind: stand_in
+        run: ci-51858006516
     unproven: "Never run against AWS. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -808,7 +814,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Microsoft Azure subscription and management group"
     surfaces:
       api: [list-cloud-stores, get-cloud-summary, list-cloud-changes]
@@ -817,9 +823,11 @@ capabilities:
       - test: internal/connector/azuresubscription.TestDiscoverFindsTheStoresOfASubscription
         asserts: "stores, their facts, paging, throttling and resume against a stand-in written from the documentation"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/azuresubscription.TestAccessThroughRoleAssignmentsDenialsAndVaultPolicies
         asserts: "role assignments with inheritance and conditions, deny assignments and vault policies answer through the access evaluation"
         kind: stand_in
+        run: ci-51858006516
     unproven: "Never run against Azure. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -834,7 +842,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Google Cloud project, folder and organisation"
     surfaces:
       api: [list-cloud-stores, get-cloud-summary, list-cloud-changes]
@@ -843,9 +851,11 @@ capabilities:
       - test: internal/connector/gcpproject.TestDiscoverFindsTheStoresOfAProject
         asserts: "stores, their facts, paging, throttling and resume against a stand-in written from the documentation"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/gcpproject.TestAccessThroughInheritedAndResourcePolicies
         asserts: "IAM bindings with inheritance, conditions and deny policies answer through the access evaluation"
         kind: stand_in
+        run: ci-51858006516
     unproven: "Never run against Google Cloud. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -1130,7 +1140,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Google Cloud project"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1139,15 +1149,19 @@ capabilities:
       - test: internal/connector/bigquery.TestDiscoverPagesResumesAndKeepsStates
         asserts: "paging, resume and denied datasets"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/bigquery.TestRowsAreListedWithoutAQueryAndTaggedColumnsAreNotAskedFor
         asserts: "rows are listed without a query, tagged columns are not requested and a filtered table is not empty"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/bigquery.TestReadersAgreeWithAnIndependentEvaluator
         asserts: "the product evaluator agrees with a second one on who can read a table"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/bigquery.TestAScanStoresFindingsAndReadersAndNeverCallsATaggedOrFilteredTableClean
         asserts: "in the product, a scan stores findings and grants and marks tagged tables partial"
         kind: stand_in
+        run: ci-51848666424
     unproven: "Never run against Google Cloud: the stand-in was written from the reference pages. Error reasons, row access behaviour of tabledata.list and some field names are assumed where the pages are silent."
     support:
       group: "source"
@@ -1162,7 +1176,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Google Cloud project"
     surfaces:
       docs: [docs/operators/sources/bigquery.md]
@@ -1170,9 +1184,11 @@ capabilities:
       - test: internal/connector/bigquery.TestRemoveOneMemberOrEntryAndPutItBack
         asserts: "one member or entry is removed with a second service account, observed and restored"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/bigquery.TestAColleagueWinsAndALostAnswerIsUncertain
         asserts: "a stale etag changes nothing and a lost answer is looked up"
         kind: stand_in
+        run: ci-51848666424
     unproven: "Never run against Google Cloud."
   - id: sources.redshift
     title: "Discover a Redshift database, sample rows and tell who can read it"
@@ -1230,7 +1246,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Snowflake account"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1239,18 +1255,23 @@ capabilities:
       - test: internal/connector/snowflake.TestDiscoverListsTheCatalogueWithStatesPoliciesAndStableIDs
         asserts: "the catalogue is listed with stable identifiers, policies, states and quoted names"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/snowflake.TestSamplesAreBoundedAndMaskedColumnsAreNeverRead
         asserts: "samples are bounded, masked columns are not selected and a filtered table is not reported as empty"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/snowflake.TestReadersAgreeWithAnIndependentEvaluator
         asserts: "the product evaluator agrees with a second one on who can read a table"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/snowflake.TestAScanStoresFindingsAndReadersAndNeverCallsAMaskedOrFilteredTableClean
         asserts: "in the product, a scan stores findings and grants and marks masked tables partial"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/snowflake.TestCheckNamesWhatIsMissingPerOperationAndWhatIsTooMuch
         asserts: "missing rights are named per operation and excess rights are listed"
         kind: stand_in
+        run: ci-51848666424
     unproven: "Never run against a Snowflake account: the stand-in was written from the reference pages, and there is no emulator. Error codes, the output of SHOW and the rows of the account views are assumed where the pages are silent."
     support:
       group: "source"
@@ -1265,7 +1286,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Snowflake account"
     surfaces:
       docs: [docs/operators/sources/snowflake.md]
@@ -1273,12 +1294,15 @@ capabilities:
       - test: internal/connector/snowflake.TestRevokeAndGiveBackEveryKind
         asserts: "one privilege, role or database role is revoked with a second user, observed and granted again"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/connector/snowflake.TestChangesRefuseWhatTheyShould
         asserts: "forged references, grants of Snowflake itself and cut lists are refused"
         kind: stand_in
+        run: ci-51848666424
       - test: internal/changes.TestAProviderThatShowsChangesLateIsObservedLate
         asserts: "the effect is looked at after the delay of the provider"
         kind: stand_in
+        run: ci-51848666424
     unproven: "Never run against a Snowflake account."
   - id: sources.googleworkspace
     title: "Discover Google Workspace drives, mailboxes and who can reach them"
@@ -1531,7 +1555,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a Slack workspace, and an Enterprise Grid organisation"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1540,21 +1564,27 @@ capabilities:
       - test: internal/connector/slack.TestDiscoverListsChannelsDaysAndFiles
         asserts: "channels, days of messages and files are listed, direct messages only when switched on"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestEffectiveReadersMatchTheDocumentation
         asserts: "in 60 made-up workspaces the readers equal those of an evaluator written separately from Slack's help pages, before and after a removal"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestMembersThatCannotBeListedAreUnknownAndAGap
         asserts: "members that cannot be listed are shown as unknown and recorded as a gap"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestChangesFeedSeesNewEditedAndDeletedMessages
         asserts: "new, edited and deleted messages within the window are noticed by a scan of changes"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestCheckNamesTheMissingScope
         asserts: "the check names the missing scope for each operation"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestReadingSendsOnlyDocumentedReadsAndLeaksNothing
         asserts: "scanning sends only documented read requests to Slack's hosts and reports neither message text nor link addresses"
         kind: stand_in
+        run: ci-51858006516
     unproven: "Never run against a Slack workspace. Whether history messages carry reply counts, and which hosts serve files, have to be confirmed there."
     support:
       group: "source"
@@ -1569,7 +1599,7 @@ capabilities:
     stage: D2
     roles: [data_engineer, approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a Slack workspace"
     surfaces:
       docs: [docs/operators/sources/slack.md]
@@ -1577,12 +1607,15 @@ capabilities:
       - test: internal/connector/slack.TestFromScanToVerifiedChanges
         asserts: "through the product: scan, classify, propose, approve, revoke a link and remove a guest, observe"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestWhatIsNotRemoved
         asserts: "full members, the general channel and channels that the account is not in are refused"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/connector/slack.TestColleaguesAndLostAnswers
         asserts: "a change made meanwhile is noticed and an unconfirmed write is not called done"
         kind: stand_in
+        run: ci-51858006516
     unproven: "Never run against a Slack workspace. Neither change can be taken back by datactl."
   - id: sources.catalog.collaboration
     title: "Discover Box and Dropbox content and sharing"
@@ -1830,7 +1863,7 @@ capabilities:
         asserts: "chosen technical and business text stays below the threshold (text written for the test)"
         kind: stand_in
         run: ci-51813436319
-    unproven: "Measured at commit b0c7505 on 1,664 documents nobody tuned against: precision 0.909, recall 0.804, F1 0.853; 116 of 353 clean files had a finding. This is below what automatic blocking needs. The measurement is not a run in runs.yaml."
+    unproven: "Measured at commit 9943e02 on 1,664 documents nobody tuned against (run blind-20261226-9943e02): precision 0.935, recall 0.797; 64 of 353 clean files had a finding that would expose somebody. This is below what automatic blocking needs."
   - id: classify.parse
     title: "Read office documents, PDF, mail, archives, data files and SQL dumps in a restricted child process"
     section: "7"
@@ -1974,6 +2007,7 @@ capabilities:
         title: "the person who asked cannot decide; a second person approves, and the readers list shows it"
         asserts: "in the console, an access is asked for with a reason and an end, decided by somebody else, and shown as intended"
         kind: real
+        run: ci-51858006516
     unproven: "Nobody outside the development has used it."
   - id: access.point_in_time
     title: "Answer who could read data at a past moment and who did"
@@ -2133,6 +2167,7 @@ capabilities:
         title: "a person is asked; nobody can answer for somebody else; the waiting request is listed for others"
         asserts: "in the console, a person is asked, answers in person, and nobody else can answer"
         kind: real
+        run: ci-51858006516
     unproven: "Nobody outside the development has used it."
   - id: ownership.orphans
     title: "List data without an accountable owner"
@@ -2159,6 +2194,7 @@ capabilities:
         title: "a source with sensitive data and no owner is in the queue, worst first, never asked"
         asserts: "the console lists sensitive data without an owner until somebody accepts"
         kind: real
+        run: ci-51858006516
     unproven: "Not tried with thousands of unowned objects."
   - id: risk.exposure
     title: "Rank exposure and let a user inspect and challenge each factor"
@@ -2570,7 +2606,7 @@ capabilities:
     stage: D1
     roles: [policy_author]
     status: implemented
-    evidence: stand_in
+    evidence: real
     counterpart: "datactl gateway and control plane"
     surfaces:
       console: ["/gateway/*"]
@@ -2584,6 +2620,7 @@ capabilities:
         title: "a group of gateways says what being cut off will mean before it is saved"
         asserts: "a group is made in the console, which says what its members do when they are cut off"
         kind: real
+        run: ci-51858006516
     unproven: "The console has no screen to make groups or move a gateway."
   - id: dlp.decision_api
     title: "Ask for a decision on exact bytes and a destination from any application"
@@ -2648,7 +2685,7 @@ capabilities:
         asserts: "a real Squid sends uploads, addresses and downloads to the gateway and blocks what it refuses; the receiver gets nothing"
         kind: real
         run: ci-51839820196
-    unproven: "Not tried with a commercial secure web gateway. ICAP over TLS was not tried with Squid, whose Debian build crashes on it. HTTPS is visible only where the proxy decrypts it. The Squid test ran on Docker Desktop; its run on a Linux host is new in CI and was not yet seen to pass."
+    unproven: "Not tried with a commercial secure web gateway. ICAP over TLS was not tried with Squid, whose Debian build crashes on it. HTTPS is visible only where the proxy decrypts it."
     support:
       group: "channel"
       name: "Web proxies (ICAP)"
@@ -2728,24 +2765,31 @@ capabilities:
       - test: internal/gateway.TestOnlyWhoKnowsTheSecretHandsMailOver
         asserts: "mail without the secret header is refused with one plain answer, and the header never reaches the next hop, the record or the queue"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/gateway.TestTheSecretCanBeChangedWithoutAGap
         asserts: "two secrets are accepted while one is changed, and the old one is refused afterwards"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/gateway.TestOnlyOwnSendersOnRoutesThatOutsidersReach
         asserts: "on a route that reaches public networks only own senders are taken, and a bounce goes to own domains only"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/gateway.TestARouteOpenToOutsidersWithoutProofIsClosed
         asserts: "a route with a public network and no proof takes no mail and the gateway is not ready"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/gateway.TestAMailRouteOpenToOutsidersIsNotSaved
         asserts: "the control plane refuses to save such a route and says what to set"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/gateway.TestOneDecisionSettlesEveryCopyOfAHeldMessage
         asserts: "one decision settles every copy that holds the same message, and only one copy delivers"
         kind: stand_in
+        run: ci-51858006516
       - test: internal/gateway.TestNobodyToAskIsSaidToThoseWhoManageRoles
         asserts: "when nobody but the sender may release a message, the people who manage roles are told once"
         kind: stand_in
+        run: ci-51858006516
       - test: lab/channels.TestPostfixHandsMailToTheGateway
         asserts: "a real Postfix hands mail over and gets it back; a held message is delivered once after its release"
         kind: real
@@ -2779,7 +2823,7 @@ capabilities:
     section: "13"
     stage: D1
     roles: [responder, security_analyst, data_owner]
-    status: implemented
+    status: verified
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
@@ -2803,10 +2847,12 @@ capabilities:
         title: "saying it is fixed changes nothing: the next look says the problem is still there"
         asserts: "in the console, calling a case fixed does not close it"
         kind: real
+        run: ci-51858006516
       - spec: "web/e2e/12-cases.spec.ts"
         title: "only a fresh look closes the case, and it closes itself"
         asserts: "after a reviewed repair the case closes by itself"
         kind: real
+        run: ci-51858006516
     unproven: "Nobody outside the development has worked a case."
   - id: cases.escalation
     title: "Escalate a missed deadline to a deputy on another channel"
@@ -2814,7 +2860,7 @@ capabilities:
     stage: D1
     roles: [responder, tenant_admin]
     status: implemented
-    evidence: stand_in
+    evidence: real
     counterpart: "datactl with real mail and paging services"
     surfaces:
       console: [/cases/settings, /cases/settings/rules, /cases/settings/rooms, /cases/plans]
@@ -2841,13 +2887,14 @@ capabilities:
         title: "settings: who is asked in plain sentences, with the effect of a tighter plan; rules; rooms"
         asserts: "the console says who is asked and when, and what a tighter plan changes before it is saved"
         kind: real
-    unproven: "No real mail or paging provider. No human on call. No console screen."
+        run: ci-51858006516
+    unproven: "No real mail or paging provider. No human on call."
   - id: notify.inbox
     title: "Deliver messages to an inbox of each person with read state"
     section: "13"
     stage: D1
     roles: [any]
-    status: implemented
+    status: verified
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
@@ -2863,6 +2910,7 @@ capabilities:
         title: "the inbox has the person's messages, reading is personal, and the bell counts what is unread"
         asserts: "the console shows each person their own messages and counts what is unread"
         kind: real
+        run: ci-51858006516
     unproven: "Nobody outside the development has used it."
     support:
       group: "channel"
@@ -2899,6 +2947,7 @@ capabilities:
         title: "a mail channel for a team is created with a certificate authority, and the test message reaches the receiver"
         asserts: "a channel is set up in the console and its test message arrives at a mail server written for the lab"
         kind: stand_in
+        run: ci-51858006516
     unproven: "No real mail provider. No console screen for channels."
     support:
       group: "channel"
@@ -3116,7 +3165,7 @@ capabilities:
     section: "20"
     stage: D1
     roles: [auditor]
-    status: implemented
+    status: verified
     evidence: real
     counterpart: "datactl-verify, built from the standard library only"
     surfaces:
@@ -3141,6 +3190,7 @@ capabilities:
         title: "the bundle is downloaded, its digest matches, and the real datactl-verify checks it with the keys from the console"
         asserts: "a bundle is asked for, built, downloaded and verified from the console"
         kind: real
+        run: ci-51858006516
     unproven: "No external auditor has used it. No externally retained checkpoints."
   - id: audit.log
     title: "Search an append-only chain of audit records with signed checkpoints and verify it"
