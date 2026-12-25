@@ -13,6 +13,7 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -199,6 +200,39 @@ func (s *avroSchema) complex(m map[string]any, space string, depth int) (*avroTy
 	return out, nil
 }
 
+// noSize reports whether values of a type take no bytes in the file. A count of
+// such values costs the writer nothing, so the reader must not work it off.
+func (t *avroType) noSize() bool {
+	switch t.kind {
+	case avroNull:
+		return true
+	case avroFixed:
+		return t.size == 0
+	case avroRecord:
+		return !slices.ContainsFunc(t.fields, func(f avroField) bool { return !f.typ.noSize() })
+	}
+	return false
+}
+
+// finite reports whether a value of the type can end. A record that must hold
+// itself cannot; one that may hold itself, as a list link does, can.
+func (t *avroType) finite(open map[*avroType]bool) bool {
+	switch t.kind {
+	case avroRecord:
+		if open[t] {
+			return false
+		}
+		open[t] = true
+		defer delete(open, t)
+		return !slices.ContainsFunc(t.fields, func(f avroField) bool { return !f.typ.finite(open) })
+	case avroUnion:
+		return slices.ContainsFunc(t.options, func(o *avroType) bool { return o.finite(open) })
+	}
+	return true
+}
+
+const avroMaxEmpty = 1 << 20 // values without size that one block may count
+
 // avroSource is one decoded block or the file header.
 type avroSource struct {
 	*bufio.Reader
@@ -315,7 +349,7 @@ func (r *run) parseAvro(br *bufio.Reader) error {
 		return nil //nolint:nilerr // content problems are reported in the Result, never as Go errors
 	}
 	typ, err := (&avroSchema{named: map[string]*avroType{}}).compile(raw, "", 0)
-	if err != nil {
+	if err != nil || !typ.finite(map[*avroType]bool{}) {
 		r.fail(StatusCorrupt, "corrupt_document", "", "the Avro schema could not be read")
 		return nil //nolint:nilerr // content problems are reported in the Result, never as Go errors
 	}
@@ -348,6 +382,13 @@ func (r *run) parseAvro(br *bufio.Reader) error {
 		}
 		g := r.guard(data, "records", func() int64 { return comp.n })
 		src := avroSource{bufio.NewReaderSize(g, 64<<10)}
+		if typ.noSize() {
+			if count > avroMaxEmpty {
+				r.degrade("corrupt_entry", "records", "a block counts more empty records than a file can mean")
+				return nil
+			}
+			row, count = row+count, 0
+		}
 		for range count {
 			row++
 			w := &flattener{r: r, row: row, rec: r.nextRecord(), part: "records"}
@@ -531,6 +572,12 @@ func (d *avroDecoder) value(s avroSource, w *flattener, path string, t *avroType
 			n, err := s.count()
 			if err != nil || n == 0 {
 				return err
+			}
+			if t.kind == avroArray && t.item.noSize() {
+				if n > avroMaxEmpty {
+					return errAvro
+				}
+				continue
 			}
 			for range n {
 				at := path
