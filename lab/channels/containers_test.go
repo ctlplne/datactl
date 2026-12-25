@@ -246,7 +246,7 @@ func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
 	}
 	ask, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://host.docker.internal:%d/stock.csv", fport), nil)
 	ask.Header.Set("Accept-Encoding", "br, zstd")
-	if resp, err := client.Do(ask); err != nil || resp.StatusCode != 200 {
+	if resp, err := client.Do(ask); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("a download that offers brotli: %v", err)
 	} else {
 		_ = resp.Body.Close()
@@ -391,7 +391,7 @@ func TestPostfixHandsMailToTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	var delivered, notice bool
-	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline) && !(delivered && notice); time.Sleep(300 * time.Millisecond) {
+	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline) && (!delivered || !notice); time.Sleep(300 * time.Millisecond) {
 		for _, x := range next.Mails() {
 			if strings.Contains(string(x.Raw), "mixed1@corp.example") && to(x, "a@corp.example") && to(x, "b@corp.example") && !to(x, "p@partner.example") {
 				delivered = true
