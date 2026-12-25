@@ -106,6 +106,19 @@ func waitTCP(t *testing.T, addr string) {
 	t.Fatalf("nothing listens on %s", addr)
 }
 
+// waitSMTP waits for the greeting of a mail server. A connection alone proves
+// nothing: Docker takes it before the server in the container is up.
+func waitSMTP(t *testing.T, addr string) {
+	t.Helper()
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if c, err := smtp.Dial(addr); err == nil {
+			_ = c.Quit()
+			return
+		}
+	}
+	t.Fatalf("no mail server answers on %s", addr)
+}
+
 func sum(b []byte) string { return datactl.Digest(b) }
 
 func TestSquidSendsUploadsThroughTheGateway(t *testing.T) {
@@ -297,8 +310,8 @@ func TestPostfixHandsMailToTheGateway(t *testing.T) {
 	name := startContainer(t, host, "-p", "127.0.0.1::25", "-p", "127.0.0.1::10026", "-v", sp+":/run.sh:ro", img, "sh", "/run.sh")
 	submit := mapped(t, name, "25")
 	reinject := mapped(t, name, "10026")
-	waitTCP(t, submit)
-	waitTCP(t, reinject)
+	waitSMTP(t, submit)
+	waitSMTP(t, reinject)
 	_, rport := hostPort(reinject)
 
 	w := newWorld(t, func(w *world) {

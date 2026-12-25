@@ -623,7 +623,8 @@ func (ss *smtpSession) data(ctx context.Context, cs *bundle.ChannelSettings) boo
 	tx := ss.tx
 	ss.reply(354, "", "End data with <CR><LF>.<CR><LF>")
 	var held int64
-	defer func() { ss.g.mailBytes.Add(-held) }()
+	give := func() { ss.g.mailBytes.Add(-held); held = 0 }
+	defer give()
 	take := func(n int64) bool {
 		if ss.g.mailBytes.Add(n) > ss.m.opt.MaxBytesInFlight {
 			ss.g.mailBytes.Add(-n)
@@ -662,6 +663,7 @@ func (ss *smtpSession) data(ctx context.Context, cs *bundle.ChannelSettings) boo
 	}
 	cs = rt.channel()
 	code, enhanced, text := ss.m.accept(ctx, s, rt, cs, tx, data)
+	give() // before the answer: whoever reads it may send the next message at once
 	ss.reply(code, enhanced, text)
 	return true
 }

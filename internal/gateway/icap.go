@@ -139,7 +139,8 @@ var errICAPNoService = errors.New("icap: no such service")
 func (g *Gateway) icapExchange(conn *progressConn, br *bufio.Reader, bw *bufio.Writer, s *state, opt ICAPOptions) bool {
 	var rt *route
 	var held int64
-	defer func() { g.icapBytes.Add(-held) }()
+	give := func() { g.icapBytes.Add(-held); held = 0 }
+	defer give()
 	take := func(n int64) bool {
 		if g.icapBytes.Add(n) > opt.MaxBytesInFlight {
 			g.icapBytes.Add(-n)
@@ -193,12 +194,12 @@ func (g *Gateway) icapExchange(conn *progressConn, br *bufio.Reader, bw *bufio.W
 			return false // the peer went away or was too slow; there is nobody to answer
 		}
 		_, _ = io.WriteString(conn, "ICAP/1.0 "+status+"\r\nISTag: "+tag+"\r\nConnection: close\r\nEncapsulated: null-body=0\r\n\r\n")
-		g.icapBytes.Add(-held) // the body is not kept while the rest drains
-		held = 0
+		give() // the body is not kept while the rest drains
 		linger(conn, br)
 		return false
 	}
 	keep := g.icapServe(w, s, rt, req, opt, take)
+	give() // before the end of the answer: whoever reads it may send the next body at once
 	if err := bw.Flush(); err != nil {
 		return false
 	}
