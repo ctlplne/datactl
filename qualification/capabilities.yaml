@@ -741,6 +741,90 @@ capabilities:
       works: "The S3 path shared with MinIO."
       partial: "Identity simulation, instance roles and block public access are tested against the fake only."
       missing: "A real AWS account."
+  - id: sources.cloud.aws
+    title: "Find every data store of an AWS account or organisation, say which are covered and which matter, and read who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Amazon Web Services account and organisation"
+    surfaces:
+      api: [list-cloud-stores, get-cloud-summary, list-cloud-changes]
+      docs: [docs/operators/sources/aws.md]
+    proof:
+      - test: internal/connector/awsaccount.TestDiscoverFindsEveryKindOfStoreWithItsFacts
+        asserts: "one store of every kind is found with public, encrypted and backup facts from a stand-in that the AWS SDK decodes"
+        kind: stand_in
+      - test: internal/connector/awsaccount.TestARefusedServiceIsDeniedAndNeverEmpty
+        asserts: "a refused, throttled or failed list is kept as such and never as empty"
+        kind: stand_in
+      - test: internal/connector/awsaccount.TestIdentityPoliciesNeverUnderReportAndNeverClaimWhatIsNotAllowed
+        asserts: "random identity policies answer no less and claim no more than an evaluator written from the IAM documentation"
+        kind: stand_in
+      - test: internal/connector/awsaccount.TestFromAnAccountToCoverageProposalsChangesAndAccess
+        asserts: "with PostgreSQL: scan, coverage, proposals, changes, access answers and tenant separation through the API"
+        kind: stand_in
+    unproven: "Never run against AWS. The console has no screen for the cloud accounts."
+    support:
+      group: "source"
+      name: "Amazon Web Services accounts"
+      tried: "Never against AWS. A stand-in written from the documentation and the AWS SDK."
+      works: "Discovery, coverage, changes and access through IAM and resource policies, against the stand-in."
+      partial: "Service control policies, KMS key policies and network rules are not evaluated."
+      missing: "A real AWS account. A console screen."
+  - id: sources.cloud.azure
+    title: "Find the data stores of Azure subscriptions and read who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Microsoft Azure subscription and management group"
+    surfaces:
+      api: [list-cloud-stores, get-cloud-summary, list-cloud-changes]
+      docs: [docs/operators/sources/azure.md]
+    proof:
+      - test: internal/connector/azuresubscription.TestDiscoverFindsTheStoresOfASubscription
+        asserts: "stores, their facts, paging, throttling and resume against a stand-in written from the documentation"
+        kind: stand_in
+      - test: internal/connector/azuresubscription.TestAccessThroughRoleAssignmentsDenialsAndVaultPolicies
+        asserts: "role assignments with inheritance and conditions, deny assignments and vault policies answer through the access evaluation"
+        kind: stand_in
+    unproven: "Never run against Azure. The console has no screen for the cloud accounts."
+    support:
+      group: "source"
+      name: "Azure subscriptions"
+      tried: "Never against Azure. A stand-in written from the documentation."
+      works: "Discovery, coverage and access through role assignments, against the stand-in."
+      partial: "Group members, network rules and Azure Policy are not read."
+      missing: "A real Azure subscription. A console screen."
+  - id: sources.cloud.gcp
+    title: "Find the data stores of Google Cloud projects and read who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Google Cloud project, folder and organisation"
+    surfaces:
+      api: [list-cloud-stores, get-cloud-summary, list-cloud-changes]
+      docs: [docs/operators/sources/gcp.md]
+    proof:
+      - test: internal/connector/gcpproject.TestDiscoverFindsTheStoresOfAProject
+        asserts: "stores, their facts, paging, throttling and resume against a stand-in written from the documentation"
+        kind: stand_in
+      - test: internal/connector/gcpproject.TestAccessThroughInheritedAndResourcePolicies
+        asserts: "IAM bindings with inheritance, conditions and deny policies answer through the access evaluation"
+        kind: stand_in
+    unproven: "Never run against Google Cloud. The console has no screen for the cloud accounts."
+    support:
+      group: "source"
+      name: "Google Cloud projects"
+      tried: "Never against Google Cloud. A stand-in written from the documentation."
+      works: "Discovery, coverage and access through IAM, against the stand-in."
+      partial: "Deny policies and group members are not evaluated."
+      missing: "A real Google Cloud project. A console screen."
   - id: sources.files.discover
     title: "Discover files, ownership, access lists and duplicates in local folders"
     section: "6"

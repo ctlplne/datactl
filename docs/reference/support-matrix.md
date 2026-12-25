@@ -15,6 +15,9 @@ What datactl does with each data source and channel, and what that has been trie
 | PostgreSQL | verified | real counterpart | PostgreSQL 16 |
 | S3-compatible storage | verified | real counterpart | MinIO (release of October 2025) |
 | Amazon S3 | implemented | stand-in | Never against AWS. A TLS fake that returns answers shaped like the documentation. |
+| Amazon Web Services accounts | implemented | none | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
+| Azure subscriptions | implemented | none | Never against Azure. A stand-in written from the documentation. |
+| Google Cloud projects | implemented | none | Never against Google Cloud. A stand-in written from the documentation. |
 | Local and mounted folders | verified | real counterpart | Linux file system in CI |
 | MySQL | verified | real counterpart | MySQL 8.4 (8.4.13 by the source page) |
 | MariaDB | verified | real counterpart | MariaDB 11.8 (11.8.5 by the source page) |
@@ -69,6 +72,36 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real AWS account. |
 | Ledger row | `sources.s3.aws` |
 | Read | [s3.md](../operators/sources/s3.md) |
+
+### Amazon Web Services accounts
+
+| | |
+|---|---|
+| Works | Discovery, coverage, changes and access through IAM and resource policies, against the stand-in. |
+| Partial | Service control policies, KMS key policies and network rules are not evaluated. |
+| Missing or unproven | A real AWS account. A console screen. |
+| Ledger row | `sources.cloud.aws` |
+| Read | [aws.md](../operators/sources/aws.md) |
+
+### Azure subscriptions
+
+| | |
+|---|---|
+| Works | Discovery, coverage and access through role assignments, against the stand-in. |
+| Partial | Group members, network rules and Azure Policy are not read. |
+| Missing or unproven | A real Azure subscription. A console screen. |
+| Ledger row | `sources.cloud.azure` |
+| Read | [azure.md](../operators/sources/azure.md) |
+
+### Google Cloud projects
+
+| | |
+|---|---|
+| Works | Discovery, coverage and access through IAM, against the stand-in. |
+| Partial | Deny policies and group members are not evaluated. |
+| Missing or unproven | A real Google Cloud project. A console screen. |
+| Ledger row | `sources.cloud.gcp` |
+| Read | [gcp.md](../operators/sources/gcp.md) |
 
 ### Local and mounted folders
 

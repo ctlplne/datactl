@@ -85,6 +85,7 @@ var tables = []table{
 	{name: "source_secrets", about: "Which credentials a source needs, and where they come from when they are references", key: "source_id,key", without: map[string]string{"sealed": replaced}},
 	{name: "scans", about: "One look at a source: when, how, what it counted and why it stopped", key: "id", ids: map[string]string{"id": "scn"}, without: map[string]string{"cursor": position}},
 	{name: "objects", about: "A table, file, bucket, folder or other object, with its place, state and highest level", key: "id", ids: map[string]string{"id": "obj"}},
+	{name: "cloud_exposure", about: "Since when a data store of a cloud account is public", key: "object_id", ids: map[string]string{"object_id": "obj"}},
 	{name: "object_fingerprints", about: "A keyed hash of the content of an object. Equal values mean equal content", key: "object_id,kind,value", where: "kind = 'exact'"},
 	{name: "findings", about: "A class of sensitive data in an object, with counts, confidence and reasons, never values", key: "id", ids: map[string]string{"id": "fnd"}},
 	{name: "finding_reviews", about: "What a person decided about a finding", key: "id", ids: map[string]string{"id": "rev"}},

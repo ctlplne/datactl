@@ -25,10 +25,14 @@ import (
 	"github.com/ctlplne/datactl/internal/changes"
 	"github.com/ctlplne/datactl/internal/classifiers"
 	"github.com/ctlplne/datactl/internal/classify/detect"
+	"github.com/ctlplne/datactl/internal/cloud"
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/awsaccount"
 	"github.com/ctlplne/datactl/internal/connector/azureblob"
+	"github.com/ctlplne/datactl/internal/connector/azuresubscription"
 	"github.com/ctlplne/datactl/internal/connector/bigquery"
 	"github.com/ctlplne/datactl/internal/connector/files"
+	"github.com/ctlplne/datactl/internal/connector/gcpproject"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
 	"github.com/ctlplne/datactl/internal/connector/googleworkspace"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
@@ -73,8 +77,11 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	mysql.Register()
 	redis.Register()
 	s3.Register()
+	awsaccount.Register()
 	azureblob.Register()
+	azuresubscription.Register()
 	gcs.Register()
+	gcpproject.Register()
 	microsoft365.Register()
 	googleworkspace.Register()
 	snowflake.Register()
@@ -152,7 +159,12 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		}
 		return look(ctx, tx, tenant, source)
 	}
-	exec.AfterScan = look
+	exec.AfterScan = func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+		if err := cloud.AfterScan(ctx, tx, tenant, source); err != nil {
+			return err
+		}
+		return look(ctx, tx, tenant, source)
+	}
 	cls := &classifiers.Service{DB: d, Keys: km, Loader: loader, OnChange: a.gwctl.RulesChanged}
 	a.sources = &sources.Service{DB: d, Keys: km, Exec: exec, Secrets: cfg.Place()}
 	a.changes = &changes.Service{DB: d, Exec: exec, Log: log, Ended: look}
@@ -206,7 +218,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held, KeysChanged: a.gwctl.KeysChanged,
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)

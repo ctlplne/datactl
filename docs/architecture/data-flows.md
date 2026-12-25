@@ -59,8 +59,11 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `ldap`, `active_directory` | The configured servers. A referral is followed only to a configured target |
 | `files` | None |
 | `s3` | The configured endpoint. On AWS: S3 and S3 Control hosts of the chosen regions, `sts.<region>.amazonaws.com`, `iam.amazonaws.com` when `excess_check` is `simulate`, and 169.254.169.254 when the instance role is chosen. MinIO: its admin API when an admin key is set |
+| `aws_account` | The AWS hosts of the listed services in the chosen regions, or in all regions of the commercial partition when none is named, `iam.amazonaws.com`, `organizations.us-east-1.amazonaws.com` for an organisation, and 169.254.169.254 when the instance role is chosen. Only metadata is read. See [the source page](../operators/sources/aws.md) |
+| `azure_subscription` | `management.azure.com`, and `login.microsoftonline.com` or 169.254.169.254 for a managed identity. Only `GET` requests of the Resource Manager. See [the source page](../operators/sources/azure.md) |
 | `azureblob` | The account's blob and dfs hosts, `login.microsoftonline.com` and `management.azure.com` for token credentials, 169.254.169.254 for managed identity. See [the source page](../operators/sources/azureblob.md) |
 | `microsoft365` | The hosts of the chosen cloud: `login.microsoftonline.com` and `graph.microsoft.com` for the public one, for downloads the tenant's own `<name>.sharepoint.com` and `<name>-my.sharepoint.com`, and with `site_groups` SharePoint's REST interface on the first of those. See [the source page](../operators/sources/microsoft365.md) |
+| `gcp_project` | The API hosts of the listed services below `googleapis.com`, the token hosts of the credential mode, or the metadata server. Only reads. See [the source page](../operators/sources/gcp.md) |
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
 | `googleworkspace` | `oauth2.googleapis.com`, `www.googleapis.com`, `admin.googleapis.com`, `gmail.googleapis.com` when mail is read, `drivelabels.googleapis.com` with labels, the STS and IAM Credentials hosts with federation. See [the source page](../operators/sources/googleworkspace.md) |
 | `bigquery` | `bigquery.googleapis.com`, `cloudresourcemanager.googleapis.com`, `iam.googleapis.com`, `analyticshub.googleapis.com` when listings are read, and Google's token hosts or the metadata server. See [the source page](../operators/sources/bigquery.md) |
@@ -171,10 +174,13 @@ Packages that are linked into a product binary or could be. Test helpers and the
 |---|---|
 | `internal/netx` | The allow list that the others dial through |
 | `internal/connector` | Gives each connector its egress policy |
+| `internal/connector/awsaccount` | Control plane reads of AWS accounts and token requests |
 | `internal/connector/azureblob` | Source reads and token requests |
+| `internal/connector/azuresubscription` | Resource Manager reads of Azure subscriptions and token requests |
 | `internal/connector/bigquery` | Source reads and reviewed removals |
 | `internal/connector/cloudhttp` | HTTP client and token requests of the cloud connectors |
 | `internal/connector/files` | Holds the egress type; opens no connection |
+| `internal/connector/gcpproject` | Reads of Google Cloud projects and token requests |
 | `internal/connector/gcs` | Source reads and token requests |
 | `internal/connector/googleworkspace` | Source reads, token requests and reviewed permission changes |
 | `internal/connector/ldap` | Directory reads |

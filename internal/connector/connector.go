@@ -28,7 +28,7 @@ import (
 type Descriptor struct {
 	Kind        string       `json:"kind"` // stable identifier such as "postgres"
 	Title       string       `json:"title"`
-	Family      string       `json:"family"` // relational, document, object, analytics, file, collaboration, business, development, ai, identity or operations
+	Family      string       `json:"family"` // relational, document, object, analytics, file, collaboration, business, development, ai, identity, cloud or operations
 	Summary     string       `json:"summary"`
 	Settings    []Setting    `json:"settings"`
 	Permissions []Permission `json:"permissions"`
@@ -304,6 +304,7 @@ const (
 	StateDeleted     ObjectState = "deleted"     // provider reported a deletion
 	StateThrottled   ObjectState = "throttled"   // provider refused for load; retry later
 	StateExcluded    ObjectState = "excluded"    // outside the configured scope
+	StateUnreadable  ObjectState = "unreadable"  // a container whose contents could not be listed for another reason
 )
 
 // Column describes one field of a structured object.

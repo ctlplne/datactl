@@ -15,6 +15,7 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | `golang.org/x/text` | BSD-3-Clause | Decoding of legacy character sets and Unicode normalisation in scanned documents. |
 | `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits) and the file system connector (`openat`, `statx`, extended attributes, macOS ACLs). |
 | `github.com/aws/aws-sdk-go-v2/...` | Apache-2.0 | The S3 connector: request signing, retries, the S3 protocol, role assumption and policy simulation. Writing the signing and protocol code ourselves would be larger and riskier. |
+| `github.com/aws/aws-sdk-go-v2/service/{organizations,ec2,rds,redshift,dynamodb,opensearch,elasticache,memorydb,efs,fsx,sqs,sns,kinesis,kafka,secretsmanager,bedrockagent,sagemaker}` | Apache-2.0 | Cloud account discovery for AWS. These services speak five wire protocols (Query, EC2 Query, JSON, REST JSON and Smithy RPC v2 with CBOR). The modules are generated from the AWS service models, so that request and answer names are the vendor's own. The default credential chain is not used. |
 | `github.com/go-ldap/ldap/v3` | MIT | The directory connector: encoding of searches and paging. The connector opens every connection itself through `internal/netx` and hands it over. The standard library has no LDAP client. |
 | `github.com/go-asn1-ber/asn1-ber` | MIT | The encoding below LDAP, used directly for server controls that go-ldap does not know. |
 | `github.com/go-sql-driver/mysql` | MPL-2.0 | The MySQL and MariaDB connector. The standard library has no driver. Used unmodified. |
@@ -31,6 +32,7 @@ Pulled in by the modules above:
 | `filippo.io/edwards25519` | BSD-3-Clause | go-sql-driver/mysql (MariaDB's ed25519 sign-in) |
 | `github.com/Azure/go-ntlmssp` | MIT | go-ldap (NTLM sign-in, which the connector does not use) |
 | `github.com/andybalholm/brotli` | MIT | parquet-go, sevenzip |
+| `github.com/aws/aws-sdk-go-v2/service/internal/endpoint-discovery` | Apache-2.0 | The DynamoDB module |
 | `github.com/aws/smithy-go` | Apache-2.0 | aws-sdk-go-v2 |
 | `github.com/bodgit/plumbing` | BSD-3-Clause | sevenzip |
 | `github.com/bodgit/windows` | BSD-3-Clause | sevenzip |

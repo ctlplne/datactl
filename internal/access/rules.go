@@ -61,6 +61,12 @@ func rulesFor(kind string) *rules {
 		return &postgresRules
 	case "s3":
 		return &s3Rules
+	case "aws_account":
+		return &awsAccountRules
+	case "azure_subscription":
+		return &azureSubscriptionRules
+	case "gcp_project":
+		return &gcpProjectRules
 	case "azureblob":
 		return &azureRules
 	case "gcs":
@@ -336,6 +342,45 @@ func matchKey(pattern, key string) bool {
 	}
 	return p == len(pattern)
 }
+
+// Cloud accounts --------------------------------------------------------------
+
+// Permissions add up and an explicit denial wins. A permission for every
+// resource is recorded on the account, with the kinds of store it applies to.
+// Every other grant is on one store. Conditions and whatever else a connector
+// could not settle stay as text and keep the answer open.
+func cloudRules(missing string) rules {
+	return rules{
+		edge: func(e *Edge, _ *Object) (bool, bool, string) { return true, !e.Inherits, e.Condition },
+		covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+			if !slices.Contains(g.Actions, action) {
+				return false, ""
+			}
+			if on == o {
+				return true, g.Condition
+			}
+			kinds := g.Attributes["store_types"]
+			if kinds == "" || !slices.Contains(strings.Fields(kinds), o.Attributes["store_type"]) {
+				return false, "" // a grant on one store says nothing about another
+			}
+			return true, g.Condition
+		},
+		applies: func(gr *Graph, g *Grant, p *Principal, held map[ids.UUID]hold, o *Object) bool {
+			if x := g.Attributes["excluded_from_grant"]; x != "" && slices.Contains(strings.Split(x, "|"), p.ProviderID) {
+				return false
+			}
+			return s3Rules.applies(gr, g, p, held, o)
+		},
+		denies:  true,
+		missing: missing,
+	}
+}
+
+var awsAccountRules = cloudRules("Service and resource control policies, session policies, VPC endpoint policies, KMS key policies, network rules and the database's own users are not evaluated, so a denial there may stop somebody who is listed, and users of a database itself are not listed.")
+
+var azureSubscriptionRules = cloudRules("The members of Entra groups, Azure Policy, network rules, shared keys and SAS tokens, Cosmos DB data roles and the database's own users are not read, so further people and programs may have access, and a rule there may stop some who are listed.")
+
+var gcpProjectRules = cloudRules("The members of Google groups and domains, deny policies, organisation policies, VPC Service Controls, access control lists of buckets, Cloud SQL users and authorized networks are not evaluated, so further people may have access, and a rule there may stop some who are listed.")
 
 // Azure Blob Storage ----------------------------------------------------------
 

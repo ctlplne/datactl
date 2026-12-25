@@ -1189,6 +1189,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cloud/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show new, vanished and newly public stores since the last look */
+        get: operations["list-cloud-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/stores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the data stores found in cloud accounts, with their coverage
+         * @description The stores that matter most come first. A store that no source reads carries a proposal; nothing is added until you create the source.
+         */
+        get: operations["list-cloud-stores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count the stores of cloud accounts and name what could not be looked at */
+        get: operations["get-cloud-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connectors": {
         parameters: {
             query?: never;
@@ -4641,6 +4695,17 @@ export interface components {
              */
             usual_sensitive_rows: number;
         };
+        BlindSpot: {
+            /** Format: date-time */
+            looked_at: string;
+            note: string;
+            /** @description account/region/service */
+            part: string;
+            source: string;
+            source_id: string;
+            /** @enum {string} */
+            state: "denied" | "throttled" | "unreadable";
+        };
         BudgetSpec: {
             /** Format: int64 */
             bytes_per_second?: number;
@@ -5075,6 +5140,19 @@ export interface components {
             /** @description The account for changes answers */
             possible: boolean;
             problem?: string;
+        };
+        Changes: {
+            /** @description A list was longer than 500 and was cut */
+            cut?: boolean;
+            new: components["schemas"]["Store"][];
+            newly_public: components["schemas"]["Store"][];
+            /**
+             * Format: date-time
+             * @description Absent when there is no earlier look to compare with
+             */
+            since?: string;
+            /** @description Not listed any more. A store is removed after two listings missed it. */
+            vanished: components["schemas"]["Store"][];
         };
         ChannelHealth: {
             channel_id: string;
@@ -6672,6 +6750,17 @@ export interface components {
         MappingsBody: {
             mappings: components["schemas"]["RoleMapping"][];
         };
+        Match: {
+            /** @description Why datactl thinks so */
+            basis: string;
+            /** @description A source that you may not see reads it */
+            hidden?: boolean;
+            kind?: string;
+            /** @description Why the source may not read all of it; empty means covered */
+            limits?: string[];
+            name?: string;
+            source_id?: string;
+        };
         MeTenant: {
             id: string;
             name: string;
@@ -7354,6 +7443,11 @@ export interface components {
             /** @description Pass as after to get the next page; absent on the last page */
             next?: string;
         };
+        PageStore: {
+            items: components["schemas"]["Store"][];
+            /** @description Pass as after to get the next page; absent on the last page */
+            next?: string;
+        };
         PageTemplateInfo: {
             items: components["schemas"]["TemplateInfo"][];
             /** @description Pass as after to get the next page; absent on the last page */
@@ -7605,6 +7699,17 @@ export interface components {
             title: string;
             type: string;
         };
+        Proposal: {
+            kind: string;
+            name: string;
+            scope: components["schemas"]["SourceScope"];
+            /** @description Send as settings to create-source */
+            settings: {
+                [key: string]: string;
+            };
+            /** @description Settings and secrets that you have to give */
+            still_needed: string[];
+        };
         PublicKey: {
             /** Format: date-time */
             created_at: string;
@@ -7648,6 +7753,11 @@ export interface components {
              * @description Stored events whose actor the inventory does not know
              */
             unresolved: number;
+        };
+        Reason: {
+            /** @description public, public_unknown, shared_outside, shared, unencrypted, no_backup, unused or unread */
+            code: string;
+            detail?: string;
         };
         RecoveryCodes: {
             /** @description Each code works once. Store them where you keep other emergency credentials. */
@@ -8255,6 +8365,17 @@ export interface components {
             exclude?: string[];
             include?: string[];
         };
+        SourceState: {
+            alert?: string;
+            id: string;
+            kind: string;
+            /**
+             * Format: date-time
+             * @description Last complete listing; absent means never, and then nothing here is complete
+             */
+            listed_at?: string;
+            name: string;
+        };
         SsoLogoutResponse: {
             redirect_url?: string;
         };
@@ -8382,6 +8503,38 @@ export interface components {
             /** @enum {string} */
             type: "source" | "object" | "agent" | "destination" | "ai";
         };
+        Store: {
+            account: string;
+            attributes: {
+                [key: string]: string;
+            };
+            category: string;
+            /** @enum {string} */
+            coverage: "covered" | "partly" | "not_covered";
+            covered_by: components["schemas"]["Match"][];
+            /** Format: date-time */
+            first_seen_at: string;
+            id: string;
+            /** @description Why this store needs attention, the most urgent first */
+            matters: components["schemas"]["Reason"][];
+            /** Format: date-time */
+            missing_since?: string;
+            name: string;
+            /** @description Why datactl cannot read this store */
+            no_proposal?: string;
+            /**
+             * Format: int64
+             * @description Higher needs attention sooner
+             */
+            priority: number;
+            proposal?: components["schemas"]["Proposal"];
+            provider: string;
+            provider_id: string;
+            region: string;
+            source: string;
+            source_id: string;
+            type: string;
+        };
         Stretch: {
             feed_id?: string;
             /** Format: date-time */
@@ -8390,6 +8543,25 @@ export interface components {
             reason: string;
             /** Format: date-time */
             to: string;
+        };
+        Summary: {
+            /** @description Parts that were not listed; an empty list of stores there does not mean that there are none */
+            blind_spots: components["schemas"]["BlindSpot"][];
+            coverage: {
+                [key: string]: number;
+            };
+            /** @description Stores by reason */
+            matters: {
+                [key: string]: number;
+            };
+            /** @description Kinds of store that no cloud source finds */
+            never_looked_for: string[];
+            sources: components["schemas"]["SourceState"][];
+            /** Format: int64 */
+            stores: number;
+            types: {
+                [key: string]: number;
+            };
         };
         TakeCaseRequest: {
             /** @description Take it even when somebody else has it. Needs the right to work on cases. */
@@ -14312,6 +14484,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClassifierRule"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-cloud-changes": {
+        parameters: {
+            query?: {
+                source?: string;
+                /** @description Empty compares with the listing before the latest one */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Changes"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-cloud-stores": {
+        parameters: {
+            query?: {
+                /** @description Page size */
+                limit?: number;
+                after?: string;
+                /** @description One cloud account source */
+                source?: string;
+                coverage?: "covered" | "partly" | "not_covered" | "";
+                fact?: "public" | "public_unknown" | "shared_outside" | "unencrypted" | "no_backup" | "unused" | "unread" | "unknown" | "";
+                type?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageStore"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-cloud-summary": {
+        parameters: {
+            query?: {
+                source?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
                 };
             };
             /** @description Bad Request */

@@ -244,3 +244,10 @@ func tokenIdentity(tok string) map[string]string {
 	}
 	return out
 }
+
+// CertificateAssertion signs the client assertion that Microsoft Entra accepts
+// instead of a client secret. The Azure subscription connector signs in the
+// same ways as this one.
+func CertificateAssertion(pemText, audience, clientID string) (string, error) {
+	return certificateAssertion(pemText, audience, clientID)
+}

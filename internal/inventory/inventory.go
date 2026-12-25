@@ -233,7 +233,7 @@ const massMinimum = 20
 // was known. andInSight leaves it out of a statement on objects.
 const (
 	outOfSight = `WITH RECURSIVE shut AS (
-			SELECT id, false AS below FROM objects WHERE source_id = $1 AND removed_at IS NULL AND last_seen_at >= $2 AND state IN ('denied', 'throttled')
+			SELECT id, false AS below FROM objects WHERE source_id = $1 AND removed_at IS NULL AND last_seen_at >= $2 AND state IN ('denied', 'throttled', 'unreadable')
 			UNION
 			SELECT o.id, true FROM objects o JOIN shut s ON o.parent_id = s.id WHERE o.source_id = $1 AND o.removed_at IS NULL)
 		`

@@ -333,7 +333,7 @@ func contains(l []string, v string) bool {
 }
 
 func (s *session) Close() error {
-	s.ins.base.(*http.Transport).CloseIdleConnections()
+	(&AWS{s: s}).Close()
 	return nil
 }
 

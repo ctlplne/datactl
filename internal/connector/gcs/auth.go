@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/cloudhttp"
 	"github.com/ctlplne/datactl/internal/crypto"
 )
@@ -81,8 +82,11 @@ func (s *session) serviceKey(ctx context.Context) (serviceKey, error) {
 }
 
 func (s *session) fetchToken(ctx context.Context, aud string) (cloudhttp.Token, error) {
+	return s.tokenFor(ctx, scopeOf(aud))
+}
+
+func (s *session) tokenFor(ctx context.Context, scope string) (cloudhttp.Token, error) {
 	set := s.set
-	scope := scopeOf(aud)
 	switch set.mode {
 	case ModeServiceAccountKey:
 		k, err := s.serviceKey(ctx)
@@ -255,4 +259,22 @@ func jwtClaim(tok, name string) string {
 		return v
 	}
 	return ""
+}
+
+// Tokens gets access tokens with one scope in the ways that this connector
+// signs in, for the Google Cloud project connector. settings are those of
+// cfg that name the credential.
+func Tokens(cfg connector.Config, hc *cloudhttp.Client, scope string) (*cloudhttp.Cached, error) {
+	own := map[string]string{"project": "token-only-project"}
+	for _, k := range []string{"credential_mode", "audience", "service_account_email", "subject_token_file", "subject_token_format", "subject_token_field", "subject_token_type"} {
+		own[k] = cfg.Settings[k]
+	}
+	c := cfg
+	c.Settings = own
+	set, err := parseSettings(c)
+	if err != nil {
+		return nil, err
+	}
+	s := &session{cfg: c, set: set, hc: hc}
+	return &cloudhttp.Cached{Fetch: func(ctx context.Context) (cloudhttp.Token, error) { return s.tokenFor(ctx, scope) }}, nil
 }
