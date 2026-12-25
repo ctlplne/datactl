@@ -387,3 +387,34 @@ func TestJobClaimIsFairAndFenced(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// TestIdentifierDecodingMatchesGo keeps the SQL decoder in step with internal/ids.
+func TestIdentifierDecodingMatchesGo(t *testing.T) {
+	e := dbtest.New(t)
+	ctx := context.Background()
+	err := e.DB.Lookup(ctx, func(ctx context.Context, tx db.Tx) error {
+		for range 500 {
+			u := ids.New()
+			var got string
+			if err := tx.QueryRow(ctx, "SELECT datactl.id_from_text($1)::text", ids.Format("svc", u)).Scan(&got); err != nil {
+				return err
+			}
+			if got != u.String() {
+				t.Fatalf("%s decoded to %s", u, got)
+			}
+		}
+		for _, bad := range []string{"", "svc_", "svc_short", "no-prefix", "svc_01kd9v5s3ye4z8x0qf3m2c7h1u"} {
+			var got *string
+			if err := tx.QueryRow(ctx, "SELECT datactl.id_from_text($1)::text", bad).Scan(&got); err != nil {
+				return err
+			}
+			if got != nil {
+				t.Errorf("%q decoded to %s", bad, *got)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

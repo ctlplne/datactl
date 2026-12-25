@@ -45,6 +45,26 @@ type Service struct {
 	keys *keys.Manager
 	cfg  Config
 	now  func() time.Time
+	// serviceChanged runs in the transaction that changes a service identity,
+	// so that dependent state such as gateway bundles commits with it.
+	serviceChanged func(ctx context.Context, tx db.Tx, tenant ids.UUID, kind string) error
+}
+
+// OnServiceChange installs the hook that runs when a service identity is
+// suspended, revoked or given a new token.
+func (s *Service) OnServiceChange(fn func(ctx context.Context, tx db.Tx, tenant ids.UUID, kind string) error) {
+	s.serviceChanged = fn
+}
+
+func (s *Service) notifyService(ctx context.Context, tx db.Tx, tenant, id ids.UUID) error {
+	if s.serviceChanged == nil {
+		return nil
+	}
+	var kind string
+	if err := tx.QueryRow(ctx, "SELECT kind FROM service_identities WHERE id = $1", id.String()).Scan(&kind); err != nil {
+		return err
+	}
+	return s.serviceChanged(ctx, tx, tenant, kind)
 }
 
 // New returns a service. A nil clock uses the system clock.

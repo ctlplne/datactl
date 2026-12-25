@@ -1,0 +1,260 @@
+package gatewayctl
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/ctlplne/datactl/internal/audit"
+	"github.com/ctlplne/datactl/internal/authn"
+	"github.com/ctlplne/datactl/internal/bundle"
+	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/ids"
+)
+
+func decode(s string) ([]byte, error) { return base64.StdEncoding.DecodeString(s) }
+
+// Group is a set of gateways that run the same policy in the same mode.
+type Group struct {
+	Name       string    `json:"name"`
+	Mode       string    `json:"mode" enum:"enforce,coach,observe"`
+	OnStale    string    `json:"on_stale" enum:"deny,continue"`
+	StaleAfter int64     `json:"stale_after_seconds"`
+	PolicyID   string    `json:"policy_id,omitempty"`
+	PolicyName string    `json:"policy_name,omitempty"`
+	Revision   *int64    `json:"revision,omitempty"`
+	Sequence   int64     `json:"sequence" doc:"Current bundle sequence"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	Gateways   []Gateway `json:"gateways"`
+}
+
+// Gateway is one enforcement point and what it reports.
+type Gateway struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Group       string          `json:"group"`
+	Sequence    int64           `json:"sequence" doc:"Bundle the gateway enforces"`
+	Current     bool            `json:"current" doc:"The gateway runs the newest bundle of its group"`
+	AppliedAt   *time.Time      `json:"applied_at,omitempty"`
+	HeartbeatAt *time.Time      `json:"heartbeat_at,omitempty"`
+	Protection  string          `json:"protection" doc:"active, degraded, stale, offline or never_connected"`
+	Why         string          `json:"why"`
+	Version     string          `json:"version"`
+	Address     string          `json:"address"`
+	Report      json.RawMessage `json:"report"`
+	RecordGap   bool            `json:"record_gap" doc:"Decision records are missing from this gateway"`
+}
+
+// Rollout is one change of what a group enforces.
+type Rollout struct {
+	ID        string    `json:"id"`
+	Group     string    `json:"group"`
+	PolicyID  string    `json:"policy_id"`
+	Revision  int64     `json:"revision"`
+	Mode      string    `json:"mode"`
+	Kind      string    `json:"kind"`
+	Reason    string    `json:"reason"`
+	StartedBy string    `json:"started_by"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// DeployInput changes what a group enforces.
+type DeployInput struct {
+	PolicyID string `json:"policy_id" maxLength:"40"`
+	Revision int64  `json:"revision" minimum:"1"`
+	Mode     string `json:"mode" enum:"enforce,coach,observe"`
+	Reason   string `json:"reason" minLength:"3" maxLength:"500"`
+	Rollback bool   `json:"rollback" doc:"Return to a revision that this group ran before"`
+}
+
+// Deploy puts an approved revision on a group. The bundle sequence always
+// rises, so a rollback is a new bundle with older content and an old bundle
+// can never be replayed to a gateway.
+func (s *Service) Deploy(ctx context.Context, p *authn.Principal, group string, in DeployInput) (*Group, error) {
+	set, err := ids.Parse("pol", in.PolicyID)
+	if err != nil {
+		return nil, err
+	}
+	var out *Group
+	err = s.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		if err := ensureGroup(ctx, tx, p.Tenant, group); err != nil {
+			return err
+		}
+		var status string
+		if err := tx.QueryRow(ctx, "SELECT status FROM policy_revisions WHERE set_id = $1 AND revision = $2", set.String(), in.Revision).Scan(&status); err != nil {
+			if db.IsNoRows(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if status != "approved" {
+			return fmt.Errorf("%w: only an approved revision can be deployed; this one is %s", ErrConflict, status)
+		}
+		var curSet *string
+		var curRev *int64
+		var curMode string
+		if err := tx.QueryRow(ctx, "SELECT set_id::text, revision, mode FROM gateway_groups WHERE name = $1 FOR UPDATE", group).Scan(&curSet, &curRev, &curMode); err != nil {
+			return err
+		}
+		same := curSet != nil && *curSet == set.String() && curRev != nil && *curRev == in.Revision
+		if same && curMode == in.Mode {
+			return fmt.Errorf("%w: the group already runs this revision in this mode", ErrConflict)
+		}
+		kind := "deploy"
+		switch {
+		case same:
+			kind = "mode"
+		case in.Rollback:
+			kind = "rollback"
+			var before bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM policy_rollouts WHERE group_name = $1 AND set_id = $2 AND revision = $3)", group, set.String(), in.Revision).Scan(&before); err != nil {
+				return err
+			}
+			if !before {
+				return fmt.Errorf("%w: this group never ran revision %d", ErrConflict, in.Revision)
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE gateway_groups SET set_id = $1, revision = $2, mode = $3, updated_by = $4, updated_at = now() WHERE name = $5", set.String(), in.Revision, in.Mode, p.ID.String(), group); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO policy_rollouts (tenant_id, id, group_name, set_id, revision, mode, kind, reason, started_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+			p.Tenant.String(), ids.New().String(), group, set.String(), in.Revision, in.Mode, kind, in.Reason, p.ID.String()); err != nil {
+			return err
+		}
+		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "policy.deploy", Outcome: audit.Success, Target: audit.Target{Type: "gateway_group", ID: group},
+			Detail: map[string]any{"policy": in.PolicyID, "revision": in.Revision, "mode": in.Mode, "kind": kind, "previous_mode": curMode}}); err != nil {
+			return err
+		}
+		if err := s.rebuild(ctx, tx, p.Tenant, group, "policy."+kind); err != nil {
+			return err
+		}
+		gs, err := listGroups(ctx, tx, group)
+		if err == nil && len(gs) == 1 {
+			out = &gs[0]
+		}
+		return err
+	})
+	return out, err
+}
+
+// offlineAfter is how long without a heartbeat before a gateway counts as
+// offline.
+const offlineAfter = 90 * time.Second
+
+func listGroups(ctx context.Context, tx db.Tx, one string) ([]Group, error) {
+	rows, err := tx.Query(ctx, `SELECT g.name, g.mode, g.on_stale, extract(epoch FROM g.stale_after)::bigint, COALESCE(g.set_id::text,''), COALESCE(p.name,''), g.revision, g.sequence, g.updated_at
+		FROM gateway_groups g LEFT JOIN policy_sets p ON p.id = g.set_id WHERE ($1 = '' OR g.name = $1) ORDER BY g.name LIMIT 1000`, one)
+	if err != nil {
+		return nil, err
+	}
+	out := []Group{}
+	for rows.Next() {
+		g := Group{Gateways: []Gateway{}}
+		var set string
+		if err := rows.Scan(&g.Name, &g.Mode, &g.OnStale, &g.StaleAfter, &set, &g.PolicyName, &g.Revision, &g.Sequence, &g.UpdatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if set != "" {
+			u, err := ids.ParseUUID(set)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			g.PolicyID = ids.Format("pol", u)
+		}
+		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = tx.Query(ctx, `SELECT s.id::text, s.name, s.status, COALESCE(m.group_name, 'default'), COALESCE(t.sequence, 0), t.applied_at, t.heartbeat_at, COALESCE(t.version,''), COALESCE(t.address,''), COALESCE(t.report,'{}'), COALESCE(t.record_gap,false)
+		FROM service_identities s LEFT JOIN gateway_group_members m ON m.gateway_id = s.id LEFT JOIN gateway_status t ON t.gateway_id = s.id
+		WHERE s.kind = 'gateway' AND s.status <> 'revoked' ORDER BY s.name LIMIT 10000`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := time.Now()
+	for rows.Next() {
+		var g Gateway
+		var id, status string
+		if err := rows.Scan(&id, &g.Name, &status, &g.Group, &g.Sequence, &g.AppliedAt, &g.HeartbeatAt, &g.Version, &g.Address, &g.Report, &g.RecordGap); err != nil {
+			return nil, err
+		}
+		u, err := ids.ParseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		g.ID = ids.Format("svc", u)
+		for i := range out {
+			if out[i].Name != g.Group {
+				continue
+			}
+			g.Current = g.Sequence == out[i].Sequence
+			g.Protection, g.Why = protection(g, out[i], status, now)
+			out[i].Gateways = append(out[i].Gateways, g)
+		}
+	}
+	return out, rows.Err()
+}
+
+func protection(g Gateway, gr Group, status string, now time.Time) (string, string) {
+	switch {
+	case g.HeartbeatAt == nil:
+		return "never_connected", "This gateway has not reported yet."
+	case status == "suspended":
+		return "offline", "An administrator suspended this gateway."
+	case now.Sub(*g.HeartbeatAt) > offlineAfter:
+		return "offline", "No report since " + g.HeartbeatAt.UTC().Format(time.RFC3339) + ". The gateway keeps its last bundle and applies its stale rule."
+	case gr.Revision == nil:
+		return "degraded", "No policy is deployed to this group, so the gateway refuses every request."
+	case !g.Current:
+		return "degraded", "The gateway has not applied the newest bundle yet."
+	case g.RecordGap:
+		return "degraded", "Some decision records of this gateway are missing."
+	case gr.Mode == "observe":
+		return "degraded", "The group observes and does not prevent."
+	}
+	return "active", "The gateway enforces the current policy."
+}
+
+// SignedBundle returns the newest bundle of the gateway's group when it is
+// newer than after.
+func (s *Service) SignedBundle(ctx context.Context, tenant, gateway ids.UUID, after int64) (*bundle.Signed, string, error) {
+	var out *bundle.Signed
+	group := "default"
+	err := s.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
+		out = nil
+		if err := tx.QueryRow(ctx, "SELECT COALESCE((SELECT group_name FROM gateway_group_members WHERE gateway_id = $1), 'default')", gateway.String()).Scan(&group); err != nil {
+			return err
+		}
+		if err := ensureGroup(ctx, tx, tenant, group); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM gateway_bundles WHERE group_name = $1", group).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if err := s.rebuild(ctx, tx, tenant, group, "first.contact"); err != nil {
+				return err
+			}
+		}
+		var sig []byte
+		b := &bundle.Signed{}
+		err := tx.QueryRow(ctx, "SELECT payload, key_id, signature FROM gateway_bundles WHERE group_name = $1 AND sequence > $2 ORDER BY sequence DESC LIMIT 1", group, after).Scan(&b.Payload, &b.KeyID, &sig)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		b.Signature = base64.StdEncoding.EncodeToString(sig)
+		out = b
+		return nil
+	})
+	return out, group, err
+}

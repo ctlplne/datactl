@@ -11,6 +11,23 @@ CREATE FUNCTION datactl.new_id() RETURNS uuid LANGUAGE sql VOLATILE PARALLEL SAF
     PLACING substring(int8send(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3) FROM 1 FOR 6), 52, 1), 53, 1), 'hex')::uuid
 $$;
 
+-- id_from_text decodes a prefixed identifier such as src_… to its UUID, or NULL
+-- when the text is not one. It mirrors internal/ids.
+CREATE FUNCTION datactl.id_from_text(t text) RETURNS uuid LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+DECLARE body text; hi bigint := 0; lo bigint := 0; v integer; i integer; carry bigint;
+BEGIN
+  body := split_part(t, '_', 2);
+  IF length(body) <> 26 OR split_part(t, '_', 3) <> '' THEN RETURN NULL; END IF;
+  FOR i IN 1..26 LOOP
+    v := strpos('0123456789abcdefghjkmnpqrstvwxyz', substr(body, i, 1)) - 1;
+    IF v < 0 THEN RETURN NULL; END IF;
+    carry := (lo >> 59) & 31;
+    hi := (hi << 5) | carry;
+    lo := (lo << 5) | v;
+  END LOOP;
+  RETURN encode(int8send(hi) || int8send(lo), 'hex')::uuid;
+END $$;
+
 CREATE TABLE datactl.sources (
   tenant_id      uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
   id             uuid NOT NULL,

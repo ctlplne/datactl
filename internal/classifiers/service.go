@@ -41,6 +41,16 @@ type Service struct {
 	DB     *db.DB
 	Keys   *keys.Manager
 	Loader *Loader
+	// OnChange runs in the transaction that activates or retires a rule, so
+	// that gateways receive the new rules with the same commit.
+	OnChange func(ctx context.Context, tx db.Tx, tenant ids.UUID) error
+}
+
+func (s *Service) changed(ctx context.Context, tx db.Tx, tenant ids.UUID) error {
+	if s.OnChange == nil {
+		return nil
+	}
+	return s.OnChange(ctx, tx, tenant)
 }
 
 // Class is a built-in or customer class with its effective tier.
@@ -358,6 +368,9 @@ func (s *Service) Activate(ctx context.Context, p *authn.Principal, id ids.UUID)
 		if err := s.activate(ctx, tx, p, id, r); err != nil {
 			return err
 		}
+		if err := s.changed(ctx, tx, p.Tenant); err != nil {
+			return err
+		}
 		out, err = getRule(ctx, tx, id)
 		return err
 	})
@@ -525,6 +538,9 @@ func (s *Service) Retire(ctx context.Context, p *authn.Principal, id ids.UUID) (
 		}
 		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "classifier.retire", Outcome: audit.Success,
 			Target: audit.Target{Type: "classifier_rule", ID: r.ID}, Detail: map[string]any{"kind": r.Kind, "class": r.Class}}); err != nil {
+			return err
+		}
+		if err := s.changed(ctx, tx, p.Tenant); err != nil {
 			return err
 		}
 		out, err = getRule(ctx, tx, id)

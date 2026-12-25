@@ -153,8 +153,11 @@ func (s *Service) SetServiceStatus(ctx context.Context, p *Principal, id ids.UUI
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "service.status", Outcome: audit.Success,
-			Target: audit.Target{Type: "service", ID: ids.Format("svc", id)}, Reason: clip(reason, 200), Detail: map[string]any{"to": status}})
+		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "service.status", Outcome: audit.Success,
+			Target: audit.Target{Type: "service", ID: ids.Format("svc", id)}, Reason: clip(reason, 200), Detail: map[string]any{"to": status}}); err != nil {
+			return err
+		}
+		return s.notifyService(ctx, tx, p.Tenant, id)
 	})
 }
 
@@ -169,7 +172,10 @@ func (s *Service) RotateServiceToken(ctx context.Context, p *Principal, id ids.U
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "service.rotate", Outcome: audit.Success, Target: audit.Target{Type: "service", ID: ids.Format("svc", id)}})
+		if err := audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "service.rotate", Outcome: audit.Success, Target: audit.Target{Type: "service", ID: ids.Format("svc", id)}}); err != nil {
+			return err
+		}
+		return s.notifyService(ctx, tx, p.Tenant, id)
 	})
 	if err != nil {
 		return "", err
