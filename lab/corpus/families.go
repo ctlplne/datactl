@@ -26,7 +26,13 @@ type Record struct {
 	Field        string   `json:"field,omitempty"`
 	Spans        []Span   `json:"spans"`
 	NegativesFor []string `json:"negatives_for"`
-	Environment  string   `json:"environment"`
+	// Implied lists classes that follow from the labelled values together and
+	// that a scan of the whole document can see, but a single piece of text
+	// cannot when the evidence is in a column header: a name beside a bare
+	// national number is an identifying combination only because the header says
+	// what the number is.
+	Implied     []string `json:"implied,omitempty"`
+	Environment string   `json:"environment"`
 }
 
 type org struct{ name, domain string }

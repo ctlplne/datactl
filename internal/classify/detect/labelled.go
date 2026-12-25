@@ -20,6 +20,11 @@ type labelSpec struct {
 	structure                 string              // name used in the signal when validate passes
 	tests                     map[string]bool
 	locales                   []string
+	// bare, when set, lets a whole cell that has the layout and passes validate
+	// stand without a label: a column of them is judged by its consistency. The
+	// number is the prior; it is low enough that one such value alone is no
+	// finding.
+	bare float64
 }
 
 func labelledDetector(sp labelSpec) *detector {
@@ -67,6 +72,16 @@ func labelledDetector(sp labelSpec) *detector {
 		}
 		for _, v := range c.valueSpans(sp.class) {
 			try(v.a)
+		}
+		if sp.bare != 0 && sp.validate != nil && (c.in.Kind == "cell" || c.in.Kind == "field") {
+			a, b := c.trimmed()
+			if val := c.text[a:b]; b > a && b-a <= sp.maxLen && strings.ToUpper(val) == val && sp.validate(val) && re.FindString(val) == val && (!sp.needDigit || strings.ContainsAny(val, "0123456789")) && !c.field.hasClass(sp.class) {
+				e := newEv(sp.bare)
+				e.pos("structure", sp.structure, wStructure)
+				c.testValueEv(e, val, sp.tests)
+				c.testFieldEv(e)
+				c.report(emit, sp.class, a, b, e, 0)
+			}
 		}
 		if !c.hasHits() {
 			return

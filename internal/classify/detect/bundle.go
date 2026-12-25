@@ -2,6 +2,7 @@ package detect
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/classify"
@@ -15,6 +16,11 @@ type bundleRule struct {
 	// logit is the log-odds that the combination identifies a person when every
 	// component is certain.
 	logit float64
+	// floor, when set, is the lowest confidence of any component. A government
+	// identifier is a number, and numbers of weak confidence (a barcode that
+	// looks like an insurance number) beside a name that is only a guess make
+	// a product list into an identity bundle.
+	floor float64
 }
 
 // bundleRules are documented in the order they are tried; the strongest
@@ -25,19 +31,19 @@ type bundleRule struct {
 // identifying bundle: customer exports and payroll sheets hold such rows by the
 // thousand. Quasi-identifiers (age, geolocation) alone never form a bundle.
 var bundleRules = []bundleRule{
-	{"name, date of birth and address", [][]string{{"personal.name"}, {"personal.dob"}, {"personal.address"}}, 4.2},
-	{"name and government identifier", [][]string{{"personal.name"}, {"personal.gov_id."}}, 3.4},
-	{"name and date of birth", [][]string{{"personal.name"}, {"personal.dob"}}, 2.6},
-	{"date of birth and address", [][]string{{"personal.dob"}, {"personal.address"}}, 2.2},
-	{"date of birth and government identifier", [][]string{{"personal.dob"}, {"personal.gov_id."}}, 3.0},
+	{"name, date of birth and address", [][]string{{"personal.name"}, {"personal.dob"}, {"personal.address"}}, 4.2, 0},
+	{"name and government identifier", [][]string{{"personal.name"}, {"personal.gov_id."}}, 3.4, 0.5},
+	{"name and date of birth", [][]string{{"personal.name"}, {"personal.dob"}}, 2.6, 0},
+	{"date of birth and address", [][]string{{"personal.dob"}, {"personal.address"}}, 2.2, 0},
+	{"date of birth and government identifier", [][]string{{"personal.dob"}, {"personal.gov_id."}}, 3.0, 0.5},
 }
 
 const bundleMinComponent = 0.3 // components below this confidence are ignored
 
-func matchPart(classes map[string]float64, part []string) (float64, string) {
+func matchPart(classes map[string]float64, part []string, floor float64) (float64, string) {
 	best, bestClass := 0.0, ""
 	for cl, conf := range classes {
-		if conf < bundleMinComponent {
+		if conf < max(bundleMinComponent, floor) {
 			continue
 		}
 		for _, p := range part {
@@ -69,7 +75,7 @@ func BundleEvidence(classes map[string]float64) (float64, []classify.Signal) {
 		var sig []classify.Signal
 		ok := true
 		for _, part := range r.parts {
-			conf, cl := matchPart(classes, part)
+			conf, cl := matchPart(classes, part, r.floor)
 			if conf == 0 {
 				ok = false
 				break
@@ -105,37 +111,78 @@ func BundleEvidence(classes map[string]float64) (float64, []classify.Signal) {
 // engine sees as one value.
 func bundleDetector() *detector {
 	class := "personal.identity_bundle"
-	return newDetector(class+"/inline", "context", "Identifying combination in a line", "A name and a date of birth in the same line, stronger with a postcode or identity number, scored with the documented bundle rules.", 200, []string{class}, func(c *ctx, emit func(classify.Match)) {
+	return newDetector(class+"/inline", "context", "Identifying combination in a line", "A name and a date of birth or an identity number close together, stronger with a postcode, scored with the documented bundle rules.", 200, []string{class}, func(c *ctx, emit func(classify.Match)) {
+		if len(c.s.Groups) == 0 {
+			return // every part of a combination but the name has digits
+		}
 		names := c.cached("name", nameRun)
-		dobs := c.cached("dob", dobRun)
-		if len(names) == 0 || len(dobs) == 0 {
+		if len(names) == 0 {
 			return
 		}
+		dobs := c.cached("dob", dobRun)
 		var ids []classify.Match
 		for _, d := range bundleIDSources {
 			ids = append(ids, c.cached(d.info.ID, d.run)...)
 		}
+		if len(dobs) == 0 && len(ids) == 0 {
+			return
+		}
 		t := c.text
 		used := -1
+		// near reports that two spans belong to one record: at most eighty
+		// bytes apart with no blank line between, so that the lines of a
+		// pretty-printed object or of a small form count as one place.
+		near := func(aEnd, bStart int) bool {
+			return bStart-aEnd <= 80 && !strings.Contains(t[aEnd:bStart], "\n\n")
+		}
+		type anchor struct {
+			m   classify.Match
+			dob bool
+		}
+		var anchors []anchor
 		for _, d := range dobs {
+			anchors = append(anchors, anchor{d, true})
+		}
+		for _, m := range ids {
+			anchors = append(anchors, anchor{m, false})
+		}
+		slices.SortFunc(anchors, func(a, b anchor) int { return a.m.Start - b.m.Start })
+		for _, an := range anchors {
+			d := an.m
 			if d.Confidence < bundleMinComponent || d.Start < used {
 				continue
 			}
-			ls, le := c.lineOf(d.Start)
-			best := classify.Match{}
+			best, bestGap := classify.Match{}, 0
 			for _, n := range names {
-				if n.Start >= ls && n.End <= le && n.Confidence >= bundleMinComponent && (best.End == 0 || abs(n.End-d.Start) < abs(best.End-d.Start)) && abs(n.End-d.Start) <= 80 && n.End <= d.Start+80 {
-					best = n
+				if n.Confidence < bundleMinComponent || n.End > len(t) {
+					continue
+				}
+				var gap int
+				switch {
+				case n.End <= d.Start && near(n.End, d.Start):
+					gap = d.Start - n.End
+				case n.Start >= d.End && near(d.End, n.Start):
+					gap = n.Start - d.End
+				default:
+					continue
+				}
+				if best.End == 0 || gap < bestGap {
+					best, bestGap = n, gap
 				}
 			}
 			if best.End == 0 {
 				continue
 			}
-			classes := map[string]float64{"personal.name": best.Confidence, "personal.dob": d.Confidence}
+			classes := map[string]float64{"personal.name": best.Confidence}
+			if an.dob {
+				classes["personal.dob"] = d.Confidence
+			} else {
+				classes[d.Class] = d.Confidence
+			}
 			start, end := min(best.Start, d.Start), max(best.End, d.End)
 			tailStart := 0
 			// A postcode or number right after the date completes the record.
-			if q := end; q < len(t) {
+			if q := end; an.dob && q < len(t) {
 				p := q
 				for p < len(t) && (t[p] == ',' || t[p] == ' ') {
 					p++
@@ -150,6 +197,7 @@ func bundleDetector() *detector {
 					end = r
 				}
 			}
+			ls, le := c.lineOf(d.Start)
 			for _, m := range ids {
 				if m.Start >= ls && m.End <= le && m.Confidence >= bundleMinComponent {
 					classes[m.Class] = m.Confidence
@@ -171,10 +219,28 @@ func bundleDetector() *detector {
 			if tail := tailStart; tail > 0 {
 				anchorStart, anchorEnd = tail, end
 			} else {
-				anchorStart, anchorEnd = min(best.End, d.Start), max(best.End, d.Start)
-				if anchorStart == anchorEnd {
-					anchorEnd++
+				lo, hi := best.End, d.Start // the gap between the two parts
+				if best.Start >= d.End {
+					lo, hi = d.End, best.Start
 				}
+				anchorStart, anchorEnd = lo, hi
+				if anchorStart >= anchorEnd {
+					anchorEnd = anchorStart + 1
+				}
+			}
+			// The finding must not sit on another value: that value would lose
+			// to it. A pair with a date or number between them is covered by
+			// the nearer pairs.
+			covers := anchorStart < anchorEnd && tailStart == 0 && strings.ContainsAny(t[anchorStart:anchorEnd], "0123456789@")
+			for _, group := range [][]classify.Match{names, dobs, ids} {
+				for _, m := range group {
+					if m.Confidence >= bundleMinComponent && m.Start < anchorEnd && anchorStart < m.End {
+						covers = true
+					}
+				}
+			}
+			if covers {
+				continue
 			}
 			start, end = anchorStart, anchorEnd
 			e := newEv(0)
@@ -184,13 +250,6 @@ func bundleDetector() *detector {
 			c.report(emit, class, start, end, e, 0.95)
 		}
 	})
-}
-
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 // bundleIDSources are the identity-number detectors whose matches complete a

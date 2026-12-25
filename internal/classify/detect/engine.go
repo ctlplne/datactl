@@ -84,7 +84,7 @@ func buildIndex() *index {
 	for _, l := range lexicon {
 		addTerms("ctx:"+l.class, l.ctx)
 	}
-	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, genreTermDefs(), attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm}) {
+	for _, td := range slices.Concat(termDefs, docTermDefs, docExtraDefs, genreTermDefs(), attrTermDefs, []termDef{personTermDef, negNumericExtra, negGeoTerm, negPremisesTerm, healthLabelTerm}) {
 		addTerms(td.set, td.terms)
 	}
 	for _, d := range phraseDicts {
@@ -404,6 +404,9 @@ func (c *ctx) ctxEv(e *ev, class string, start, end int) {
 			}
 		}
 	}
+	if class == "payment.pan" && e.labelled && c.otherIDLabelAdjacent(class, start) {
+		e.neg("context_term", "the label directly before the number names an identity document, not a card", 4.0)
+	}
 	if !e.labelled && c.otherIDLabel(class, start, end) {
 		e.neg("context_term", "the nearby label names a different identifier", wOtherLabel)
 	} else if !e.labelled {
@@ -422,6 +425,11 @@ func (c *ctx) ctxEv(e *ev, class string, start, end int) {
 	if class == "personal.geolocation" {
 		if h, ok := c.nearHit("neg.geo", start, end); ok && c.sameLine(h.Start, h.End, start, end) {
 			e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" says these are coordinates of a facility", 4.8)
+		}
+	}
+	if class == "personal.address" || class == "personal.phone" {
+		if h, ok := c.nearHit("neg.premises", start, end); ok {
+			e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" says this is where a business can be found", 5.5)
 		}
 	}
 	if h, ok := c.nearHit("test.marker", start, end); ok && c.standaloneWord(h) && c.sameLine(h.Start, h.End, start, end) {
@@ -711,19 +719,44 @@ var govCtxSets = sync.OnceValue(func() []string {
 // class stands near the value on the same line ("tax file number" next to a
 // number that happens to pass the BSN test).
 func (c *ctx) otherIDLabel(class string, start, end int) bool {
-	if !strings.HasPrefix(class, "personal.gov_id.") || !c.hasHits() {
-		return false
+	if !strings.HasPrefix(class, "personal.gov_id.") && class != "payment.pan" || !c.hasHits() {
+		return false // a card-shaped number next to "identity card number" is that number
 	}
 	own := ctxSet(class)
-	for _, set := range govCtxSets() {
+	sets := govCtxSets()
+	if class == "payment.pan" {
+		sets = append(slices.Clone(sets), "ctx.govid", "ctx.taxid")
+	}
+	for _, set := range sets {
 		if set == own {
 			continue
 		}
 		for _, h := range c.hitsOf(set) {
-			if h.End <= start-contextWindow || h.Start >= end+contextWindow || !c.sameLine(h.Start, h.End, start, end) || c.genericPattern(h.Pat) {
+			if h.End <= start-contextWindow || h.Start >= end+contextWindow || !c.sameLine(h.Start, h.End, start, end) || class != "payment.pan" && c.genericPattern(h.Pat) {
 				continue
 			}
 			return true
+		}
+	}
+	return false
+}
+
+// otherIDLabelAdjacent reports whether a label of an identity document, tax
+// number or generic identifier ends right before the value ("identity card
+// number 4108..."), which names the number even when "card" also appears.
+func (c *ctx) otherIDLabelAdjacent(class string, start int) bool {
+	if !c.hasHits() {
+		return false
+	}
+	own := ctxSet(class)
+	for _, set := range append(slices.Clone(govCtxSets()), "ctx.govid", "ctx.taxid") {
+		if set == own {
+			continue
+		}
+		for _, h := range c.hitsOf(set) {
+			if h.End <= start && start-h.End <= 14 && !strings.ContainsAny(c.text[h.End:start], "0123456789,;") && c.sameLine(h.Start, h.End, start, start) {
+				return true
+			}
 		}
 	}
 	return false

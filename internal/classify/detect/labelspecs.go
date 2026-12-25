@@ -8,7 +8,7 @@ var labelSpecs = []labelSpec{
 	{class: "financial.bank_account", id: "financial.bank_account/label", title: "Bank account number", explain: "A digit string next to an account number label or column.",
 		prior: -2.4, value: `[0-9]{6,17}|[0-9]{2,4}[ -][0-9]{4,8}[ -][0-9]{2,8}|[0-9]{2}-[0-9]{2}-[0-9]{2}[ -]?[0-9]{8}`, maxLen: 22, needDigit: true},
 	{class: "financial.swift_bic", id: "financial.swift_bic/label", title: "SWIFT/BIC code", explain: "An eight or eleven character bank identifier with a valid country, next to a label.",
-		prior: -2.0, value: `[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?`, maxLen: 11, validate: validBICCountry, structure: "country code is a registered ISO 3166 code"},
+		prior: -2.0, value: `[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?`, maxLen: 11, validate: validBICCountry, structure: "country code is a registered ISO 3166 code", bare: -2.6},
 	{class: "health.mrn", id: "health.mrn/label", title: "Medical record number", explain: "A record-number-shaped code next to a medical record label or column.",
 		prior: -2.2, value: `[A-Z]{0,3}[ -]?[0-9]{5,10}|[0-9]{3,4}-[0-9]{3,6}`, maxLen: 14, needDigit: true},
 	{class: "health.member_id", id: "health.member_id/label", title: "Health plan member ID", explain: "A member-ID-shaped code next to an insurance label or column.",

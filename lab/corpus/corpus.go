@@ -172,6 +172,11 @@ func buildRecord(rng *synth.Rand, lang string, o *org, family string, it item, t
 	if rec.Spans == nil {
 		rec.Spans = []Span{}
 	}
+	var implied bool
+	rec.Spans, implied = withBundles(rec.Text, rec.Spans)
+	if implied {
+		rec.Implied = []string{"personal.identity_bundle"}
+	}
 	if rec.NegativesFor == nil {
 		rec.NegativesFor = []string{}
 	}
@@ -328,4 +333,73 @@ func Describe(w io.Writer, files []string) error {
 		fmt.Fprint(w, "\n\n")
 	}
 	return nil
+}
+
+// bundleRules are the combinations that the taxonomy calls an identifying
+// combination: fields that are ordinary alone and identify a person together.
+// Those whose parts can be recognised in a piece of text on their own are
+// labelled as spans; the others are implied for a scan of the whole document.
+var bundleRules = []struct {
+	a, b string
+	span bool
+}{
+	{"personal.name", "personal.dob", true},
+	{"personal.name", "personal.gov_id.", false},
+	{"personal.dob", "personal.gov_id.", false},
+	{"personal.dob", "personal.address", false},
+}
+
+// withBundles adds the identifying combination that the labelled values of a
+// record already make. A name and a date of birth, or a name and a national
+// identifier, that stand together in a record (a row of a table, an object of a
+// list, a few lines of a letter) are an identity bundle by the taxonomy's own
+// definition, so the labels of the parts imply it. Leaving it out of the key
+// made every such record count against the detector as a false report. Spans
+// that touch are merged into one.
+func withBundles(text string, spans []Span) ([]Span, bool) {
+	var found []Span
+	implied := false
+	for _, rule := range bundleRules {
+		for _, a := range spans {
+			if a.Class != rule.a {
+				continue
+			}
+			for _, b := range spans {
+				if !strings.HasPrefix(b.Class, rule.b) || b.Start < a.End && a.Start < b.End {
+					continue
+				}
+				lo, hi := a, b
+				if b.Start < a.Start {
+					lo, hi = b, a
+				}
+				if hi.Start-lo.End > 120 || strings.Contains(text[lo.End:hi.Start], "\n\n") {
+					continue
+				}
+				if !rule.span {
+					implied = true
+					continue
+				}
+				found = append(found, Span{Start: lo.Start, End: hi.End, Class: "personal.identity_bundle"})
+			}
+		}
+	}
+	slices.SortFunc(found, func(x, y Span) int { return x.Start - y.Start })
+	covered := func(f Span) bool {
+		return slices.ContainsFunc(spans, func(b Span) bool {
+			return b.Class == "personal.identity_bundle" && b.Start <= f.Start && b.End >= f.End
+		})
+	}
+	var out []Span
+	for _, f := range found {
+		if covered(f) {
+			continue // the record already labels this bundle
+		}
+		if n := len(out); n > 0 && f.Start <= out[n-1].End {
+			out[n-1].End = max(out[n-1].End, f.End)
+			continue
+		}
+		out = append(out, f)
+	}
+	has := slices.ContainsFunc(spans, func(b Span) bool { return b.Class == "personal.identity_bundle" }) || len(out) > 0
+	return append(spans, out...), implied && !has
 }

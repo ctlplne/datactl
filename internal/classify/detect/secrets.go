@@ -14,7 +14,7 @@ import (
 )
 
 func secretDetectors() []*detector {
-	return []*detector{tokenRefDetector(), privateKeyDetector(), providerTokenDetector(), jwtDetector(), connectionStringDetector(), passwordHashDetector(), assignedSecretDetector(), gcpDetector(), azureDetector()}
+	return []*detector{tokenRefDetector(), privateKeyDetector(), providerTokenDetector(), jwtDetector(), connectionStringDetector(), passwordHashDetector(), assignedSecretDetector(), commandSecretDetector(), gcpDetector(), azureDetector()}
 }
 
 func shannon(s string) float64 {
@@ -730,6 +730,13 @@ func assignedSecretDetector() *detector {
 			if !e.labelled {
 				return
 			}
+			// A machine secret is long and uniform. A value of up to nineteen
+			// characters that mixes letters, digits and symbols, under a key that
+			// only says "secret", is a password somebody chose.
+			asPassword := class == "credential.password"
+			if class == "credential.generic_secret" && out == class && len(v) >= 8 && len(v) < 20 && charClasses(v) >= 3 && !strings.ContainsAny(v, " ") && !placeholderValue(v) {
+				asPassword, out = true, "credential.password" //nolint:gosec // a class name, not a credential
+			}
 			if !explicit && !bareSecretShape(class, v, charClasses(v), shannon(v)) {
 				return // a bare word after a label needs a secret-looking shape
 			}
@@ -747,7 +754,7 @@ func assignedSecretDetector() *detector {
 			if class == "credential.password" && inConnectionString(t, vs) {
 				return // Password= inside a connection string belongs to the string
 			}
-			if class == "credential.password" {
+			if asPassword {
 				switch {
 				case len(v) >= 8 && cls >= 3:
 					e.pos("value_shape", "mixes letters, digits and symbols", 1.5)
@@ -1017,4 +1024,181 @@ func inConnectionString(t string, vs int) bool {
 		}
 	}
 	return false
+}
+
+// commandSecretDetector finds secrets that are given as arguments on a command
+// line, in a service command, in a URL or in an HTTP basic-auth pair, none of
+// which has a "key = value" shape for the label detectors to read:
+// "redis-server --requirepass VALUE", "mysql -p'VALUE'", "curl -u user:VALUE",
+// "https://user:VALUE@host" and "https://TOKEN@host/1". The structure names the
+// kind of argument; the value must still look like a secret.
+func commandSecretDetector() *detector {
+	return newDetector("credential.command/argument", "pattern", "Secret in a command line or URL", "A value passed to a password, secret or token option of a command, or carried in the user information of a URL.", 300, []string{"credential.password", "credential.generic_secret"}, func(c *ctx, emit func(classify.Match)) {
+		t := c.text
+		if len(t) < 8 {
+			return
+		}
+		report := func(class string, vs, ve int, why string, w float64) {
+			v := t[vs:ve]
+			if len(v) < 6 || len(v) > 200 || looksLikeCall(v) || hasProviderPrefix(v) || strings.HasPrefix(v, "http") || strings.HasPrefix(v, "/") || strings.ContainsAny(v, " \t") {
+				return
+			}
+			cls, h := charClasses(v), shannon(v)
+			e := newEv(-2.6)
+			e.labelled = true
+			e.pos("structure", why, w)
+			switch {
+			case class == "credential.password" && len(v) >= 8 && cls >= 3, class != "credential.password" && len(v) >= 20 && h >= 3.8:
+				e.pos("value_shape", "the value looks random", 1.6)
+			case len(v) >= 8 && cls >= 2 && h >= 3.0:
+				e.pos("value_shape", "the value mixes character classes", 0.8)
+			case len(v) < 8 || cls < 2:
+				e.neg("value_shape", "the value is short or plain", 1.5)
+			}
+			if placeholderValue(v) {
+				e.test("test_value", "the value is a placeholder, template reference or common default")
+				e.setState(classify.StateTest)
+			}
+			c.testFieldEv(e)
+			c.report(emit, class, vs, ve, e, 0)
+		}
+		// Options.
+		for i := 0; i+2 < len(t); i++ {
+			if t[i] != '-' || i > 0 && t[i-1] != ' ' && t[i-1] != '\t' && t[i-1] != '"' && t[i-1] != '\'' && t[i-1] != '[' && t[i-1] != ',' {
+				continue
+			}
+			j := i + 1
+			dashes := 1
+			if t[j] == '-' {
+				j++
+				dashes = 2
+			}
+			ns := j
+			for j < len(t) && (isAlnum(t[j]) || t[j] == '-' || t[j] == '_') {
+				j++
+			}
+			name := strings.ToLower(t[ns:j])
+			if name == "" {
+				continue
+			}
+			var class, why string
+			switch {
+			case dashes == 2 && optionIsSecret(name, "pass", "pwd"):
+				class, why = "credential.password", "the option \"--"+name+"\" takes a password"
+			case dashes == 2 && optionIsSecret(name, "secret", "token", "apikey", "api-key", "api_key", "auth-key", "access-key", "private-key"):
+				class, why = "credential.generic_secret", "the option \"--"+name+"\" takes a secret"
+			case dashes == 1 && name == "p" && j < len(t) && (t[j] == '\'' || t[j] == '"'):
+				class, why = "credential.password", "the password is attached to the option -p in quotes"
+			case dashes == 1 && (name == "u" || name == "user") && strings.Contains(c.s.Lower, "curl"):
+				class, why = "credential.generic_secret", "the user:secret pair of a curl user option"
+			default:
+				continue
+			}
+			var vs, ve int
+			if class == "credential.password" && dashes == 1 {
+				q := t[j]
+				vs = j + 1
+				ve = strings.IndexByte(t[vs:], q)
+				if ve < 0 {
+					continue
+				}
+				ve += vs
+			} else {
+				p := j
+				for p < len(t) && (t[p] == ' ' || t[p] == '=' || t[p] == '\t') && p-j < 3 {
+					p++
+				}
+				if p == j || p >= len(t) {
+					continue
+				}
+				if t[p] == '"' || t[p] == '\'' {
+					q := t[p]
+					vs = p + 1
+					ve = strings.IndexByte(t[vs:], q)
+					if ve < 0 {
+						continue
+					}
+					ve += vs
+				} else {
+					vs, ve = p, p
+					for ve < len(t) && t[ve] > ' ' && t[ve] != '"' && t[ve] != '\'' && t[ve] != ';' {
+						ve++
+					}
+				}
+				if strings.HasPrefix(t[vs:ve], "-") {
+					continue // the next option, not a value
+				}
+			}
+			if name == "u" || name == "user" {
+				user, rest, ok := strings.Cut(t[vs:ve], ":")
+				if !ok || user == "" {
+					continue
+				}
+				vs += len(user) + 1
+				_ = rest
+			}
+			report(class, vs, ve, why, 3.4)
+			i = max(i, ve-1)
+		}
+		// User information of a URL.
+		for from := 0; from < len(t); {
+			k := strings.Index(t[from:], "://")
+			if k < 0 {
+				break
+			}
+			a := from + k + 3
+			from = a
+			e := a
+			for e < len(t) && e-a < 300 && t[e] > ' ' && t[e] != '/' && t[e] != '"' && t[e] != '\'' && t[e] != '<' && t[e] != '>' && t[e] != '?' && t[e] != '#' {
+				e++
+			}
+			at := strings.LastIndexByte(t[a:e], '@')
+			if at <= 0 {
+				continue
+			}
+			user, pass, hasPass := strings.Cut(t[a:a+at], ":")
+			switch {
+			case hasPass && user != "":
+				sa := a + len(user) + 1
+				if scheme := urlSchemeBefore(t, a-3); connSchemes[scheme] {
+					continue // the connection string detector owns database URLs
+				}
+				report("credential.password", sa, a+at, "the user information of a URL carries a password", 3.2)
+			case !hasPass && len(user) >= 20:
+				report("credential.generic_secret", a, a+at, "a long random key stands alone in the user information of a URL", 3.0)
+			}
+			_ = pass
+		}
+	})
+}
+
+// optionIsSecret reports whether a long option name says that its value is
+// secret: it contains one of the words and is not a switch that merely refers
+// to a file, a prompt or an environment variable that holds the secret.
+func optionIsSecret(name string, words ...string) bool {
+	hit := false
+	for _, w := range words {
+		if strings.Contains(name, w) {
+			hit = true
+			break
+		}
+	}
+	if !hit {
+		return false
+	}
+	for _, suffix := range []string{"-file", "-stdin", "-prompt", "-env", "-from", "-path", "-length", "-policy", "-expiry", "-ttl", "-type", "-name", "-store", "-id", "-url", "-less", "less"} {
+		if strings.HasSuffix(name, suffix) {
+			return false
+		}
+	}
+	return !strings.HasPrefix(name, "no-") && !strings.HasPrefix(name, "ask-") && !strings.HasPrefix(name, "use-")
+}
+
+// urlSchemeBefore returns the lower-case scheme that ends at end.
+func urlSchemeBefore(t string, end int) string {
+	s := end
+	for s > 0 && end-s < 24 && (isAlnum(t[s-1]) || t[s-1] == '+' || t[s-1] == '.' || t[s-1] == '-') {
+		s--
+	}
+	return strings.ToLower(t[s:end])
 }

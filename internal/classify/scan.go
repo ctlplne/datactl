@@ -303,6 +303,10 @@ func sepKind(gap string) byte {
 		return 0
 	case 3:
 		switch gap {
+		case " / ":
+			return '/'
+		case " - ", " – ":
+			return '-'
 		case "‐", "‑", "‒", "–", "—", "−", "－":
 			return '-'
 		case "　", " ", " ", "  ", "  ":

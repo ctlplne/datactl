@@ -2,7 +2,10 @@ package detect
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ctlplne/datactl/internal/classify"
 )
@@ -99,6 +102,52 @@ func conditionDetector() *detector {
 		if !c.hasHits() {
 			return
 		}
+		// "Diagnosis: wrist fracture treated with reduction and a cast": what
+		// a diagnosis label introduces is a condition, whether or not the
+		// words are in a list.
+		labels := append(slices.Clone(c.hitsOf(ctxSet(class))), c.hitsOf("health.label")...)
+		for _, h := range labels {
+			if h.Start > 0 && isAlnum(t[h.Start-1]) {
+				continue
+			}
+			if !diagnosisLabel(c.s.Lower[h.Start:h.End]) && !c.clinicalAround(h.Start, h.End) {
+				continue
+			}
+			p := h.End
+			for p < len(t) && (t[p] == '/' || isAlnum(t[p])) {
+				p++ // "Diagnose/Verdacht:"
+			}
+			for p < len(t) && t[p] == ' ' {
+				p++
+			}
+			if p >= len(t) || t[p] != ':' && !strings.HasPrefix(t[p:], "：") {
+				continue
+			}
+			vs := p + 1
+			if t[p] != ':' {
+				vs = p + len("：")
+			}
+			for vs < len(t) && (t[vs] == ' ' || t[vs] == '\t') {
+				vs++
+			}
+			ve := vs
+			// The clause ends at the sentence, or before a bracket: a code in
+			// brackets is the ICD-10 finding's own span.
+			for ve < len(t) && ve-vs < 160 && t[ve] != '\n' && t[ve] != '\r' && t[ve] != '(' && !strings.HasPrefix(t[ve:], "（") && (t[ve] != '.' || ve+1 < len(t) && t[ve+1] != ' ' && t[ve+1] != '\n') {
+				ve++
+			}
+			for ve > vs && t[ve-1] == ' ' {
+				ve--
+			}
+			if ve-vs < 5 || strings.Count(t[vs:ve], " ") > 24 || strings.ContainsAny(t[vs:ve], "@") {
+				continue
+			}
+			e := newEv(-2.4)
+			e.pos("context_term", "a diagnosis label \""+c.s.Lower[h.Start:h.End]+"\" introduces the text", 3.0)
+			e.labelled = true
+			c.testFieldEv(e)
+			c.report(emit, class, vs, ve, e, 0.9)
+		}
 		for _, set := range []string{dictSetName("conditions"), dictSetName("medications")} {
 			for _, h := range c.hitsOf(set) {
 				e := newEv(-3.4)
@@ -132,6 +181,9 @@ func compensationDetector() *detector {
 				if c.neighborIs("personal.name", "employment.employee_id") {
 					e.pos("structure", "the record also names a person or employee", 0.6)
 				}
+				if payRange(t[a:b]) {
+					e.neg("structure", "a range of pay is what a vacancy or a pay scale offers, not what a person earns", 4.0)
+				}
 				c.testFieldEv(e)
 				c.report(emit, class, a, b, e, 0.95)
 			}
@@ -152,8 +204,114 @@ func compensationDetector() *detector {
 			if !e.labelled {
 				continue
 			}
+			if payRange(t[a:min(len(t), b+40)]) {
+				e.neg("structure", "a range of pay is what a vacancy or a pay scale offers, not what a person earns", 4.0)
+			}
 			c.testFieldEv(e)
 			c.report(emit, class, a, b, e, 0.9)
 		}
 	})
+}
+
+// diagnosisLabel reports a label that names the diagnosis, as opposed to the
+// wider "condition" or "treatment" words that also stand for things of no
+// medical kind.
+func diagnosisLabel(term string) bool {
+	for _, w := range []string{"diagnos", "diagnóstico", "diagnostic", "diagnoza", "診断", "病名", "诊断", "निदान", "تشخيص", "chief complaint", "presenting complaint", "reason for admission"} {
+		if strings.HasPrefix(term, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// clinicalAround reports clinical wording (patient, hospital, discharge) within
+// a short paragraph of the position, which decides whether a heading such as
+// "Reason:" or "Assessment:" belongs to a medical text.
+func (c *ctx) clinicalAround(start, end int) bool {
+	for _, h := range c.hitsOf("clinical.context") {
+		if h.End <= start && start-h.End <= 500 || h.Start >= end && h.Start-end <= 300 {
+			return true
+		}
+	}
+	return false
+}
+
+// rangeWords join the two ends of a range between words in the supported
+// languages; rangeMarks join them without spaces.
+var rangeWords = []string{"to ", "bis ", "und ", "and ", "à ", "et ", "a ", "y ", "e ", "tot ", "en ", "till ", "och ", "do ", "oraz ", "से ", "إلى ", "و"}
+
+// amountUnits are the currency marks and units that may follow the first
+// amount of a range.
+var amountUnits = []string{"euros", "euro", "eur", "usd", "gbp", "chf", "inr", "pln", "sek", "brl", "€", "$", "£", "¥", "₹", "zł", "kr", "万円", "万元", "円", "元", "k"}
+
+var rangeMarks = []string{"-", "–", "—", "〜", "～", "から", "至", "~"}
+
+// payRange reports that the text starts with a range of amounts ("₹14,00,000
+// to ₹18,00,000", "50000-60000", "45.000 und 55.000 €"): what a vacancy or a pay
+// scale offers, not what one person earns. Only the connector that follows the
+// first amount counts, so a postcode further on does not make a range.
+func payRange(v string) bool {
+	// The first amount: from the first digit on, digits and separators, then a
+	// currency mark or unit.
+	i := strings.IndexFunc(v, unicode.IsDigit)
+	if i < 0 || i > 24 {
+		return false
+	}
+	// Separators belong to the amount only between its digits: the comma in
+	// "£85,000, rising to £96,000" ends the first amount.
+	end := i
+	for j := i; j < len(v); {
+		r, w := utf8.DecodeRuneInString(v[j:])
+		switch {
+		case unicode.IsDigit(r):
+			end = j + w
+		case !strings.ContainsRune(".,' \u00a0\u202f", r):
+			j = len(v)
+			continue
+		}
+		j += w
+	}
+	rest := strings.TrimLeft(v[end:], " \u00a0\u202f")
+	connector := ""
+	find := func() {
+		for _, list := range [][]string{rangeMarks, rangeWords} {
+			for _, c := range list {
+				if strings.HasPrefix(rest, c) {
+					connector = c
+				}
+			}
+		}
+	}
+	find()
+	if connector == "" {
+		// Only a currency mark or unit may stand between.
+		for _, u := range amountUnits {
+			if len(rest) >= len(u) && strings.EqualFold(rest[:len(u)], u) {
+				rest = strings.TrimLeft(rest[len(u):], " \u00a0\u202f")
+				find()
+				break
+			}
+		}
+	}
+	if connector == "" {
+		return false
+	}
+	right := strings.TrimLeft(rest[len(connector):], " \u00a0\u202f")
+	r, w := utf8.DecodeRuneInString(right)
+	if right == "" || !unicode.IsDigit(r) && !strings.ContainsRune("$€£¥₹", r) {
+		return false
+	}
+	if !unicode.IsDigit(r) {
+		right = strings.TrimLeft(right[w:], " ")
+	}
+	digits := 0
+	for _, r := range right {
+		if r >= '0' && r <= '9' {
+			digits++
+		} else if !strings.ContainsRune(".,' \u00a0\u202f", r) {
+			break
+		}
+	}
+	return digits >= 3 // "and 13 weeks of leave" is no amount
 }

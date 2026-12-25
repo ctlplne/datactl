@@ -329,6 +329,9 @@ func sniffJSON(trimmed, ext string) format {
 	if trimmed[0] == '[' && !strings.ContainsRune(`{["]-0123456789tfn`, rune(next)) {
 		return fmtUnknown
 	}
+	if trimmed[0] == '[' && !jsonScalarStart(trimmed[1:]) {
+		return fmtUnknown // a log line such as "[2025-10-01 12:00:09] INFO ..." or "[node1] up"
+	}
 	// NDJSON: several complete lines that are each a JSON value.
 	if trimmed[0] == '{' {
 		lines := strings.Split(trimmed, "\n")
@@ -342,6 +345,11 @@ func sniffJSON(trimmed, ext string) format {
 				break // head may end mid-line
 			}
 			if ln[0] != '{' || !json.Valid([]byte(ln)) {
+				if ok >= 1 && !strings.ContainsRune(`{}[]",:`, rune(ln[0])) {
+					// A log: complete JSON events between lines of plain text.
+					// The line reader keeps the plain lines as text.
+					return fmtNDJSON
+				}
 				ok = 0
 				break
 			}
@@ -498,4 +506,36 @@ func looksKV(trimmed string) string {
 		return "properties"
 	}
 	return ""
+}
+
+// jsonScalarStart reports whether the text after an opening bracket can begin a
+// JSON array: for a number or a literal it must be followed by a comma or the
+// closing bracket, which a log timestamp or a "[test]" tag never is.
+func jsonScalarStart(rest string) bool {
+	rest = strings.TrimLeft(rest, " \t\r\n")
+	if rest == "" {
+		return true
+	}
+	i := 0
+	switch c := rest[0]; {
+	case c == '-' || c >= '0' && c <= '9':
+		for i < len(rest) && strings.IndexByte("-+.eE0123456789", rest[i]) >= 0 {
+			i++
+		}
+	case c == 't' || c == 'f' || c == 'n':
+		for i < len(rest) && rest[i] >= 'a' && rest[i] <= 'z' {
+			i++
+		}
+		if w := rest[:i]; w != "true" && w != "false" && w != "null" {
+			return false
+		}
+	default:
+		return true
+	}
+	if i >= len(rest) {
+		return true // the head ends inside the value
+	}
+	for ; i < len(rest) && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\r' || rest[i] == '\n'); i++ {
+	}
+	return i >= len(rest) || rest[i] == ',' || rest[i] == ']'
 }

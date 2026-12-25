@@ -278,6 +278,9 @@ func TestOracleAgainstFiles(t *testing.T) {
 		read := func(k string) []byte { return mustRead(t, filepath.Join(out, to.ID, "objects", filepath.FromSlash(k))) }
 
 		pay := readSheet(t, read("finance/payroll-export-2025-09.xlsx"))
+		if got := len(pay) - 1; got != count("finance/payroll-export-2025-09.xlsx", "personal.identity_bundle") {
+			t.Errorf("payroll rows %d, identifying combinations %d: every row names a person beside the tax identifier", got, count("finance/payroll-export-2025-09.xlsx", "personal.identity_bundle"))
+		}
 		if got := len(pay) - 1; got != count("finance/payroll-export-2025-09.xlsx", "employment.employee_id") || got != 24 {
 			t.Errorf("payroll rows %d", got)
 		}

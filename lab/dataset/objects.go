@@ -62,6 +62,9 @@ func payrollSheet(t Tenant, emps []Person, tl Tally, changed int) []byte {
 		if i == changed {
 			sal += 150000
 		}
+		// A row that names a person and gives the tax identifier is an
+		// identifying combination, one per row, whatever the columns are called.
+		tl.Add("personal.identity_bundle", e.EmpID)
 		rows = append(rows, []docfmt.Cell{docfmt.T(tl.Add("employment.employee_id", e.EmpID)), docfmt.T(tl.Add("personal.name", e.Name.Display)), docfmt.T(tl.Add("personal.email", e.Email)),
 			docfmt.T(tl.Add("financial.iban", e.IBAN)), docfmt.T(tl.Add(t.NatID, e.NatID)), docfmt.N(tl.Add("employment.compensation", itoa(sal))), docfmt.N(tl.Add("employment.compensation", itoa(e.Bonus))), docfmt.T("2025-09")})
 	}

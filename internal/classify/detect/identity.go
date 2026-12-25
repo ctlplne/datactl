@@ -611,6 +611,9 @@ func addressDetector() *detector {
 				if loc := postalRe.FindStringIndex(t[a:b]); loc != nil || containsAny(c.s.Lower[a:b], "street", "road", "avenue", "straße", "strasse", "rue ", "calle", "via ", "rua ", "straat") {
 					e.pos("structure", "contains a street type or postal code", 1.2)
 				}
+				if h, ok := c.nearHit("neg.premises", a, b); ok {
+					e.neg("negative_term", "nearby term \""+c.s.Lower[h.Start:h.End]+"\" says this is where a business can be found", 5.5)
+				}
 				c.testFieldEv(e)
 				c.report(emit, class, a, b, e, 0.95)
 			}

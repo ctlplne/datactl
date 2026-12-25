@@ -10,6 +10,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -353,7 +354,46 @@ type jframe struct {
 	path   string
 	key    string
 	hasKey bool
+	name   string   // for an array: the key it is the value of
+	idx    int      // for an array: elements begun so far
+	cols   []string // for an object: field names given by a "columns" array
+	row    bool     // an array that is one row of a columns and rows table
+	keyVal bool     // the current key of an object reads as a person name
 }
+
+// titleCaseKey reports a key written as two to four capitalised words and
+// nothing else, such as "Anna Berger": an object whose keys look like this is
+// a map from a person or a title to a record, and the key is content.
+func titleCaseKey(k string) bool {
+	if len(k) < 5 || len(k) > 60 {
+		return false
+	}
+	words := 0
+	for _, w := range strings.Split(k, " ") {
+		r, n := utf8.DecodeRuneInString(w)
+		if n == 0 || !unicode.IsUpper(r) || len([]rune(w)) < 2 {
+			return false
+		}
+		for _, c := range w[n:] {
+			if !unicode.IsLetter(c) && !unicode.IsMark(c) && c != '\'' && c != '-' {
+				return false
+			}
+		}
+		words++
+	}
+	return words >= 2 && words <= 4
+}
+
+// jsonColumnKeys and jsonRowKeys name the two halves of a table that is
+// written as {"columns": [...], "rows": [[...], ...]}, a common shape for
+// exports from reporting and ticketing tools. The names decide nothing about
+// what a value is; they only tell the parser to read each row by column so that
+// a column is judged as a column.
+var jsonColumnKeys = map[string]bool{"columns": true, "headers": true, "header": true, "fields": true, "cols": true, "column_names": true, "keys": true}
+var jsonRowKeys = map[string]bool{"rows": true, "data": true, "records": true, "values": true, "items": true, "entries": true}
+
+// maxJSONColumns bounds the header names kept for one table.
+const maxJSONColumns = 256
 
 // jsonWalker flattens one stream of JSON values into field segments.
 type jsonWalker struct {
@@ -386,6 +426,9 @@ func (w *jsonWalker) valuePath() string {
 // beginValue assigns records: each element of a top-level array, each top
 // level object and each NDJSON line is one record.
 func (w *jsonWalker) beginValue() {
+	if n := len(w.stack); n > 0 && !w.stack[n-1].obj {
+		w.stack[n-1].idx++
+	}
 	switch {
 	case len(w.stack) == 0:
 		w.rec = w.r.nextRecord()
@@ -397,6 +440,32 @@ func (w *jsonWalker) beginValue() {
 }
 
 func (w *jsonWalker) scalar(text string) error {
+	if n := len(w.stack); n >= 2 && w.stack[0].obj && !w.stack[n-1].obj {
+		top, head := &w.stack[n-1], &w.stack[0]
+		switch {
+		case top.row && n == 3 && len(head.cols) > 0:
+			// A cell of a row: its column name stands in for the key.
+			if strings.TrimSpace(text) == "" {
+				return nil
+			}
+			field := "column_" + strconv.Itoa(top.idx)
+			if top.idx >= 1 && top.idx <= len(head.cols) {
+				field = head.cols[top.idx-1]
+			}
+			return w.r.emit(Segment{Kind: KindCell, Field: field, Text: text,
+				Record: w.rec, Loc: Location{Part: w.part, Row: w.row, Line: w.line}})
+		case n == 2 && jsonColumnKeys[top.name] && len(head.cols) < maxJSONColumns:
+			if _, isData := fieldKey(text); !isData && strings.TrimSpace(text) != "" {
+				k := normalizeKey(text)
+				if k == "" {
+					k = "column_" + strconv.Itoa(len(head.cols)+1)
+				}
+				head.cols = append(head.cols, k)
+				return w.r.emit(Segment{Kind: KindHeader, Field: k, Text: text,
+					Loc: Location{Part: w.part, Line: w.line}})
+			}
+		}
+	}
 	return w.r.emit(Segment{Kind: KindField, Field: w.valuePath(), Text: text,
 		Record: w.rec, Loc: Location{Part: w.part, Row: w.row, Line: w.line}})
 }
@@ -444,6 +513,7 @@ func (w *jsonWalker) walk(dec *json.Decoder, single bool) error {
 				}
 				s, _ := tok.(string)
 				f.key, f.hasKey = s, true
+				f.keyVal = len(w.stack) == 1 && titleCaseKey(s)
 				if _, isData := fieldKey(s); isData {
 					if err := w.scalar(s); err != nil {
 						return err
@@ -465,7 +535,31 @@ func (w *jsonWalker) walk(dec *json.Decoder, single bool) error {
 					w.skip = 1
 					continue
 				}
-				w.stack = append(w.stack, jframe{obj: v == '{', path: w.valuePath()})
+				fr := jframe{obj: v == '{', path: w.valuePath()}
+				if n := len(w.stack); n > 0 {
+					top := &w.stack[n-1]
+					if top.obj {
+						fr.name = normalizeKey(top.key)
+						if top.keyVal && v == '{' {
+							// A record filed under a person's name: the name is a
+							// value of the record, not part of the path of its fields.
+							fr.path = joinPath(top.path, anyKey)
+							w.rec = w.r.nextRecord()
+							w.row++
+							if err := w.r.emit(Segment{Kind: KindField, Field: fr.path, Text: top.key,
+								Record: w.rec, Loc: Location{Part: w.part, Row: w.row, Line: w.line}}); err != nil {
+								return err
+							}
+						}
+					} else if n == 2 && w.stack[0].obj {
+						// An element of a list under a top-level key is a
+						// record of its own, as an element of a top-level list.
+						w.rec = w.r.nextRecord()
+						w.row++
+						fr.row = v == '[' && jsonRowKeys[top.name] && len(w.stack[0].cols) > 0
+					}
+				}
+				w.stack = append(w.stack, fr)
 				if len(w.stack) > 1 {
 					// the value consumed the parent's key
 					w.stack[len(w.stack)-2].hasKey = false
@@ -561,6 +655,20 @@ func (r *run) parseNDJSON(rd io.Reader) error {
 				r.degrade("line_too_long", fmt.Sprintf("line %d", line), "a line exceeded the limit and was skipped")
 			case len(trimmed) > 0:
 				rows++
+				if !json.Valid(trimmed) {
+					// Application logs mix JSON events with plain lines; a line
+					// that is not JSON is read as text rather than lost.
+					// A line that opens like an event and does not parse is a broken
+					// event: it is still read as text, and the result says so.
+					if (trimmed[0] == '{' || bytes.HasPrefix(trimmed, []byte("[{")) || bytes.HasPrefix(trimmed, []byte(`["`))) && !bad {
+						r.degrade("malformed_json", fmt.Sprintf("line %d", line), "a line could not be parsed")
+						bad = true
+					}
+					if err := r.emit(Segment{Kind: KindText, Text: string(trimmed), Loc: Location{Part: "body", Line: line}}); err != nil {
+						return err
+					}
+					continue
+				}
 				dec := json.NewDecoder(bytes.NewReader(trimmed))
 				dec.UseNumber()
 				w := r.newJSONWalker(line)
@@ -732,7 +840,10 @@ func (r *run) parseKV(rd io.Reader, flavour string) error {
 			}
 		}
 		if idx <= 0 {
-			if err := emitKV("line", t, line); err != nil {
+			// A line without an assignment (a router command, a directive)
+			// is text. Calling it a field named "line" would make the lines
+			// of the file one column in which a single password is rare.
+			if err := r.emit(Segment{Kind: KindText, Text: t, Loc: Location{Part: "body", Line: line}}); err != nil {
 				return err
 			}
 			continue

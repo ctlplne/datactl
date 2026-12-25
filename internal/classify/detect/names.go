@@ -164,6 +164,9 @@ func (c *ctx) nameCands() []nameCand {
 	}
 	// Label and salutation led names.
 	for _, h := range c.hitsOf(ctxSet(class)) {
+		if c.chatSpeaker(h.Start, h.End) {
+			continue
+		}
 		p := skipSep(h.End)
 		if p == h.End && wordAt(t, h.End) && h.End < len(t) && t[h.End] < 0x80 {
 			continue
@@ -364,10 +367,18 @@ func nameRun(c *ctx, emit func(classify.Match)) {
 		if len(words) >= 2 {
 			e.pos("format", "two or more words", 0.4)
 		}
-		c.fieldEv(e, class, false)
+		if cd.record || c.in.Field == "" || !restIsProse(t, cd.start, cd.end) {
+			c.fieldEv(e, class, false)
+		}
 		if (cd.record || c.in.Field != "") && c.productContext() {
 			e.neg("structure", "the table holds products (SKU, price, stock): a bare name is a product name", 3.8)
 			e.labelled = false
+		}
+		if !cd.record && !cd.adj && cd.form == "" && c.in.Field != "" && restIsProse(t, cd.start, cd.end) {
+			e.neg("structure", "a cell that holds a name followed by common words names an item, not a person", 3.0)
+		}
+		if !cd.record && !cd.adj && cd.form == "" && c.productText(cd.start) {
+			e.neg("structure", "the text around the name lists products (SKU, price, stock)", 3.4)
 		}
 		c.ctxEv(e, class, cd.start, cd.end)
 		if !e.labelled && !cd.title && !nd.first[strings.ToLower(words[0])] {
@@ -538,4 +549,65 @@ func (c *ctx) productContext() bool {
 		}
 	}
 	return n >= 2
+}
+
+// chatSpeaker reports that the term is the speaker of a chat line, such as
+// "[10:02] Customer: ...": it names who talks, and what follows is a message.
+func (c *ctx) chatSpeaker(start, end int) bool {
+	t := c.text
+	if end >= len(t) || t[end] != ':' && !strings.HasPrefix(t[end:], "：") {
+		return false
+	}
+	ls, _ := c.lineOf(start)
+	pre := strings.TrimSpace(t[ls:start])
+	if len(pre) < 5 || len(pre) > 12 || pre[0] != '[' && pre[0] != '(' && (pre[0] < '0' || pre[0] > '9') {
+		return false
+	}
+	digits, colons := 0, 0
+	for i := 0; i < len(pre); i++ {
+		switch ch := pre[i]; {
+		case ch >= '0' && ch <= '9':
+			digits++
+		case ch == ':':
+			colons++
+		case ch == '[' || ch == ']' || ch == '(' || ch == ')' || ch == ' ':
+		default:
+			return false
+		}
+	}
+	return colons >= 1 && digits >= 3
+}
+
+// restIsProse reports that the text around a name candidate in a cell holds a
+// lower-case word of four letters or more: the cell is a product name, a
+// sentence or a note, so the name of its column says nothing about the
+// candidate ("Clara Bell bookcase" in a column called name).
+func restIsProse(t string, start, end int) bool {
+	for _, part := range [2]string{t[:start], t[end:]} {
+		for _, w := range strings.FieldsFunc(part, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) }) {
+			r, _ := utf8.DecodeRuneInString(w)
+			if unicode.IsLower(r) && utf8.RuneCountInString(w) >= 4 && !nameParticles[w] && !surnameParticles[w] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// productText reports that at least two words of a product listing (SKU,
+// price, stock) stand within a few hundred bytes of the position: a table that
+// reached the detectors as one block of text, as HTML and PDF tables do. Only
+// the tokens near the position are read.
+func (c *ctx) productText(pos int) bool {
+	toks := c.s.Tokens
+	lo, _ := slices.BinarySearchFunc(toks, pos-400, func(tk classify.Token, p int) int { return tk.Start - p })
+	n := 0
+	for i := lo; i < len(toks) && toks[i].Start <= pos+400; i++ {
+		if tk := toks[i]; tk.Len() >= 3 && tk.Len() <= 14 && productNeighbors[c.s.Lower[tk.Start:tk.End]] {
+			if n++; n >= 2 {
+				return true
+			}
+		}
+	}
+	return false
 }

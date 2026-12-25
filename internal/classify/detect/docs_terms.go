@@ -28,3 +28,29 @@ var negNumericExtra = termDef{"neg.numeric", "reference|référence|referencia|r
 var negGeoTerm = termDef{"neg.geo", "warehouse|depot|distribution centre|distribution center|office|branch|store|factory|plant|headquarters|data centre|data center|site coordinates|" +
 	"lager|lagerhaus|büro|filiale|werk|zentrale|standort des lagers|entrepôt|dépôt|bureau|succursale|usine|siège|almacén|depósito|oficina|sucursal|fábrica|sede|magazzino|deposito|ufficio|filiale|stabilimento|armazém|depósito|escritório|filial|fábrica|magazijn|depot|kantoor|filiaal|fabriek|lager|kontor|filial|fabrik|magazyn|biuro|oddział|fabryka|" +
 	"倉庫|営業所|支店|工場|オフィス|仓库|办公室|分公司|工厂|总部|गोदाम|कार्यालय|शाखा|कारखाना"}
+
+// negPremisesTerm marks the address and the telephone of a business place:
+// where to find an office, its switchboard, its opening hours. Such details are
+// published on purpose and belong to the company, not to a person.
+var negPremisesTerm = termDef{"neg.premises", "visiting address|visitor address|visitors address|office address|head office|headquarters|registered office|our office|main office|switchboard|opening hours|how to find us|find us|directions to|getting here|where to find us|" +
+	"besuchsadresse|besucheradresse|hauptsitz|firmensitz|zentrale|anfahrt|so finden sie uns|öffnungszeiten|empfang|geschäftsstelle|" +
+	"adresse de visite|siège social|standard téléphonique|standard|accueil|horaires d'ouverture|comment nous trouver|nous trouver|" +
+	"dirección de visita|sede central|oficina principal|centralita|recepción|horario de apertura|cómo llegar|como llegar|dónde estamos|" +
+	"indirizzo di visita|sede centrale|sede legale|centralino|orari di apertura|come raggiungerci|dove siamo|" +
+	"endereço de visita|central telefónica|central telefônica|recepção|horário de funcionamento|onde estamos|" +
+	"bezoekadres|hoofdkantoor|centrale|receptie|openingstijden|routebeschrijving|waar vindt u ons|" +
+	"besöksadress|huvudkontor|växel|telefonväxel|öppettider|hitta hit|hitta till oss|" +
+	"adres odwiedzin|siedziba|centrala|recepcja|godziny otwarcia|dojazd|jak do nas trafić|" +
+	"訪問先|来訪|本社所在地|本社|代表電話|受付|営業時間|アクセス|" +
+	"来访地址|公司地址|办公地址|总机|前台|营业时间|交通指南|如何到达|" +
+	"कार्यालय का पता|मुख्यालय|स्वागत कक्ष|खुलने का समय|हमसे मिलें|" +
+	"عنوان الزيارة|المقر الرئيسي|مكتب الاستقبال|ساعات العمل|كيفية الوصول"}
+
+// healthLabelTerm lists the headings under which a clinical document states why
+// the person was seen: the diagnosis, the reason for referral, the assessment.
+// They also head business reports, so they count only in a document that is
+// clinical by its other words.
+var healthLabelTerm = termDef{"health.label", "reason for admission|reason for referral|reason for visit|presenting complaint|chief complaint|assessment|impression|" +
+	"motivo|motivo de consulta|motivo da consulta|motivo de internação|motivo del ricovero|motif|motif de consultation|conclusion|valutazione|" +
+	"beurteilung|aufnahmegrund|überweisungsgrund|befund|reden van verwijzing|beoordeling|bedömning|orsak|remissorsak|powód skierowania|wniosek|rozpoznanie|" +
+	"主訴|所見|诊断结论|主诉|शिकायत|سبب الزيارة"}

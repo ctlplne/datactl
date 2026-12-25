@@ -114,6 +114,8 @@ func TestBundleEvidence(t *testing.T) {
 		{"name dob", map[string]float64{"personal.name": 0.9, "personal.dob": 0.9}, 0.8, 0.97},
 		{"name and weak dob", map[string]float64{"personal.name": 0.9, "personal.dob": 0.35}, 0.2, 0.7},
 		{"name gov id", map[string]float64{"personal.name": 0.8, "personal.gov_id.us_ssn": 0.9}, 0.8, 1},
+		{"weak name and weak identifier", map[string]float64{"personal.name": 0.4, "personal.gov_id.ch_ahv": 0.4}, 0, 0},
+		{"sure name and weak identifier", map[string]float64{"personal.name": 0.9, "personal.gov_id.ch_ahv": 0.4}, 0, 0},
 		{"name only", map[string]float64{"personal.name": 0.9}, 0, 0},
 		{"address only", map[string]float64{"personal.address": 0.9, "personal.age": 0.9}, 0, 0},
 		{"below component floor", map[string]float64{"personal.name": 0.1, "personal.dob": 0.1}, 0, 0},

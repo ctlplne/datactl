@@ -272,3 +272,45 @@ func TestNoSecretShapedLiteralsInSource(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A record that holds a name and a date of birth, or a name and a national
+// number, holds an identifying combination, and the key says so once.
+func TestIdentifyingCombinationsAreLabelled(t *testing.T) {
+	text := "order,customer,dob,ssn\nA1,Anna Berger,1980-01-02,123456789\n\nB2,Ben Okafor,,987654321\n"
+	at := func(v string) Span {
+		i := strings.Index(text, v)
+		return Span{Start: i, End: i + len(v)}
+	}
+	mk := func(class, v string) Span { s := at(v); s.Class = class; return s }
+	spans := []Span{mk("personal.name", "Anna Berger"), mk("personal.dob", "1980-01-02"), mk("personal.gov_id.us_ssn", "123456789"), mk("personal.name", "Ben Okafor"), mk("personal.gov_id.us_ssn", "987654321")}
+	got, implied := withBundles(text, spans)
+	var bundles []Span
+	for _, s := range got {
+		if s.Class == "personal.identity_bundle" {
+			bundles = append(bundles, s)
+		}
+	}
+	if len(bundles) != 1 || text[bundles[0].Start:bundles[0].End] != "Anna Berger,1980-01-02" {
+		t.Errorf("name and date of birth: %v", bundles)
+	}
+	if implied {
+		t.Error("a record with a labelled bundle span needs no implied class")
+	}
+	// The name beside a bare number counts for a scan of the whole document.
+	_, implied = withBundles(text, spans[3:])
+	if !implied {
+		t.Error("a name beside a national number is implied")
+	}
+	// Two paragraphs apart is not one record, and a lone name is no bundle.
+	if _, implied = withBundles(text, []Span{mk("personal.name", "Anna Berger"), mk("personal.gov_id.us_ssn", "987654321")}); implied {
+		t.Error("values separated by a blank line are not one record")
+	}
+	if got, implied = withBundles(text, spans[:1]); implied || len(got) != 1 {
+		t.Error("a name alone is not a bundle")
+	}
+	// A labelled bundle is not labelled twice.
+	both := append([]Span{{Start: at("Anna Berger").Start, End: at("1980-01-02").End, Class: "personal.identity_bundle"}}, spans[:2]...)
+	if got, _ = withBundles(text, both); len(got) != 3 {
+		t.Errorf("the bundle was labelled twice: %v", got)
+	}
+}

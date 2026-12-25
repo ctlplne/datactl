@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ctlplne/datactl/internal/classify"
 )
 
 // Forms in which people write names without a label: with a surname particle
@@ -54,6 +56,9 @@ func (c *ctx) formCands(put func(nameCand)) {
 	c.initialNames(nd, emit)
 	c.reversedNames(nd, emit)
 	c.listNames(nd, emit)
+	c.introducedNames(nd, emit)
+	c.labelledPairs(nd, emit)
+	c.describedNames(nd, emit)
 	c.headerlessCell(nd, emit)
 	c.replyHeaderNames(emit)
 	c.spacedCJKNames(nd, emit)
@@ -126,7 +131,21 @@ func (c *ctx) particleNames(nd nameDicts, emit func(formCand)) {
 				end, _ = nameRunAt(t, toks[k].Start, 1)
 			}
 		}
-		emit(formCand{start, end, "a surname particle joins capitalised words", 3.4})
+		// German nouns are capitalised too ("Route der Pride-Parade"), so a
+		// particle alone is weak evidence when no word is a known name.
+		known := false
+		for _, tkn := range []classify.Token{toks[i-1], toks[k]} {
+			w := low[tkn.Start:tkn.End]
+			known = known || nd.first[w] || nd.last[w]
+		}
+		if start != prev.Start {
+			known = true
+		}
+		weight := 3.4
+		if !known {
+			weight = 1.4
+		}
+		emit(formCand{start, end, "a surname particle joins capitalised words", weight})
 		i = k
 	}
 }
@@ -552,17 +571,24 @@ func (c *ctx) replyHeaderNames(emit func(formCand)) {
 			}
 			if end, w := nameRunAt(t, p, 4); w >= 1 && end > p && !nonNameWords[strings.ToLower(t[p:end])] && end < len(t) && (t[end] == ':' || strings.HasPrefix(t[end:], "：")) {
 				emit(formCand{p, end, "the name in the header of a quoted reply", 3.2})
+				continue
 			}
-			continue
+			// "Anna Berger schrieb am 05.12.2023:" puts the name first.
+			if _, le := c.lineOf(h.Start); le-h.End > 48 || !strings.HasSuffix(strings.TrimRight(t[h.End:le], " \t\r"), ":") {
+				continue
+			}
 		}
 		// A verb of writing closes the header only with a colon or at the end
 		// of the line; "he wrote a book" is no header.
-		if q := h.End; !isCJKRune([]rune(term)[0]) && !strings.HasPrefix(term, "ने") {
+		if q := h.End; !after && !isCJKRune([]rune(term)[0]) && !strings.HasPrefix(term, "ने") {
 			for q < len(t) && t[q] == ' ' {
 				q++
 			}
 			if q < len(t) && t[q] != ':' && t[q] != '\n' && !strings.HasPrefix(t[q:], "：") && !strings.HasSuffix(term, ":") {
-				continue
+				// "Anna Berger wrote on 21/12/2025:" closes the header later.
+				if _, le := c.lineOf(h.Start); le-q > 48 || !strings.HasSuffix(strings.TrimRight(t[q:le], " \t\r"), ":") {
+					continue
+				}
 			}
 		}
 		ls, _ := c.lineOf(h.Start)
@@ -670,4 +696,117 @@ func arabicPersonName(s string) bool {
 		}
 	}
 	return arabicFirstNames[words[0]] || strings.HasPrefix(words[len(words)-1], "ال") && len([]rune(words[len(words)-1])) >= 4
+}
+
+// personCues are the words that introduce a person in a sentence, a comment or
+// a log line in the languages the product supports: "contact Anna Berger",
+// "kept by Anna Berger", "für Anna Berger", "par Anna Berger". They say little
+// alone, so the form needs a given name from the dictionary after the cue.
+var personCues = toSet("by", "for", "to", "from", "with", "contact", "attn", "owner", "cc", "bcc", "via", "notify", "contacted", "assigned",
+	"von", "für", "fur", "an", "mit", "durch", "bei", "kontakt", "ansprechpartner", "rückruf", "frau", "herr",
+	"par", "pour", "avec", "contactez", "chez", "à",
+	"por", "para", "con", "contacto", "contactar",
+	"da", "contatto", "contatta", "presso",
+	"com", "contato", "falar",
+	"door", "voor", "bij",
+	"av", "för", "till", "med", "hos",
+	"przez", "dla",
+	// Roles that stand before the person they name.
+	"patient", "patiënt", "paziente", "pacjent", "paciente", "pacient", "patientin", "pt", "employee", "beschäftigte", "beschäftigter", "mitarbeiter", "mitarbeiterin", "medewerker", "employé", "employée", "empleado", "empleada", "dipendente", "funcionário", "funcionária", "pracownik", "anställd",
+	"tenant", "landlord", "mieter", "mieterin", "vermieter", "vermieterin", "locataire", "bailleur", "inquilino", "arrendatario", "huurder", "verhuurder", "hyresgäst", "hyresvärd", "najemca", "wynajmujący",
+	"supplier", "vendor", "contractor", "customer", "client", "applicant", "student", "driver", "lieferant", "auftragnehmer", "auftraggeber", "kunde", "kundin", "fournisseur", "client", "cliente", "proveedor", "fornecedor", "fornitore", "leverancier", "klant", "leverantör", "kund", "dostawca", "klient",
+	"sender", "recipient", "payee", "beneficiary", "holder", "owner", "manager", "director", "advisor", "adviser", "presenter", "speaker", "author", "reporter", "assignee", "requester", "mr", "mrs", "ms", "dr", "prof", "sr", "sra", "sig", "mme", "dhr", "mevr",
+	"empfänger", "absender", "begünstigter", "inhaber", "berater", "referent", "destinataire", "expéditeur", "bénéficiaire", "titulaire", "conseiller", "destinatario", "remitente", "beneficiario", "titular", "asesor", "mittente", "beneficiario", "intestatario", "consulente", "destinatário", "remetente", "beneficiário", "titular", "consultor", "ontvanger", "afzender", "begunstigde", "houder", "adviseur", "mottagare", "avsändare", "förmånstagare", "innehavare", "rådgivare", "odbiorca", "nadawca", "beneficjent", "właściciel", "doradca")
+
+// introducedNames finds a dictionary given name and a capitalised word after a
+// cue word, as in "set up by Thomas Winslow" or "generated for Anna Berger".
+func (c *ctx) introducedNames(nd nameDicts, emit func(formCand)) {
+	t, low := c.text, c.s.Lower
+	toks := c.s.Tokens
+	for i := 1; i+1 < len(toks); i++ {
+		tk, next, prev := toks[i], toks[i+1], toks[i-1]
+		if tk.Digits > 0 || next.Digits > 0 || next.Start != tk.End+1 || t[tk.End] != ' ' || !isCapWord(t, tk.Start, tk.End) || !isCapWord(t, next.Start, next.End) || !nd.first[low[tk.Start:tk.End]] {
+			continue
+		}
+		if !personCues[low[prev.Start:prev.End]] || prev.Digits > 0 {
+			// "Patient/in Anna Berger", "Beschäftigte/r Anna Berger"
+			if i < 2 || prev.Len() > 2 || prev.Start < 2 || t[prev.Start-1] != '/' || !personCues[low[toks[i-2].Start:toks[i-2].End]] {
+				continue
+			}
+		}
+		if gap := t[prev.End:tk.Start]; gap != " " && gap != ": " && gap != ":" {
+			continue
+		}
+		if sw := low[next.Start:next.End]; notNameLead[sw] || nonNameWords[sw] || businessWords[sw] || calendarWords[sw] {
+			continue
+		}
+		end, _ := nameRunAt(t, tk.Start, 3)
+		emit(formCand{tk.Start, end, "a given name and a family name follow a word that introduces a person", 2.2})
+	}
+}
+
+// labelledPairs finds "Label: Given Family" where the label is any short
+// phrase: forms, slides and notes name the person after a heading in every
+// language, and the heading is rarely one the lexicons list ("Presenter:",
+// "Mottagare:", "Facturé à :"). The name itself must be a dictionary given name
+// and a capitalised word, and must end the line or the clause.
+func (c *ctx) labelledPairs(nd nameDicts, emit func(formCand)) {
+	t, low := c.text, c.s.Lower
+	toks := c.s.Tokens
+	for i := 1; i+1 < len(toks); i++ {
+		tk, next := toks[i], toks[i+1]
+		if tk.Digits > 0 || next.Digits > 0 || next.Start != tk.End+1 || t[tk.End] != ' ' || !isCapWord(t, tk.Start, tk.End) || !isCapWord(t, next.Start, next.End) || !nd.first[low[tk.Start:tk.End]] {
+			continue
+		}
+		gap := t[toks[i-1].End:tk.Start]
+		if gap != ": " && gap != " : " && gap != ":" && gap != "：" {
+			continue
+		}
+		// The label: at most three words from the start of its line or clause.
+		ls, _ := c.lineOf(toks[i-1].Start)
+		label := strings.TrimSpace(t[ls:toks[i-1].End])
+		if label == "" || len(label) > 40 || strings.Count(label, " ") > 2 || strings.ContainsAny(label, "0123456789.,;:()@/") {
+			continue
+		}
+		if sw := low[next.Start:next.End]; notNameLead[sw] || nonNameWords[sw] || businessWords[sw] || calendarWords[sw] {
+			continue
+		}
+		end, _ := nameRunAt(t, tk.Start, 3)
+		if end < len(t) && strings.IndexByte(",;(.)\n\r\t", t[end]) < 0 && !strings.HasPrefix(t[end:], " - ") && !strings.HasPrefix(t[end:], " /") {
+			continue
+		}
+		emit(formCand{tk.Start, end, "a given name and a family name follow a label", 2.4})
+	}
+}
+
+// afterCues are the words that follow a person's name in a description: where
+// the person lives, when they were born, what they are ("Anna Berger, wohnhaft
+// in Dresden", "Ben Okafor (born 1980)").
+var afterCues = toSet("residing", "resident", "domiciled", "born", "aged", "employed", "né", "née", "nato", "nata", "nacido", "nacida", "nascido", "nascida", "geboren", "geb", "geb.", "gebo", "wohnhaft", "wonende", "woonachtig", "bosatt", "boende", "född", "zamieszkały", "zamieszkała", "urodzony", "urodzona", "résidant", "domicilié", "domiciliée", "demeurant", "residente", "domiciliado", "domiciliada", "residente", "beschäftigt", "arbeitnehmer", "mieter", "mieterin", "tenant", "customer", "client", "patient", "employee", "kunde", "cliente", "klant", "kund", "klient")
+
+// describedNames finds a dictionary given name and a capitalised word that a
+// comma or a bracket and a describing word follow.
+func (c *ctx) describedNames(nd nameDicts, emit func(formCand)) {
+	t, low := c.text, c.s.Lower
+	toks := c.s.Tokens
+	for i := 0; i+2 < len(toks); i++ {
+		tk, next, after := toks[i], toks[i+1], toks[i+2]
+		if tk.Digits > 0 || next.Digits > 0 || next.Start != tk.End+1 || t[tk.End] != ' ' || !isCapWord(t, tk.Start, tk.End) || !isCapWord(t, next.Start, next.End) || !nd.first[low[tk.Start:tk.End]] {
+			continue
+		}
+		gap := t[next.End:after.Start]
+		if gap != ", " && gap != " (" && gap != " " {
+			continue
+		}
+		if gap == " " && !afterCues[low[after.Start:after.End]] {
+			continue
+		}
+		if !afterCues[low[after.Start:after.End]] {
+			continue
+		}
+		if sw := low[next.Start:next.End]; notNameLead[sw] || nonNameWords[sw] || businessWords[sw] || calendarWords[sw] {
+			continue
+		}
+		emit(formCand{tk.Start, next.End, "a given name and a family name are followed by a word that describes the person", 2.4})
+	}
 }

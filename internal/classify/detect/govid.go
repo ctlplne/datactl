@@ -153,6 +153,10 @@ var digitIDSpecs = []digitIDSpec{
 		ns: []int{15}, shapes: [][]int{{2, 6, 6, 1}, {6, 2, 6, 1}, {8, 6, 1}}, seps: " -./", priorBare: priorBareDigits - 0.5, check: luhn, checkName: "IMEI Luhn check", mod: 10, wideChars: 18},
 }
 
+// rememberFrom is the text length from which an identity-number detector keeps
+// its matches for the bundle detector.
+const rememberFrom = 256
+
 func govIDDetectors() []*detector {
 	var out []*detector
 	for _, sp := range digitIDSpecs {
@@ -171,6 +175,20 @@ func govIDDetectors() []*detector {
 		d := labelledDetector(sp)
 		d.info.Locales = sp.locales
 		out = append(out, d)
+	}
+	// The identity-number detectors are also read by the bundle detector, so
+	// each remembers its matches for the text instead of running twice.
+	// In a cell or a short line, running twice costs less than the map that
+	// would remember the answer, and most cells have no name to combine.
+	for _, d := range out {
+		run, remember := d.run, cachedRun(d.info.ID, d.run)
+		d.run = func(c *ctx, emit func(classify.Match)) {
+			if len(c.text) < rememberFrom {
+				run(c, emit)
+				return
+			}
+			remember(c, emit)
+		}
 	}
 	return out
 }

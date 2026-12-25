@@ -26,6 +26,7 @@ type CorpusRecord struct {
 	Field        string       `json:"field"`
 	Spans        []CorpusSpan `json:"spans"`
 	NegativesFor []string     `json:"negatives_for"`
+	Implied      []string     `json:"implied,omitempty"` // expected from the whole document, not from one piece of text
 	Environment  string       `json:"environment"`
 }
 
@@ -107,7 +108,7 @@ func Measure(ctx context.Context, eng *classify.Engine, corpus io.Reader, mode s
 				}
 			}
 			for _, m := range found {
-				if !slices.ContainsFunc(r.Spans, func(s CorpusSpan) bool { return m.Class == s.Class && m.Start < s.End && s.Start < m.End }) {
+				if !slices.ContainsFunc(r.Spans, func(s CorpusSpan) bool { return m.Class == s.Class && m.Start < s.End && s.Start < m.End }) && !slices.Contains(r.Implied, m.Class) {
 					get(m.Class).fp++
 					note(acc.Extras, m.Class, r.ID)
 				}
@@ -130,6 +131,9 @@ func Measure(ctx context.Context, eng *classify.Engine, corpus io.Reader, mode s
 			want := map[string]bool{}
 			for _, s := range r.Spans {
 				want[s.Class] = true
+			}
+			for _, c := range r.Implied {
+				want[c] = true
 			}
 			for c := range want {
 				x := get(c)

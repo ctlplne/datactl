@@ -142,7 +142,20 @@ func resolve(ms []Match) []Match {
 	})
 	var kept []Match
 	for _, m := range ms {
-		clash := slices.ContainsFunc(kept, func(k Match) bool { return m.Start < k.End && k.Start < m.End })
+		clash := slices.ContainsFunc(kept, func(k Match) bool {
+			if m.Start >= k.End || k.Start >= m.End {
+				return false
+			}
+			// A sentence or a field value that holds a stronger value of another
+			// class (a medication line that ends in a telephone number) describes
+			// more than that value does; they are not rivals for the same text.
+			if m.Class == k.Class {
+				return true
+			}
+			mInK := k.Start <= m.Start && m.End <= k.End && k.End-k.Start >= m.End-m.Start+24
+			kInM := m.Start <= k.Start && k.End <= m.End && m.End-m.Start >= k.End-k.Start+24
+			return !mInK && !kInM
+		})
 		if !clash {
 			kept = append(kept, m)
 		}
@@ -328,6 +341,8 @@ type aggregate struct {
 	matched   int64 // values with at least one match, for ratios
 	maxConf   float64
 	sumLogit  float64
+	sumSure   float64 // the same for matches of at least weakMatch
+	nSure     int64
 	named     bool // field name supports the class
 	states    map[State]int64
 	signals   map[string]*signalStats
@@ -338,8 +353,14 @@ type aggregate struct {
 	document  bool
 	shared    bool          // the value shape is shared with common non-sensitive codes: no consistency bonus
 	strong    bool          // the field name says outright what the values are
+	cued      bool          // a label in the text itself directly precedes a value: the column does not decide
+	embedded  int64         // matches that are a small part of a longer text: a note, not a value of a column
 	digits    map[int]int64 // matched values that are only digits, by number of digits
 }
+
+// weakMatch is the confidence below which a match is a guess that the average
+// of a free text ignores.
+const weakMatch = 0.3
 
 // strongName is the weight from which a field name settles the question.
 const strongName = 3.0
@@ -430,6 +451,9 @@ func (in *Inspection) Segment(s parse.Segment) {
 	for _, m := range append(resolve(spans), dedupeWhole(whole)...) {
 		a := aggOf(m.Class)
 		a.add(m, s.Text[m.Start:m.End], s.Loc)
+		if (m.End-m.Start)*10 < len(s.Text)*6 && len(s.Text) > 40 {
+			a.embedded++
+		}
 		if !seen[m.Class] {
 			seen[m.Class] = true
 			a.matched++
@@ -437,7 +461,9 @@ func (in *Inspection) Segment(s parse.Segment) {
 		if m.Start == 0 && m.End == len(s.Text) && !structured {
 			a.document = true
 		}
-		if s.Record != 0 && in.eng.opt.Bundle != nil {
+		if s.Record != 0 && in.eng.opt.Bundle != nil && !slices.Contains(Harmless, m.State) {
+			// A placeholder, a masked or a tokenised value identifies nobody, so
+			// a fixture row of invented values is not a bundle.
 			in.noteRecord(s.Record, m.Class, m.Confidence)
 		}
 	}
@@ -451,6 +477,10 @@ func (a *aggregate) add(m Match, value string, loc parse.Location) {
 	a.count++
 	a.maxConf = max(a.maxConf, m.Confidence)
 	a.sumLogit += logit(m.Confidence)
+	if m.Confidence >= weakMatch {
+		a.sumSure += logit(m.Confidence)
+		a.nSure++
+	}
 	st := m.State
 	if st == "" {
 		st = StateUnknown
@@ -464,6 +494,9 @@ func (a *aggregate) add(m Match, value string, loc parse.Location) {
 		}
 		if s.Kind == "shared_shape" {
 			a.shared = true
+		}
+		if s.Kind == "context_term" {
+			a.cued = true
 		}
 		note(a.signals, s)
 	}
@@ -655,7 +688,15 @@ func (a *aggregate) confidence(field string, fs *fieldStats, chances map[string]
 	l := a.sumLogit / float64(a.count)
 	// One strong value in a document is enough. Let the best match pull the
 	// average up for free text.
-	if field == "" || a.document {
+	if (field == "" || a.document) && a.nSure > 0 {
+		// In free text, guesses of low confidence (a given name that stands
+		// alone) do not dilute the matches that are better supported.
+		l = a.sumSure / float64(a.nSure)
+	}
+	if field == "" || a.document || a.cued && !a.named || a.embedded*2 > a.count && !a.named {
+		// A value that carries its own label ("Username x is locked") is judged
+		// where it stands; how many other cells of the column hold one says
+		// nothing about it.
 		l = max(l, logit(a.maxConf)-0.5)
 		return sigmoid(l), nil, nil
 	}

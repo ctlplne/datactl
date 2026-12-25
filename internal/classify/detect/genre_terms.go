@@ -81,7 +81,7 @@ func slicesConcat(parts ...[]genreTerm) []genreTerm {
 var commonVocab = []genreTerm{
 	// Headers of a quoted reply: what follows is correspondence, not content.
 	{"g.reply", langTerms{
-		en: " wrote:|wrote:|original message|forwarded message",
+		en: " wrote:|wrote:| wrote on |original message|forwarded message",
 		de: " schrieb |schrieb:|ursprüngliche nachricht|weitergeleitete nachricht",
 		fr: " a écrit|écrit :|message d'origine|message transféré",
 		es: " escribió|escribió:|mensaje original|mensaje reenviado",
@@ -384,19 +384,19 @@ var dealVocab = []genreTerm{
 	}},
 	// Public announcements of a completed deal.
 	{"g.deal.completed", langTerms{
-		en: "has completed|have completed|completed the acquisition|completed its acquisition|has acquired|have acquired|has agreed to acquire|announced today|today announced|announced that it has|successfully completed|closing of the acquisition|following the completion|welcomes|joins the|will continue to operate",
-		de: "hat abgeschlossen|hat übernommen|hat die übernahme abgeschlossen|hat vereinbart|gab heute bekannt|erfolgreich abgeschlossen|nach abschluss der|heißt willkommen",
-		fr: "a finalisé|a conclu|a racheté|a acquis|a annoncé aujourd'hui|a finalisé l'acquisition|avec succès|à la suite de la finalisation|souhaite la bienvenue",
-		es: "ha completado|ha adquirido|ha cerrado|ha acordado adquirir|anunció hoy|completó la adquisición|con éxito|tras la finalización|da la bienvenida",
-		pt: "concluiu|completou|adquiriu|anunciou hoje|concluiu a aquisição|com sucesso|após a conclusão|dá as boas-vindas",
-		it: "ha completato|ha acquisito|ha concluso|ha annunciato oggi|ha completato l'acquisizione|con successo|dopo il completamento|dà il benvenuto",
-		nl: "heeft afgerond|heeft overgenomen|heeft de overname afgerond|maakte vandaag bekend|met succes|na de afronding|heet welkom",
-		pl: "sfinalizował|przejął|ogłosił dziś|pomyślnie|po sfinalizowaniu|wita",
-		sv: "har slutfört|har förvärvat|meddelade idag|framgångsrikt|efter slutförandet|välkomnar",
-		ja: "を完了しました|を取得しました|本日発表|無事完了|完了後|買収を完了",
-		zh: "已完成|已收购|今天宣布|成功完成|完成后|欢迎",
-		hi: "पूरा कर लिया|अधिग्रहण कर लिया|आज घोषणा की|सफलतापूर्वक|पूर्ण होने के बाद",
-		ar: "أتمت|استحوذت على|أعلنت اليوم|بنجاح|بعد إتمام",
+		en: "has completed|have completed|completed the acquisition|completed its acquisition|has acquired|have acquired|has agreed to acquire|announced today|today announced|announced that it has|successfully completed|closing of the acquisition|following the completion|welcomes|joins the|will continue to operate|has now completed|has closed|is pleased to announce|announces the acquisition|announced the completion|was completed on|transaction closed|has been completed",
+		de: "hat abgeschlossen|hat übernommen|hat die übernahme abgeschlossen|hat vereinbart|gab heute bekannt|erfolgreich abgeschlossen|nach abschluss der|heißt willkommen|freut sich bekannt zu geben|wurde abgeschlossen|ist abgeschlossen|vollzogen|hat erworben",
+		fr: "a finalisé|a conclu|a racheté|a acquis|a annoncé aujourd'hui|a finalisé l'acquisition|avec succès|à la suite de la finalisation|souhaite la bienvenue|a le plaisir d'annoncer|est finalisée|a été finalisée|a été conclue|annonce la finalisation|vient de finaliser",
+		es: "ha completado|ha adquirido|ha cerrado|ha acordado adquirir|anunció hoy|completó la adquisición|con éxito|tras la finalización|da la bienvenida|se complace en anunciar|anuncia la finalización|se ha completado|quedó completada|ha finalizado",
+		pt: "concluiu|completou|adquiriu|anunciou hoje|concluiu a aquisição|com sucesso|após a conclusão|dá as boas-vindas|tem o prazer de anunciar|foi concluída|foi finalizada|anuncia a conclusão|acaba de concluir",
+		it: "ha completato|ha acquisito|ha concluso|ha annunciato oggi|ha completato l'acquisizione|con successo|dopo il completamento|dà il benvenuto|è lieta di annunciare|è stata completata|si è conclusa|annuncia il completamento|ha finalizzato",
+		nl: "heeft afgerond|heeft overgenomen|heeft de overname afgerond|maakte vandaag bekend|met succes|na de afronding|heet welkom|is verheugd aan te kondigen|is afgerond|werd afgerond|kondigt de afronding aan",
+		pl: "sfinalizował|przejął|ogłosił dziś|pomyślnie|po sfinalizowaniu|wita|z przyjemnością ogłasza|została sfinalizowana|zakończyła się|ogłasza sfinalizowanie",
+		sv: "har slutfört|har förvärvat|meddelade idag|framgångsrikt|efter slutförandet|välkomnar|har nöjet att meddela|har slutförts|slutfördes|meddelar att förvärvet",
+		ja: "を完了しました|を取得しました|本日発表|無事完了|完了後|買収を完了|完了したことをお知らせ|完了いたしました|取得いたしました|発表しました|完了を発表",
+		zh: "已完成|已收购|今天宣布|成功完成|完成后|欢迎|已经完成|已经收购|宣布完成|宣布已经|交易已于|已正式完成|公告称",
+		hi: "पूरा कर लिया|अधिग्रहण कर लिया|आज घोषणा की|सफलतापूर्वक|पूर्ण होने के बाद|पूरा हो गया|संपन्न हुआ|पूरा किया|खुशी है",
+		ar: "أتمت|استحوذت على|أعلنت اليوم|بنجاح|بعد إتمام|تم الاستحواذ|اكتمل الاستحواذ|يسر|أعلنت إتمام",
 	}},
 }
 

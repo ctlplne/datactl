@@ -17,6 +17,8 @@ type fake struct {
 	conf      float64
 	span      int
 	named     string
+	state     State
+	cue       bool // the match carries a context term of its own
 }
 
 func (f fake) Info() DetectorInfo {
@@ -26,6 +28,12 @@ func (f fake) Info() DetectorInfo {
 func (f fake) Find(in *Input, emit func(Match)) {
 	for _, loc := range f.re.FindAllStringIndex(in.Text, -1) {
 		m := Match{Class: f.class, Start: loc[0], End: loc[1], Confidence: f.conf, Signals: []Signal{{Kind: "format", Detail: "matches", Weight: 1}}}
+		if f.state != "" {
+			m.State = f.state
+		}
+		if f.cue {
+			m.Signals = append(m.Signals, Signal{Kind: "context_term", Detail: "context term \"call\" near the value", Weight: 2.4})
+		}
 		if f.named != "" && strings.Contains(in.Field, f.named) {
 			m.Signals = append(m.Signals, Signal{Kind: "field_name", Detail: "name", Weight: 2})
 		}
@@ -182,5 +190,122 @@ func TestVersionTracksDetectorsAndRules(t *testing.T) {
 	b := NewEngine(Options{Detectors: []Detector{d}, Revision: "2"})
 	if a.Version() == b.Version() {
 		t.Fatal("a rule change must change the engine version")
+	}
+}
+
+func TestPlaceholderRowsAreNoBundle(t *testing.T) {
+	name := fake{id: "n", class: "personal.name", re: regexp.MustCompile(`^N\w+`), conf: 0.8, span: 40}
+	dob := fake{id: "b", class: "personal.dob", re: regexp.MustCompile(`^\d{4}-`), conf: 0.8, span: 10}
+	bundle := func(c map[string]float64) (float64, []Signal) {
+		if c["personal.name"] > 0 && c["personal.dob"] > 0 {
+			return 0.9, []Signal{{Kind: "combination", Detail: "name with date of birth"}}
+		}
+		return 0, nil
+	}
+	count := func(nameState State) int64 {
+		name.state = nameState
+		e := NewEngine(Options{Detectors: []Detector{name, dob}, Bundle: bundle})
+		in := e.Inspect("people", []string{"a", "b"})
+		for i := range 6 {
+			rec := int64(i + 1)
+			in.Segment(parse.Segment{Kind: parse.KindCell, Field: "a", Text: "Nora", Record: rec})
+			in.Segment(parse.Segment{Kind: parse.KindCell, Field: "b", Text: "1980-01-01", Record: rec})
+		}
+		for _, f := range in.Report().Findings {
+			if f.Class == "personal.identity_bundle" {
+				return f.Occurrences
+			}
+		}
+		return 0
+	}
+	if got := count(StateUnknown); got != 6 {
+		t.Fatalf("rows of real values: %d bundles, want 6", got)
+	}
+	for _, st := range Harmless {
+		if got := count(st); got != 0 {
+			t.Errorf("rows whose name is in state %q formed %d bundles", st, got)
+		}
+	}
+}
+
+func TestValueWithItsOwnLabelIsNotJudgedByItsColumn(t *testing.T) {
+	phone := fake{id: "p", class: "personal.phone", re: regexp.MustCompile(`\d{3}-\d{3}-\d{4}`), conf: 0.7, span: 12, cue: true}
+	plain := phone
+	plain.cue = false
+	run := func(d fake) Report {
+		in := engine(d).Inspect("tickets", []string{"body"})
+		for i := range 40 {
+			text := "Thanks, closed."
+			if i%10 == 0 {
+				text = "Call me back on 859-005-8775 please."
+			}
+			in.Segment(parse.Segment{Kind: parse.KindCell, Field: "body", Text: text, Record: int64(i + 1)})
+		}
+		return in.Report()
+	}
+	if r := run(phone); len(r.Findings) != 1 || r.Findings[0].Confidence < 0.5 {
+		t.Errorf("a number with its own context term in a free-text column: %+v", r.Findings)
+	}
+	if r := run(plain); len(r.Findings) != 0 {
+		t.Errorf("a bare number in a sparse column is still doubted: %+v", r.Findings)
+	}
+}
+
+func TestMatchesInsideLongTextAreNotJudgedByTheColumn(t *testing.T) {
+	addr := fake{id: "a", class: "personal.address", re: regexp.MustCompile(`\d+ [A-Z][a-z]+ (?:Street|Lane)`), conf: 0.8, span: 30}
+	run := func(texts func(i int) string) Report {
+		in := engine(addr).Inspect("tickets", []string{"remarks"})
+		for i := range 40 {
+			in.Segment(parse.Segment{Kind: parse.KindCell, Field: "remarks", Text: texts(i), Record: int64(i + 1)})
+		}
+		return in.Report()
+	}
+	embedded := run(func(i int) string {
+		if i%10 == 0 {
+			return "Sent the printed brochure and the price list to 12 Mill Lane, please confirm receipt."
+		}
+		return "Thanks for the call today, nothing further is needed from the customer."
+	})
+	if len(embedded.Findings) != 1 {
+		t.Errorf("an address inside a long note in a column of notes: %+v", embedded.Findings)
+	}
+	whole := run(func(i int) string {
+		if i%10 == 0 {
+			return "12 Mill Lane"
+		}
+		return "closed"
+	})
+	if len(whole.Findings) != 0 {
+		t.Errorf("a column in which one value in ten has the layout is still doubted: %+v", whole.Findings)
+	}
+}
+
+func TestAStrongValueInsideASentenceKeepsBothFindings(t *testing.T) {
+	sentence := fake{id: "s", class: "health.condition", re: regexp.MustCompile(`Medication: [a-z]+ \d+ mg\. Call him on \+\d+`), conf: 0.7, span: 80}
+	phone := fake{id: "p", class: "personal.phone", re: regexp.MustCompile(`\+\d{9,}`), conf: 0.95, span: 16}
+	other := fake{id: "o", class: "payment.pan", re: regexp.MustCompile(`Medication: [a-z]+ \d+ mg\. Call him on \+4\d+`), conf: 0.9, span: 80}
+	classes := func(ds ...Detector) map[string]bool {
+		got := map[string]bool{}
+		for _, m := range engine(ds...).Scan(&Input{Text: "Medication: ramipril 5 mg. Call him on +447700900524"}) {
+			got[m.Class] = true
+		}
+		return got
+	}
+	if got := classes(sentence, phone); !got["health.condition"] || !got["personal.phone"] {
+		t.Errorf("a long span that holds a stronger value of another class: %v", got)
+	}
+	if got := classes(sentence, other); got["health.condition"] && got["payment.pan"] {
+		t.Errorf("two spans of nearly the same length still compete: %v", got)
+	}
+}
+
+func TestGuessesDoNotDiluteAFreeText(t *testing.T) {
+	name := fake{id: "n", class: "personal.name", re: regexp.MustCompile(`Anna Berger`), conf: 0.62, span: 20}
+	weak := fake{id: "w", class: "personal.name", re: regexp.MustCompile(`Ben Okafor`), conf: 0.2, span: 20}
+	in := engine(name, weak).Inspect("note", nil)
+	in.Segment(parse.Segment{Kind: parse.KindText, Text: "Requested by Anna Berger, with Ben Okafor, Ben Okafor and Ben Okafor in copy."})
+	r := in.Report()
+	if len(r.Findings) != 1 || r.Findings[0].Confidence < 0.55 {
+		t.Errorf("the strong match is held back by weak ones: %+v", r.Findings)
 	}
 }

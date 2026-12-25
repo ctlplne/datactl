@@ -50,10 +50,24 @@ func emailDetector() *detector {
 			}
 			de := at + 1
 			for de < len(t) && de-at <= 255 && isDomainByte(t[de]) {
+				if t[de] >= 0x80 {
+					// The first mark of punctuation in another script ends the
+					// address: "…@example.org。よろしく".
+					if r, _ := utf8.DecodeRuneInString(t[de:]); !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
+						break
+					}
+				}
 				de++
 			}
-			for de > at+1 && (t[de-1] == '.' || t[de-1] == '-') {
-				de--
+			for de > at+1 {
+				// A full stop, a hyphen or a closing mark of another script
+				// ("。", "、", "»") ends the sentence, not the address.
+				r, w := utf8.DecodeLastRuneInString(t[at+1 : de])
+				if t[de-1] == '.' || t[de-1] == '-' || r >= 0x80 && !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
+					de -= w
+					continue
+				}
+				break
 			}
 			if ls == at || de-at < 4 {
 				continue
@@ -147,12 +161,17 @@ func (c *ctx) classifyPhone(i, k int) (phoneKind, bool) {
 	first, last := gs[i], gs[k]
 	_ = last
 	digits := c.s.Digits(i, k)
+	t := c.text
+	plus := first.Start > 0 && (t[first.Start-1] == '+' || first.Start > 2 && t[first.Start-3:first.Start] == "＋")
+	if plus && k > i+1 && gs[i+1].N == 1 && t[gs[i+1].Start] == '0' && gs[i+1].Sep == 'p' && gs[i+2].Sep == 'p' && len(digits) > gs[i].N+1 {
+		// "+49 (0)30 / 23125-870": the (0) is the trunk digit that callers from
+		// abroad leave out.
+		digits = digits[:gs[i].N] + digits[gs[i].N+1:]
+	}
 	n := len(digits)
 	if n < 7 || n > 15 {
 		return phoneKind{}, false
 	}
-	t := c.text
-	plus := first.Start > 0 && (t[first.Start-1] == '+' || first.Start > 2 && t[first.Start-3:first.Start] == "＋")
 	paren := first.Start > 0 && t[first.Start-1] == '('
 	for j := i + 1; j <= k; j++ {
 		if gs[j].Sep == 'p' {
