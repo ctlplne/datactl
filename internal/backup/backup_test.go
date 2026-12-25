@@ -23,6 +23,7 @@ import (
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/keys"
 	"github.com/ctlplne/datactl/internal/testpg"
+	"github.com/ctlplne/datactl/internal/testpg/fill"
 )
 
 type home struct {
@@ -31,14 +32,14 @@ type home struct {
 	text     string
 	recovery crypto.RecoveryKey
 	dir      string
-	fill     *filler
+	fill     *fill.Filler
 }
 
 func newHome(t *testing.T, rows int) *home {
 	t.Helper()
 	h := &home{Env: dbtest.New(t), recovery: crypto.NewRecoveryKey(), dir: t.TempDir()}
 	h.root, h.text = crypto.GenerateKey()
-	h.fill = fill(t, h.OwnerDSN, h.DB, h.root, rows, 7)
+	h.fill = fill.All(t, h.OwnerDSN, h.DB, h.root, rows, 7)
 	return h
 }
 
@@ -116,7 +117,7 @@ func TestRestoreIsExact(t *testing.T) {
 	for k, v := range contents(t, h.OwnerDSN, res.Manifest.Tables) {
 		before[k] = v
 	}
-	if len(res.Manifest.Tables) < 45 || res.Manifest.Rows() < int64(h.fill.n)/2 {
+	if len(res.Manifest.Tables) < 45 || res.Manifest.Rows() < int64(h.fill.Rows)/2 {
 		t.Fatalf("%d tables, %d rows", len(res.Manifest.Tables), res.Manifest.Rows())
 	}
 	for _, secret := range []string{h.text[:20], "tenant-1", "test.event", "users"} {
@@ -145,9 +146,16 @@ func TestRestoreIsExact(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close(context.Background())
-		f := &filler{t: t, conn: conn}
-		return append(f.list(`SELECT c.conrelid::regclass::text || ' ' || c.conname || ' ' || pg_get_constraintdef(c.oid) || ' ' || c.convalidated FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'datactl' ORDER BY 1`),
-			f.list(`SELECT c.relname || ' ' || c.relrowsecurity || ' ' || c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'datactl' AND c.relkind IN ('r','p') ORDER BY 1`)...)
+		list := func(sql string) []string {
+			rows, _ := conn.Query(context.Background(), sql)
+			out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		return append(list(`SELECT c.conrelid::regclass::text || ' ' || c.conname || ' ' || pg_get_constraintdef(c.oid) || ' ' || c.convalidated FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'datactl' ORDER BY 1`),
+			list(`SELECT c.relname || ' ' || c.relrowsecurity || ' ' || c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'datactl' AND c.relkind IN ('r','p') ORDER BY 1`)...)
 	}
 	if a, b := shape(h.OwnerDSN), shape(target); !slices.Equal(a, b) || len(a) < 150 {
 		t.Errorf("the schema differs after the restore (%d and %d parts)", len(a), len(b))
@@ -384,7 +392,7 @@ func TestBackupWhileTheProductWorks(t *testing.T) {
 	h := newHome(t, 3)
 	ctx, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	for _, id := range h.fill.tenants {
+	for _, id := range h.fill.Tenants {
 		tenant, _ := ids.ParseUUID(id)
 		wg.Add(1)
 		go func() {

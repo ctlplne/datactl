@@ -1,4 +1,8 @@
-package backup
+// Package fill puts rows into every table of a migrated database, read from the
+// catalog, so that a new table is covered without a change here. The values are
+// the ones that get lost in translation: tabs, line breaks, backslashes, the
+// text of a NULL, quotes in arrays, the ends of number ranges. Only tests use it.
+package fill
 
 import (
 	"context"
@@ -19,16 +23,14 @@ import (
 	"github.com/ctlplne/datactl/internal/keys"
 )
 
-// filler puts rows into every table of a migrated database, read from the
-// catalog, so that a new table is covered without a change here. The values are
-// the ones that get lost in translation: tabs, line breaks, backslashes, the
-// text of a NULL, quotes in arrays, the ends of number ranges.
-type filler struct {
-	t       *testing.T
-	conn    *pgx.Conn
-	rng     *rand.Rand
-	tenants []string
-	n       int
+// Filler is a filled database.
+type Filler struct {
+	Tenants []string // stored identifiers
+	Rows    int      // rows that were made up
+
+	t    *testing.T
+	conn *pgx.Conn
+	rng  *rand.Rand
 }
 
 type column struct {
@@ -56,7 +58,8 @@ var (
 // real are tables that a check looks into. The product writes them.
 var real = map[string]bool{"schema_migrations": true, "installation": true, "tenants": true, "tenant_keys": true, "audit_heads": true, "audit_events": true, "audit_checkpoints": true}
 
-func fill(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, seed uint64) *filler {
+// All makes three tenants and up to rows rows in every table.
+func All(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, seed uint64) *Filler {
 	t.Helper()
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, owner)
@@ -64,7 +67,7 @@ func fill(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, see
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	f := &filler{t: t, conn: conn, rng: rand.New(rand.NewPCG(seed, 1))} //nolint:gosec // test data
+	f := &Filler{t: t, conn: conn, rng: rand.New(rand.NewPCG(seed, 1))} //nolint:gosec // test data
 	km, err := keys.New(root)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +81,7 @@ func fill(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, see
 		}); err != nil {
 			t.Fatal(err)
 		}
-		f.tenants = append(f.tenants, id.String())
+		f.Tenants = append(f.Tenants, id.String())
 		if err := app.InTenant(ctx, id, func(ctx context.Context, tx db.Tx) error {
 			for _, p := range []string{keys.Secrets, keys.Lookup, keys.Files} {
 				if _, err := km.Data(ctx, tx, id, p); err != nil {
@@ -110,19 +113,19 @@ func fill(t *testing.T, owner string, app *db.DB, root crypto.Key, rows int, see
 		if got == 0 {
 			t.Fatalf("no row fits into %s", table)
 		}
-		f.n += got
+		f.Rows += got
 	}
 	return f
 }
 
-func (f *filler) exec(sql string, args ...any) {
+func (f *Filler) exec(sql string, args ...any) {
 	f.t.Helper()
 	if _, err := f.conn.Exec(context.Background(), sql, args...); err != nil {
 		f.t.Fatalf("%s: %v", sql, err)
 	}
 }
 
-func (f *filler) list(sql string, args ...any) []string {
+func (f *Filler) list(sql string, args ...any) []string {
 	f.t.Helper()
 	rows, err := f.conn.Query(context.Background(), sql, args...)
 	if err != nil {
@@ -136,7 +139,7 @@ func (f *filler) list(sql string, args ...any) []string {
 }
 
 // order returns the tables with every parent before its children.
-func (f *filler) order() []string {
+func (f *Filler) order() []string {
 	all := f.list(`SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'datactl' AND c.relkind IN ('r','p') AND NOT c.relispartition ORDER BY 1`)
 	var out []string
 	for len(out) < len(all) {
@@ -156,7 +159,7 @@ func (f *filler) order() []string {
 	return out
 }
 
-func (f *filler) references(table string) []reference {
+func (f *Filler) references(table string) []reference {
 	rows, err := f.conn.Query(context.Background(), `SELECT p.relname::text,
 		(SELECT array_agg(a.attname::text ORDER BY k.i) FROM unnest(c.conkey) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.n),
 		(SELECT array_agg(a.attname::text ORDER BY k.i) FROM unnest(c.confkey) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.n)
@@ -175,7 +178,7 @@ func (f *filler) references(table string) []reference {
 	return out
 }
 
-func (f *filler) columns(table string) []column {
+func (f *Filler) columns(table string) []column {
 	checks := strings.Join(f.list(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE contype = 'c' AND conrelid = ('datactl.' || $1)::regclass`, table), "\n")
 	allowed := map[string][]string{}
 	for _, m := range inList.FindAllStringSubmatch(checks, -1) {
@@ -199,9 +202,9 @@ func (f *filler) columns(table string) []column {
 	return out
 }
 
-func pick[T any](f *filler, from []T) T { return from[f.rng.IntN(len(from))] }
+func pick[T any](f *Filler, from []T) T { return from[f.rng.IntN(len(from))] }
 
-func (f *filler) value(c column) string {
+func (f *Filler) value(c column) string {
 	if len(c.allowed) > 0 {
 		return pick(f, c.allowed)
 	}
@@ -247,9 +250,9 @@ func (f *filler) value(c column) string {
 	return ""
 }
 
-func (f *filler) insert(table string, cols []column, refs []reference) bool {
+func (f *Filler) insert(table string, cols []column, refs []reference) bool {
 	ctx := context.Background()
-	tenant := pick(f, f.tenants)
+	tenant := pick(f, f.Tenants)
 	fixed := map[string]*string{}
 	if slices.ContainsFunc(cols, func(c column) bool { return c.name == "tenant_id" }) {
 		fixed["tenant_id"] = &tenant
