@@ -122,8 +122,10 @@ func Append(ctx context.Context, tx db.Tx, tenant ids.UUID, events ...Event) err
 	}
 	var seq int64
 	var prev []byte
-	// The row lock orders concurrent writers of one tenant.
-	if err := tx.QueryRow(ctx, "SELECT seq, hash FROM audit_heads FOR UPDATE").Scan(&seq, &prev); err != nil {
+	// The row lock orders concurrent writers of one tenant. The tenant is named
+	// although row security already limits the server to it: a restore works as
+	// the owner, who sees all of them.
+	if err := tx.QueryRow(ctx, "SELECT seq, hash FROM audit_heads WHERE tenant_id = $1 FOR UPDATE", tenant.String()).Scan(&seq, &prev); err != nil {
 		return fmt.Errorf("audit: %w", err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -154,7 +156,7 @@ func Append(ctx context.Context, tx db.Tx, tenant ids.UUID, events ...Event) err
 		}
 		prev = hash
 	}
-	if _, err := tx.Exec(ctx, "UPDATE audit_heads SET seq = $1, hash = $2", seq, prev); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE audit_heads SET seq = $1, hash = $2 WHERE tenant_id = $3", seq, prev, tenant.String()); err != nil {
 		return fmt.Errorf("audit: %w", err)
 	}
 	return nil
@@ -220,11 +222,12 @@ type Break struct {
 	Reason string `json:"reason"`
 }
 
-// Verify walks the chain in the database and reports every break. An empty
-// result means the stored records are unchanged since they were written; it
-// says nothing about events that were never recorded.
+// Verify walks the chain of the transaction's tenant and reports every break.
+// With no end it also checks that the chain goes as far as its head says. An
+// empty result means the stored records are unchanged since they were written;
+// it says nothing about events that were never recorded.
 func Verify(ctx context.Context, tx db.Tx, from, to int64) (checked int64, problems []Break, err error) {
-	rows, err := tx.Query(ctx, `SELECT seq, canonical, prev_hash, hash FROM audit_events WHERE seq >= $1 AND ($2 = 0 OR seq <= $2) ORDER BY seq`, from, to)
+	rows, err := tx.Query(ctx, `SELECT seq, canonical, prev_hash, hash FROM audit_events WHERE tenant_id = current_tenant() AND seq >= $1 AND ($2 = 0 OR seq <= $2) ORDER BY seq`, from, to)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -254,7 +257,24 @@ func Verify(ctx context.Context, tx db.Tx, from, to int64) (checked int64, probl
 		}
 		last = hash
 	}
-	return checked, problems, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil || to != 0 {
+		return checked, problems, err
+	}
+	var head int64
+	var hash []byte
+	err = tx.QueryRow(ctx, "SELECT seq, hash FROM audit_heads WHERE tenant_id = current_tenant()").Scan(&head, &hash)
+	switch {
+	case db.IsNoRows(err) && checked == 0:
+		return checked, problems, nil
+	case err != nil && !db.IsNoRows(err):
+		return checked, problems, err
+	case head != expect-1:
+		problems = append(problems, Break{Seq: expect, Reason: fmt.Sprintf("the trail ends at record %d, but its head is record %d", expect-1, head)})
+	case last != nil && !crypto.EqualHash(last, hash):
+		problems = append(problems, Break{Seq: head, Reason: "the last record is not the head of the trail"})
+	}
+	return checked, problems, nil
 }
 
 // Checkpoint is a signed statement about the head of a chain.
@@ -273,7 +293,7 @@ type Checkpoint struct {
 func SignCheckpoint(ctx context.Context, tx db.Tx, km *keys.Manager, tenant ids.UUID, instance string) (*Checkpoint, error) {
 	var seq, last int64
 	var hash []byte
-	err := tx.QueryRow(ctx, `SELECT h.seq, h.hash, COALESCE((SELECT max(c.seq) FROM audit_checkpoints c), 0) FROM audit_heads h FOR UPDATE OF h`).Scan(&seq, &hash, &last)
+	err := tx.QueryRow(ctx, `SELECT h.seq, h.hash, COALESCE((SELECT max(c.seq) FROM audit_checkpoints c WHERE c.tenant_id = h.tenant_id), 0) FROM audit_heads h WHERE h.tenant_id = $1 FOR UPDATE OF h`, tenant.String()).Scan(&seq, &hash, &last)
 	if db.IsNoRows(err) || err == nil && seq <= last {
 		return nil, nil
 	}

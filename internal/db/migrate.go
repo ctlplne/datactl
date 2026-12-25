@@ -104,6 +104,13 @@ func plan(all []Migration, applied []AppliedMigration) ([]Migration, error) {
 // failure leaves the database at the last complete step. Concurrent callers
 // wait for each other.
 func Migrate(ctx context.Context, ownerDSN string, progress func(Migration)) (int, error) {
+	return MigrateTo(ctx, ownerDSN, 0, progress)
+}
+
+// MigrateTo stops after a step, which is how a backup of an older release is
+// restored: its data goes into the schema that it came from. Zero means the
+// last step.
+func MigrateTo(ctx context.Context, ownerDSN string, last int, progress func(Migration)) (int, error) {
 	conn, err := pgx.Connect(ctx, ownerDSN)
 	if err != nil {
 		return 0, fmt.Errorf("connect as owner: %w", err)
@@ -134,6 +141,9 @@ func Migrate(ctx context.Context, ownerDSN string, progress func(Migration)) (in
 		return 0, err
 	}
 	for i, m := range pending {
+		if last > 0 && m.Version > last {
+			return i, nil
+		}
 		if progress != nil {
 			progress(m)
 		}

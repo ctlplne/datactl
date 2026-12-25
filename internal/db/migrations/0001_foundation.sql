@@ -9,13 +9,31 @@ DO $$ BEGIN
   CREATE ROLE datactl_lookup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
 EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
 
+-- Backups are read by a role of their own. It sees every tenant and can change
+-- nothing. The server never connects with it. An operator turns its sign-in on
+-- for the host that writes backups.
 DO $$ BEGIN
-  IF NOT pg_has_role(current_user, 'datactl_lookup', 'MEMBER') THEN
+  CREATE ROLE datactl_backup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
+
+-- The owner hands functions to the lookup role and reads what it reads. Since
+-- PostgreSQL 16 whoever creates a role may administer it but neither act as it
+-- nor use its rights, so an owner that is no superuser has to say so.
+DO $$ BEGIN
+  IF current_setting('server_version_num')::int >= 160000 THEN
+    IF NOT (pg_has_role(current_user, 'datactl_lookup', 'USAGE') AND pg_has_role(current_user, 'datactl_lookup', 'SET')) THEN
+      EXECUTE format('GRANT datactl_lookup TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+    END IF;
+  ELSIF NOT pg_has_role(current_user, 'datactl_lookup', 'MEMBER') THEN
     EXECUTE format('GRANT datactl_lookup TO %I', current_user);
   END IF;
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE EXCEPTION 'the role datactl_lookup exists in this PostgreSQL cluster and % may not administer it', current_user
+    USING HINT = 'Another installation of datactl uses this cluster. Install with the same owner, or as an administrator run: GRANT datactl_lookup TO ' || quote_ident(current_user) || ' WITH ADMIN OPTION';
 END $$;
 
-GRANT USAGE ON SCHEMA datactl TO datactl_app, datactl_lookup;
+GRANT USAGE ON SCHEMA datactl TO datactl_app, datactl_lookup, datactl_backup;
+GRANT SELECT ON datactl.schema_migrations TO datactl_backup;
 
 CREATE FUNCTION datactl.current_tenant() RETURNS uuid
   LANGUAGE sql STABLE PARALLEL SAFE
@@ -30,7 +48,9 @@ BEGIN
   EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', t);
   EXECUTE format('CREATE POLICY tenant_isolation ON %s FOR ALL TO datactl_app USING (%I = datactl.current_tenant()) WITH CHECK (%I = datactl.current_tenant())', t, tenant_column, tenant_column);
   EXECUTE format('CREATE POLICY owner_maintenance ON %s FOR ALL TO %I USING (current_setting(''datactl.maintenance'', true) = ''on'') WITH CHECK (current_setting(''datactl.maintenance'', true) = ''on'')', t, current_user);
+  EXECUTE format('CREATE POLICY backup_read ON %s FOR SELECT TO datactl_backup USING (true)', t);
   EXECUTE format('GRANT %s ON %s TO datactl_app', grants, t);
+  EXECUTE format('GRANT SELECT ON %s TO datactl_backup', t);
 END $$;
 
 -- lookup_function hands a SECURITY DEFINER function to the lookup role, which
@@ -53,13 +73,22 @@ CREATE TABLE datactl.installation (
   created_at   timestamptz NOT NULL DEFAULT now(),
   claim_hash   bytea,
   claim_until  timestamptz,
-  claimed_at   timestamptz
+  claimed_at   timestamptz,
+  -- After a restore nothing leaves datactl until an administrator has looked at
+  -- what the backup does not know. See docs/architecture/decisions/0011.
+  held            boolean NOT NULL DEFAULT false,
+  restored_at     timestamptz,
+  restored_from   timestamptz,             -- everything after this moment is missing
+  restore_detail  jsonb NOT NULL DEFAULT '{}',
+  released_at     timestamptz
 );
 INSERT INTO datactl.installation DEFAULT VALUES;
 ALTER TABLE datactl.installation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE datactl.installation FORCE ROW LEVEL SECURITY;
 CREATE POLICY lookup_installation ON datactl.installation FOR ALL TO datactl_lookup USING (true) WITH CHECK (true);
 GRANT SELECT, UPDATE ON datactl.installation TO datactl_lookup;
+CREATE POLICY backup_read ON datactl.installation FOR SELECT TO datactl_backup USING (true);
+GRANT SELECT ON datactl.installation TO datactl_backup;
 
 CREATE TABLE datactl.tenants (
   id          uuid PRIMARY KEY,
@@ -429,10 +458,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON datactl.auth_throttle TO datactl_lookup;
 
 -- Functions that run before a tenant is known --------------------------------------
 
-CREATE FUNCTION datactl.installation_state(OUT instance_id uuid, OUT claimed boolean, OUT claim_open boolean)
+CREATE FUNCTION datactl.installation_state(OUT instance_id uuid, OUT claimed boolean, OUT claim_open boolean, OUT held boolean, OUT restored_at timestamptz, OUT restored_from timestamptz, OUT restore_detail jsonb)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, datactl
-  AS $$ SELECT instance_id, claimed_at IS NOT NULL, claim_hash IS NOT NULL AND claimed_at IS NULL AND claim_until > now() FROM datactl.installation $$;
+  AS $$ SELECT i.instance_id, i.claimed_at IS NOT NULL, i.claim_hash IS NOT NULL AND i.claimed_at IS NULL AND i.claim_until > now(), i.held, i.restored_at, i.restored_from, i.restore_detail FROM datactl.installation i $$;
 CALL datactl.lookup_function('datactl.installation_state()');
+
+CREATE FUNCTION datactl.installation_release() RETURNS boolean
+  LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, datactl
+  AS $$ WITH u AS (UPDATE datactl.installation SET held = false, released_at = now() WHERE held RETURNING 1) SELECT EXISTS (SELECT 1 FROM u) $$;
+CALL datactl.lookup_function('datactl.installation_release()');
 
 CREATE FUNCTION datactl.installation_open_claim(p_hash bytea, p_until timestamptz) RETURNS boolean
   LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, datactl

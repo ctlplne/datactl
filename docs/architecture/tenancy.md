@@ -6,13 +6,18 @@
 - Unique constraints on tenant tables include `tenant_id`.
 - Audit tables allow the runtime role `SELECT` and `INSERT` only.
 
+## The backup role
+
+`datactl_backup` can read every row of every table and change nothing. It exists so that a backup needs neither the owner nor a superuser. It cannot sign in until an operator gives it a password or a certificate, and the server never uses it: a host that writes backups runs `datactl backup` with it. Treat its credentials like the backups themselves.
+
 ## Functions that run before a tenant is known
 
 Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, datactl`. Its callers and tests are named here so that a reviewer can check each one.
 
 | Function | Purpose | Returns |
 |---|---|---|
-| `installation_state` | Tells the sign-in page whether the first administrator still has to be created | Instance ID and two flags |
+| `installation_state` | Tells the sign-in page whether the first administrator still has to be created, and the server whether it was restored from a backup | Instance ID, flags and what the restore recorded |
+| `installation_release` | Ends the hold after a restore, once an administrator has confirmed what the backup does not know | Whether there was a hold |
 | `installation_open_claim` | Stores the hash of the one-time setup code printed by the installer | Whether it was stored |
 | `installation_claim` | Creates the first tenant when the setup code is right and unused | True or false |
 | `tenant_create` | Creates a tenant for a platform administrator; the caller is authorised first | Nothing |
@@ -28,5 +33,7 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `jobs_expire` | Returns expired leases to the queue | Count |
 | `jobs_resume` | Returns the jobs a restarted node held when it was killed | Count |
 | `outbox_tenants` | Lists tenants with unpublished messages | Tenant IDs and oldest time |
+| `backup_note` | Records the start and end of a backup, a check of one or a restore drill | Nothing |
+| `backup_list` | Shows platform administrators what became of backups | Times, sizes and problems |
 
 Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. A test compares this list with the functions in the database.

@@ -24,6 +24,7 @@ const (
 	PurposeEvidence Purpose = "evidence-manifest"
 	PurposeReceipt  Purpose = "decision-receipt"
 	PurposeRelease  Purpose = "release-manifest"
+	PurposeBackup   Purpose = "backup-manifest"
 )
 
 // SigningKey is an Ed25519 key bound to one purpose.

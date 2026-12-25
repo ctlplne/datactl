@@ -99,6 +99,15 @@ func (m *Manager) load(ctx context.Context, tx db.Tx, tenant ids.UUID, purpose s
 	return crypto.KeyFromBytes(raw)
 }
 
+// Opens reports whether a root key opens a wrapped tenant key.
+func Opens(root crypto.Key, tenant, id ids.UUID, purpose string, wrapped []byte) error {
+	raw, err := root.Derive("tenant-keys").Open(wrapped, associated(tenant, id, purpose))
+	if err == nil {
+		_, err = crypto.KeyFromBytes(raw)
+	}
+	return err
+}
+
 func (m *Manager) create(ctx context.Context, tx db.Tx, tenant ids.UUID, purpose string) (crypto.Key, error) {
 	id := ids.New()
 	key, _ := crypto.GenerateKey()

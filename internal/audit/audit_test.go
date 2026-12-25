@@ -78,6 +78,12 @@ func TestChainDetectsEveryKindOfTampering(t *testing.T) {
 	if p := verify(); len(p) != 2 || !strings.Contains(p[0].Reason, "missing") {
 		t.Fatalf("a missing record is not reported: %v", p)
 	}
+	// The newest records are the ones that somebody would rather not have.
+	// Nothing follows them, so only the head of the chain tells.
+	tamper("DELETE FROM datactl.audit_events WHERE seq > 14")
+	if p := verify(); len(p) != 3 || !strings.Contains(p[2].Reason, "ends at record 14, but its head is record 16") {
+		t.Fatalf("a trail that was cut off is not reported: %v", p)
+	}
 }
 
 func TestDetailRefusesStructuresAndLongText(t *testing.T) {

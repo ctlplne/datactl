@@ -111,6 +111,7 @@ func TestEveryTenantTableForcesRowSecurity(t *testing.T) {
 		"schema_migrations": "owner only",
 		"installation":      "reached through installation_* functions",
 		"auth_throttle":     "reached through throttle_* functions",
+		"backup_runs":       "reached through backup_* functions",
 		"tenants":           "row security on id",
 	}
 	count := 0
@@ -142,6 +143,59 @@ func TestEveryTenantTableForcesRowSecurity(t *testing.T) {
 	}
 	if count < 20 {
 		t.Fatalf("only %d tables found", count)
+	}
+}
+
+// TestBackupRole reads the catalog too: a table that the backup role cannot see
+// would be missing from every backup, and a right to write would make the host
+// that stores backups a way into the product.
+func TestBackupRole(t *testing.T) {
+	e := dbtest.New(t)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, e.OwnerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	rows, err := conn.Query(ctx, `
+		SELECT c.relname, has_table_privilege('datactl_backup', c.oid, 'SELECT'), has_table_privilege('datactl_backup', c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'),
+		       NOT c.relrowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polpermissive AND p.polcmd = 'r' AND pg_get_expr(p.polqual, c.oid) = 'true'
+		         AND (SELECT oid FROM pg_roles WHERE rolname = 'datactl_backup') = ANY (p.polroles))
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'datactl' AND c.relkind IN ('r','p')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for rows.Next() {
+		var name string
+		var read, change, sees bool
+		if err := rows.Scan(&name, &read, &change, &sees); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if (!read || !sees) && name != "auth_throttle" { // counters of wrong passwords, worthless in a backup
+			t.Errorf("the backup role does not see %s: privilege %t, policy %t", name, read, sees)
+		}
+		if change {
+			t.Errorf("the backup role can change %s", name)
+		}
+	}
+	if err := rows.Err(); err != nil || n < 40 {
+		t.Fatalf("%d tables: %v", n, err)
+	}
+	var login, member bool
+	if err := conn.QueryRow(ctx, `SELECT rolcanlogin, pg_has_role('datactl_app', 'datactl_backup', 'MEMBER') FROM pg_roles WHERE rolname = 'datactl_backup'`).Scan(&login, &member); err != nil {
+		t.Fatal(err)
+	}
+	if login || member {
+		t.Errorf("the backup role can sign in before anybody allowed it (%t), or the server has its rights (%t)", login, member)
+	}
+	var fns []string
+	if err := conn.QueryRow(ctx, `SELECT array_agg(p.proname::text ORDER BY 1) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'datactl' AND p.prosecdef AND has_function_privilege('datactl_backup', p.oid, 'EXECUTE')`).Scan(&fns); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(fns, []string{"backup_note"}) {
+		t.Errorf("the backup role can call %v", fns)
 	}
 }
 

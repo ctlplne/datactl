@@ -55,11 +55,30 @@ func Start(t testing.TB) *Server {
 	return shared
 }
 
+// StartOwn returns a server for one test, for things that a whole server
+// shares, such as roles. It needs initdb on PATH also when
+// DATACTL_TEST_PG_DSN is set.
+func StartOwn(t testing.TB) *Server {
+	t.Helper()
+	srv, err := local()
+	if err != nil {
+		t.Fatalf("a PostgreSQL server of its own is required for this test: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.watchdog.Close() })
+	return srv
+}
+
 // NewDatabase creates an empty database and returns its superuser DSN. The
 // database is dropped when the test ends.
 func NewDatabase(t testing.TB) string {
 	t.Helper()
-	srv := Start(t)
+	return Start(t).NewDatabase(t)
+}
+
+// NewDatabase creates an empty database on this server.
+func (s *Server) NewDatabase(t testing.TB) string {
+	t.Helper()
+	srv := s
 	name := fmt.Sprintf("t%d_%d", os.Getpid(), counter.Add(1))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -123,6 +142,10 @@ func start() (*Server, error) {
 	if dsn := os.Getenv("DATACTL_TEST_PG_DSN"); dsn != "" {
 		return external(dsn)
 	}
+	return local()
+}
+
+func local() (*Server, error) {
 	initdb, err := exec.LookPath("initdb")
 	if err != nil {
 		return nil, fmt.Errorf("initdb is not on PATH and DATACTL_TEST_PG_DSN is not set: %w", err)
