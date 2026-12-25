@@ -1,0 +1,22 @@
+# Local project instructions and evaluation records
+/GOAL.md
+/PROMPT.md
+/STATUS.md
+/qualification/private/
+/qualification/runs/
+.agents/
+.codex/
+.aws/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.token
+
+# Generated outputs
+.DS_Store
+/build/
+/web/node_modules/
+/web/dist/
