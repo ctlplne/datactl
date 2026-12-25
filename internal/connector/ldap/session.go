@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,6 +49,9 @@ type session struct {
 
 	// referrals seen during this session, by target host:port
 	referrals map[string]*referral
+	// partitions of the forest that the directory says are not domains, by
+	// normalised DN; nil until somebody needs to know
+	partitions map[string]bool
 	// notes collected by the current read, shown by Check and the report
 	incomplete       []string
 	incompleteN      int
@@ -63,6 +67,7 @@ type bindInfo struct {
 type referral struct {
 	host      string
 	underBase bool // the referral names a DN below a configured base
+	empty     bool // all it names are partitions that hold no accounts
 	followed  bool
 	allowed   bool // the target host is a configured server
 }
@@ -371,7 +376,8 @@ func (s *session) noteReferrals(ctx context.Context, r searchReq, refs []string,
 	for _, raw := range refs {
 		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" {
-			s.recordReferral("", false, false)
+			s.recordReferral("", false, false, false)
+			s.markIncomplete("a referral that cannot be read as an address was not followed")
 			continue
 		}
 		dn := strings.TrimPrefix(u.Path, "/")
@@ -384,7 +390,11 @@ func (s *session) noteReferrals(ctx context.Context, r searchReq, refs []string,
 				}
 			}
 		}
-		ref := s.recordReferral(strings.ToLower(u.Host), underBase, s.configured(host, u))
+		if s.noAccounts(ctx, dn) {
+			s.recordReferral(strings.ToLower(u.Host), underBase, true, s.configured(host, u))
+			continue
+		}
+		ref := s.recordReferral(strings.ToLower(u.Host), underBase, false, s.configured(host, u))
 		// Every search that meets the referral follows it: the index, the
 		// principals and the groups are read by separate searches and each
 		// needs the entries behind it.
@@ -394,16 +404,50 @@ func (s *session) noteReferrals(ctx context.Context, r searchReq, refs []string,
 				ref.followed, followed = true, true
 			}
 		}
-		// A referral to a DN below a base names data that this read did not
-		// see. One to an unrelated naming context (ForestDnsZones, the
-		// configuration) is only reported.
+		// A referral to a DN below a base names data that this read did not see.
 		if underBase && !followed {
-			s.markIncomplete("a referral to " + strings.ToLower(u.Host) + " for part of a search base was not followed (not a configured server)")
+			name, _ := validText(dn)
+			s.markIncomplete(name + " is part of a search base, but another server holds it: " + strings.ToLower(u.Host) + " was not asked. Add that server, or read this part as a source of its own")
 		}
 	}
 }
 
-func (s *session) recordReferral(host string, underBase, allowed bool) *referral {
+// noAccounts reports whether a DN is a partition of an Active Directory forest
+// that cannot hold accounts or groups. A search from the root of a domain
+// always returns references to the configuration and to the DNS zones, whose
+// names look as if they were below the domain. Only domains hold accounts, and
+// the directory lists which of its partitions are domains.
+func (s *session) noAccounts(ctx context.Context, dn string) bool {
+	if dn == "" {
+		return false
+	}
+	root, err := s.rootDSE(ctx)
+	if err != nil || !root.isAD() {
+		return false
+	}
+	config := root.first("configurationNamingContext")
+	if config != "" && dnUnder(dn, config) {
+		return true
+	}
+	n := normDN(dn)
+	if strings.HasPrefix(n, "dc=domaindnszones,") || strings.HasPrefix(n, "dc=forestdnszones,") {
+		return true
+	}
+	if s.partitions == nil && config != "" {
+		s.partitions = map[string]bool{} // also when the list cannot be read: nothing is assumed then
+		const isDomain = 2               // FLAG_CR_NTDS_DOMAIN
+		_, _ = s.search(ctx, searchReq{base: "CN=Partitions," + config, scope: goldap.ScopeSingleLevel, filter: "(objectClass=crossRef)", attrs: []string{"nCName", "systemFlags"}, page: min(s.pageSize, 200)}, func(e *goldap.Entry) error {
+			v := newView(e)
+			if flags, err := strconv.ParseInt(v.str("systemFlags"), 10, 64); err == nil && flags&isDomain == 0 && v.str("nCName") != "" {
+				s.partitions[normDN(v.str("nCName"))] = true
+			}
+			return nil
+		})
+	}
+	return s.partitions[n]
+}
+
+func (s *session) recordReferral(host string, underBase, empty, allowed bool) *referral {
 	if s.referrals == nil {
 		s.referrals = map[string]*referral{}
 	}
@@ -413,10 +457,11 @@ func (s *session) recordReferral(host string, underBase, allowed bool) *referral
 	}
 	r := s.referrals[key]
 	if r == nil {
-		r = &referral{host: key}
+		r = &referral{host: key, empty: true}
 		s.referrals[key] = r
 	}
 	r.underBase = r.underBase || underBase
+	r.empty = r.empty && empty
 	r.allowed = allowed
 	return r
 }
@@ -451,7 +496,7 @@ func (s *session) configuredServer(host string, u *url.URL) (serverAddr, bool) {
 func (s *session) followReferral(ctx context.Context, u *url.URL, dn string, r searchReq, fn func(*goldap.Entry) error) error {
 	target, ok := s.configuredServer(u.Hostname(), u)
 	if !ok || sameServer(target, s.server) {
-		return nil
+		return errors.New("ldap: the referral leads to a server that has already answered or is not configured")
 	}
 	l, secure, err := s.dialBind(ctx, target)
 	if err != nil {

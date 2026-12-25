@@ -47,7 +47,9 @@ Presets:
 
 ## Network
 
-The worker connects to the configured hosts and ports and nothing else, through the egress policy: the initial connections, failover, and every followed referral. A referral to a host that is not in `servers` is not followed. It is reported in the check (`referrals`), and when it names a DN below a search base the read is marked incomplete, because that part of the tree was not seen. A referral to an unrelated naming context, such as `ForestDnsZones`, is only reported.
+The worker connects to the configured hosts and ports and nothing else, through the egress policy: the initial connections, failover, and every followed referral. A referral to a host that is not in `servers` is not followed. It is reported in the check (`referrals`), and when it names a DN below a search base the read is marked incomplete, because that part of the tree was not seen. The message names that part. Read a child domain as a source of its own, or add one of its servers.
+
+A search from the root of an Active Directory domain always brings referrals to the configuration and to the DNS zones, whose names look as if they were below the domain. Those partitions cannot hold accounts, so they do not make a read incomplete. For any other partition the connector asks the directory (`CN=Partitions` in the configuration) whether it is a domain. When the account may not read that list, an unknown partition counts as missing.
 
 Ports: 636 for LDAPS, 389 for StartTLS or clear text. For Active Directory the global catalog (3269/3268) is not used: it holds a partial attribute set.
 
@@ -79,7 +81,7 @@ Removing the account, or its read right, ends the source's access to the directo
 | Operation | Source |
 |---|---|
 | Product, version, naming contexts | root DSE: `vendorName`, `vendorVersion`, `supportedCapabilities`, `domainControllerFunctionality`, `namingContexts` |
-| Identity | Who Am I; the account entry; `tokenGroups` (AD) or `memberOf` |
+| Identity | Who Am I; for AD the identifiers in the token of the connection (`tokenGroups` of the root DSE), which find the account however it signed in (`DOMAIN\name`, `name@domain` or a DN) and wherever it is in the domain; the account entry; `tokenGroups` or `memberOf` |
 | Limits | AD: the default query policy (`lDAPAdminLimits`: `MaxPageSize`, `MaxValRange`, `MaxResultSetSize`); everywhere: what the server answers |
 | Principals | paged subtree searches with the user and group filters |
 | Memberships | the member attributes of groups; ranged retrieval of `member;range=` |

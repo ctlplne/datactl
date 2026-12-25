@@ -209,40 +209,86 @@ func (s *session) checkNamingContexts(rep *connector.CheckReport, root *rootDSE)
 // can be told, whether that account is more privileged than the connector
 // needs.
 func (s *session) checkIdentity(ctx context.Context, rep *connector.CheckReport, root *rootDSE) {
-	identity := ""
-	if root != nil && (root.has("supportedExtension", oidWhoAmI) || len(root.all("supportedExtension")) == 0) && s.st.bindDN != "" {
-		s.op("extended:" + oidWhoAmI)
-		if res, err := s.l.WhoAmI(nil); err == nil && res.AuthzID != "" {
-			identity, _ = validText(res.AuthzID)
-		} else if err != nil {
-			rep.Missing = append(rep.Missing, "who am I: "+safeErr("whoami", s.server.String(), err).Error())
-		}
-	} else if s.st.bindDN != "" {
-		rep.Missing = append(rep.Missing, "the server does not support the Who Am I extended operation, so the identity is the configured bind account and was not confirmed by the server")
-	}
 	if s.st.bindDN == "" {
 		rep.Identity = "anonymous"
 		return
 	}
-	self := s.findSelf(ctx, rep, identity)
-	switch {
-	case identity != "" && self != "":
-		rep.Identity = identity + " (" + self + ")"
-	case identity != "":
-		rep.Identity = identity
-	default:
+	identity, unconfirmed := "", "the server does not support the Who Am I extended operation, so the identity is the configured bind account and was not confirmed by the server"
+	if root != nil && (root.has("supportedExtension", oidWhoAmI) || len(root.all("supportedExtension")) == 0) {
+		s.op("extended:" + oidWhoAmI)
+		if res, err := s.l.WhoAmI(nil); err == nil && res.AuthzID != "" {
+			identity, _ = validText(res.AuthzID)
+			unconfirmed = ""
+		} else if err != nil {
+			unconfirmed = "who am I: " + safeErr("whoami", s.server.String(), err).Error()
+		}
+	}
+	// Active Directory also says which identifiers the signed-in account has,
+	// whatever name was used to sign in.
+	token := s.ownToken(ctx, root)
+	self := s.accountOf(ctx, root, token)
+	if self != "" {
+		unconfirmed = ""
+	} else {
+		self = s.findSelf(ctx, rep, root, identity)
+	}
+	if unconfirmed != "" {
+		rep.Missing = append(rep.Missing, unconfirmed)
+	}
+	if rep.Identity = identity; identity == "" {
 		rep.Identity = s.st.bindDN
 	}
-	// Privileges.
-	if self != "" {
-		s.checkPrivileges(ctx, rep, root, self)
+	if self != "" && !strings.EqualFold(self, rep.Identity) {
+		rep.Identity += " (" + self + ")"
 	}
+	// Privileges.
+	if self != "" || len(token) > 0 {
+		s.checkPrivileges(ctx, rep, root, self, token)
+	}
+}
+
+// ownToken reads the security identifiers of the signed-in account and of all
+// its groups from the root DSE of an Active Directory server.
+func (s *session) ownToken(ctx context.Context, root *rootDSE) [][]byte {
+	if root == nil || !root.isAD() {
+		return nil
+	}
+	var sids [][]byte
+	_, _ = s.search(ctx, searchReq{base: "", scope: goldap.ScopeBaseObject, filter: "(objectClass=*)", attrs: []string{"tokenGroups"}}, func(e *goldap.Entry) error {
+		if a := newView(e).by["tokengroups"]; a != nil {
+			sids = append(sids, a.ByteValues...)
+		}
+		return nil
+	})
+	return sids
+}
+
+// accountOf finds the account among the identifiers of a token. The others are
+// groups and well-known identities.
+func (s *session) accountOf(ctx context.Context, root *rootDSE, token [][]byte) string {
+	var domain []string
+	for _, b := range token {
+		if sid, err := sidString(b); err == nil && strings.HasPrefix(sid, "S-1-5-21-") {
+			domain = append(domain, "(objectSid="+goldap.EscapeFilter(string(b))+")")
+		}
+	}
+	for part := range slices.Chunk(domain, 50) {
+		var dn string
+		_, err := s.search(ctx, searchReq{base: root.first("defaultNamingContext"), scope: goldap.ScopeWholeSubtree, filter: "(&(objectClass=user)(|" + strings.Join(part, "") + "))", attrs: []string{"1.1"}, limit: 1}, func(e *goldap.Entry) error {
+			dn = e.DN
+			return nil
+		})
+		if err == nil && dn != "" {
+			return dn
+		}
+	}
+	return ""
 }
 
 func safeErr(op, server string, err error) error { return classify(op, server, err, nil) }
 
 // findSelf resolves the bound entry's DN.
-func (s *session) findSelf(ctx context.Context, rep *connector.CheckReport, authz string) string {
+func (s *session) findSelf(ctx context.Context, rep *connector.CheckReport, root *rootDSE, authz string) string {
 	if dn, ok := strings.CutPrefix(authz, "dn:"); ok && dn != "" {
 		return dn
 	}
@@ -252,10 +298,26 @@ func (s *session) findSelf(ctx context.Context, rep *connector.CheckReport, auth
 	// A user principal name or a short name: look the account up. The value
 	// is escaped; it is the operator's own setting, but a filter is built from
 	// it, so it gets the same treatment as any other value.
-	name := goldap.EscapeFilter(s.st.bindDN)
-	filter := "(|(userPrincipalName=" + name + ")(sAMAccountName=" + name + ")(uid=" + name + "))"
+	//
+	// Active Directory also accepts DOMAIN\name, and name@domain for accounts
+	// that have no principal name of their own. The account is often outside
+	// the search bases, which name the people to read.
+	name, short, bases := goldap.EscapeFilter(s.st.bindDN), s.st.bindDN, s.st.bases
+	if _, after, ok := strings.Cut(short, `\`); ok {
+		short = after
+	}
+	if root != nil && root.isAD() {
+		domain := root.first("defaultNamingContext")
+		if i := strings.LastIndexByte(short, '@'); i > 0 && strings.EqualFold(short[i+1:], dnsName(domain)) {
+			short = short[:i]
+		}
+		if domain != "" {
+			bases = []string{domain}
+		}
+	}
+	filter := "(|(userPrincipalName=" + name + ")(sAMAccountName=" + goldap.EscapeFilter(short) + ")(uid=" + name + "))"
 	var dn string
-	for _, base := range s.st.bases {
+	for _, base := range bases {
 		_, err := s.search(ctx, searchReq{base: base, scope: goldap.ScopeWholeSubtree, filter: filter, attrs: []string{"1.1"}, limit: 2}, func(e *goldap.Entry) error {
 			if dn == "" {
 				dn = e.DN
@@ -268,6 +330,22 @@ func (s *session) findSelf(ctx context.Context, rep *connector.CheckReport, auth
 	}
 	rep.Missing = append(rep.Missing, "the bind account was not found under the search bases, so its group memberships and rights cannot be assessed")
 	return ""
+}
+
+// dnsName turns DC=corp,DC=example,DC=org into corp.example.org.
+func dnsName(dn string) string {
+	p, err := goldap.ParseDN(dn)
+	if err != nil {
+		return ""
+	}
+	var parts []string
+	for _, rdn := range p.RDNs {
+		if len(rdn.Attributes) != 1 || !strings.EqualFold(rdn.Attributes[0].Type, "dc") {
+			return ""
+		}
+		parts = append(parts, rdn.Attributes[0].Value)
+	}
+	return strings.Join(parts, ".")
 }
 
 // Well-known privileged groups, by relative identifier (domain groups) or
@@ -284,19 +362,21 @@ var privilegedBuiltin = map[string]string{
 
 var directoryManagerDNs = []string{"cn=directory manager", "cn=manager,", "cn=admin,", "cn=root,", "cn=directory administrator"}
 
-func (s *session) checkPrivileges(ctx context.Context, rep *connector.CheckReport, root *rootDSE, self string) {
+func (s *session) checkPrivileges(ctx context.Context, rep *connector.CheckReport, root *rootDSE, self string, sids [][]byte) {
 	if root != nil && root.isAD() {
-		var sids [][]byte
 		var adminCount string
-		_, err := s.search(ctx, searchReq{base: self, scope: goldap.ScopeBaseObject, filter: "(objectClass=*)", attrs: []string{"tokenGroups", "adminCount", "objectSid", "userAccountControl"}}, func(e *goldap.Entry) error {
-			v := newView(e)
-			adminCount = v.str("adminCount")
-			if a := v.by["tokengroups"]; a != nil {
-				sids = append(sids, a.ByteValues...)
-			}
-			return nil
-		})
-		if err != nil {
+		var err error
+		if self != "" {
+			_, err = s.search(ctx, searchReq{base: self, scope: goldap.ScopeBaseObject, filter: "(objectClass=*)", attrs: []string{"tokenGroups", "adminCount", "objectSid", "userAccountControl"}}, func(e *goldap.Entry) error {
+				v := newView(e)
+				adminCount = v.str("adminCount")
+				if a := v.by["tokengroups"]; a != nil && len(sids) == 0 {
+					sids = append(sids, a.ByteValues...)
+				}
+				return nil
+			})
+		}
+		if err != nil && len(sids) == 0 {
 			rep.Missing = append(rep.Missing, "own group memberships (tokenGroups) could not be read, so excessive rights cannot be assessed: "+safeErr("search", s.server.String(), err).Error())
 			return
 		}
@@ -500,7 +580,10 @@ func (s *session) referralsSeen() []string {
 		case r.allowed:
 			state = "configured server, not followed"
 		}
-		if r.underBase {
+		switch {
+		case r.empty:
+			state = "not needed: it names only parts of the forest that hold no accounts"
+		case r.underBase:
 			state += ", names a DN below a search base"
 		}
 		out = append(out, r.host+" "+state)

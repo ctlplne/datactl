@@ -163,11 +163,10 @@ func TestReferralsAreReportedAndOnlyConfiguredTargetsFollowed(t *testing.T) {
 	if got.principals[gid(90)] == nil || !got.hasEdge(gid(1), gid(90)) {
 		t.Errorf("the referral to the configured server should have been followed")
 	}
-	// The child domain referral names a DN below the base and was not followed:
-	// the read is incomplete. The ForestDnsZones one is outside the base and is
-	// only reported.
+	// The child domain was not read, so the read is incomplete. ForestDnsZones
+	// holds no accounts and is only reported.
 	var inc *IncompleteError
-	if !errors.As(err, &inc) || !strings.Contains(strings.Join(inc.Reasons, "|"), "not followed") {
+	if !errors.As(err, &inc) || len(inc.Reasons) != 1 || !strings.Contains(inc.Reasons[0], "DC=child,"+adBase+" is part of a search base") {
 		t.Errorf("a referral into a search base that is not followed must make the read incomplete: %v", err)
 	}
 	rep := s.referralsSeen()
