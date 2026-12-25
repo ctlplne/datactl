@@ -161,7 +161,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Put the PostgreSQL of the runner on PATH
-        run: ls -d /usr/lib/postgresql/*/bin | tail -1 >> "$GITHUB_PATH"
+        run: |
+          for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
+          echo "$pgbin" >> "$GITHUB_PATH"
       - name: Install console dependencies
         run: npm ci
         working-directory: web
