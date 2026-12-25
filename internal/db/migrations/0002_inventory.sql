@@ -4,6 +4,13 @@
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA datactl;
 
+-- new_id returns a time-ordered UUIDv7 for rows created inside SQL, so that
+-- they sort with the identifiers the server creates.
+CREATE FUNCTION datactl.new_id() RETURNS uuid LANGUAGE sql VOLATILE PARALLEL SAFE AS $$
+  SELECT encode(set_bit(set_bit(overlay(uuid_send(gen_random_uuid())
+    PLACING substring(int8send(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3) FROM 1 FOR 6), 52, 1), 53, 1), 'hex')::uuid
+$$;
+
 CREATE TABLE datactl.sources (
   tenant_id      uuid NOT NULL REFERENCES datactl.tenants(id) ON DELETE CASCADE,
   id             uuid NOT NULL,
