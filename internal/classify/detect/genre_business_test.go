@@ -75,6 +75,12 @@ func TestGenreForecast(t *testing.T) {
 		{"en", "How to build a budget. In this guide we explain forecasting step by step. For example, revenue minus costs gives profit. Subscribe to our newsletter."},
 		{"en", "Blog: the weather forecast says rain on Monday and sun later in the week for the whole region."},
 		{"en", "Household budget for May: rent 900, food 350, transport 80. Savings goal 200. Revenue from the garage sale: 45."},
+		// Figures of a finished period that nothing marks as an estimate or as
+		// held back.
+		{"en", "Halden Outfitters Q3 2025 sales summary\nFigures are totals by region and category. No customer or employee level data.\n\nNorth region: 3120 orders, revenue 4.2 million, return rate 3.4 percent.\nSouth region: 5120 orders, revenue 7.1 million, return rate 2.8 percent.\nEast region: 1980 orders, revenue 2.6 million, return rate 5.1 percent.\nWest region: 8410 orders, revenue 8.9 million, return rate 1.2 percent."},
+		{"en", "Store dashboard\nQ1 sales: 1.2 million\nQ2 sales: 1.4 million\nQ3 sales: 1.1 million\nQ4 sales: 1.9 million\nHeadcount: 48"},
+		{"de", "Umsatz nach Region, drittes Quartal\nNord: Umsatz 4,2 Mio. Euro\nSüd: Umsatz 7,1 Mio. Euro\nOst: Umsatz 2,6 Mio. Euro\nWest: Umsatz 8,9 Mio. Euro, Vorjahr 8,1 Mio. Euro"},
+		{"fr", "Synthèse des ventes, troisième trimestre\nNord : chiffre d'affaires 4,2 M€\nSud : chiffre d'affaires 7,1 M€\nEst : chiffre d'affaires 2,6 M€\nOuest : chiffre d'affaires 8,9 M€, marge brute 41 %"},
 		{"en", "Wikipedia: EBITDA stands for earnings before interest, taxes, depreciation and amortization. Net income is defined as revenue minus expenses. See also: references."},
 		{"en", "We are hiring a financial analyst. Responsibilities include forecasting and budget reviews. Apply now. Equal opportunity employer."},
 		{"en", "Textbook chapter: students compute operating margin and revenue growth. For example, if revenue is 100 and cost is 80 then margin is 20 percent."},

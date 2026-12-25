@@ -883,6 +883,11 @@ func forecastSpec() genreSpec {
 		eval: func(g *genreEval) {
 			est := g.distinct("g.fc.estimate")
 			met := g.distinct("g.fc.metric")
+			// Measures and figures alone are any sales summary. Something has to
+			// say that they are an estimate or held back.
+			if est == 0 && g.secrecy() == 0 && g.distinct("g.unreleased") == 0 && g.forward() == 0 {
+				return
+			}
 			if est > 0 {
 				g.add("context_term", itoa(est)+" terms of estimate or pre-release (forecast, guidance, unaudited and so on)", ramp(est, 0.8, 1.5, 2.0, 2.4))
 			}
