@@ -252,7 +252,7 @@ func (l *look) run(ctx context.Context) error {
 			}
 		}
 	}
-	for _, f := range []func(context.Context) error{l.unowned, l.coverage, l.changes} {
+	for _, f := range []func(context.Context) error{l.unowned, l.coverage, l.changes, l.feeds} {
 		if err := f(ctx); err != nil {
 			return err
 		}
@@ -631,7 +631,7 @@ func (s *Service) settle(ctx context.Context, tx db.Tx, tenant ids.UUID, l *look
 // signal opens a case for a problem, or brings an earlier one up to date.
 func (s *Service) signal(ctx context.Context, tx db.Tx, tenant ids.UUID, l *look, x signal, enabled bool, r *Report) error {
 	where, args := "c.signal_key = $1", []any{x.key}
-	event := x.rule == ruleNew || x.rule == ruleBlocked
+	event := x.rule == ruleNew || x.rule == ruleBlocked || strings.HasPrefix(x.rule, activityPrefix)
 	if event {
 		// Looking at the same facts twice reports nothing new, even when a person
 		// has closed the case in between.
@@ -679,6 +679,11 @@ func (s *Service) signal(ctx context.Context, tx db.Tx, tenant ids.UUID, l *look
 		r.Back++
 		return s.back(ctx, tx, tenant, c, "back", "The problem is back.")
 	case event:
+		if slices.Index(Severities, x.severity) < slices.Index(Severities, c.severity) {
+			if _, err := tx.Exec(ctx, "UPDATE cases SET severity = $1 WHERE id = $2", x.severity, c.id.String()); err != nil {
+				return err
+			}
+		}
 		return s.event(ctx, tx, tenant, c.id, ids.Nil, "more", x.title, nil)
 	}
 	// It got worse.

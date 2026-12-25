@@ -302,7 +302,7 @@ type dbColumn struct{ name, typ string }
 // schema lists the columns of every table, without those the database computes.
 func schema(ctx context.Context, tx db.Tx) (map[string][]dbColumn, error) {
 	rows, err := tx.Query(ctx, `SELECT c.relname::text, a.attname::text, format_type(a.atttypid, a.atttypmod) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid
-		WHERE n.nspname = 'datactl' AND c.relkind IN ('r','p') AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY c.relname, a.attnum`)
+		WHERE n.nspname = 'datactl' AND c.relkind IN ('r','p') AND NOT c.relispartition AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY c.relname, a.attnum`)
 	if err != nil {
 		return nil, err
 	}

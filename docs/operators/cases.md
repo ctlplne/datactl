@@ -19,6 +19,8 @@ A case makes sure that somebody deals with a problem. It has a number, a named p
 | An approved AI system has no owner | Nobody has accepted an approved application, assistant or agent | Somebody accepts it |
 | The definition of a tool in use changed | A tool used in the last 30 days changed its approved definition | A person accepts or rejects the change |
 | An AI system reaches restricted data without approval | Its accounts can read restricted data that is not approved for it | The access is removed or restricted data is approved |
+| Unusual use (nine rules) | [Activity](activity.md#unusual-use) shows something unusual | A person decides what it was |
+| datactl cannot see activity | An activity feed is quiet, blind or lost records | The feed is read again |
 
 The five AI rules belong to the [AI inventory](ai-inventory.md).
 

@@ -272,7 +272,28 @@ What follows comes from provider documentation and has not been verified against
 - Real replication (a running replica fed from a source) was not exercised; the replica state parser and the lag warnings are written against the documented columns of `SHOW REPLICA STATUS`, and the replica preference was tested with `read_only`.
 - The multi-host failover was tested with TCP proxies in front of one server, not with a real cluster.
 - No unix sockets, no SSH tunnels, no IAM or token authentication, no `mysql_clear_password`, no LDAP or PAM plug-in with a clear-text exchange.
-- Activity is not read.
+- Activity is read from audit logs only, see [Activity](#activity). Nothing is read from the server for it.
+
+## Activity
+
+Feeds `mariadb_audit` and `mysql_json`, described in [Activity](../activity.md). datactl needs **no right in the database**: it reads the audit log files from a folder of the host that runs datactl, which you fill by mounting or shipping them.
+
+**MariaDB server_audit** (`mariadb_audit`):
+
+```ini
+plugin_load_add = server_audit
+server_audit_logging = ON
+server_audit_output_type = file
+server_audit_events = CONNECT,QUERY,TABLE
+```
+
+`TABLE` gives the tables of each statement without its text being needed. The plugin writes local time; run the server in UTC or set `time_zone` of the feed to the zone of the server. Long statements are cut by `server_audit_query_log_limit`.
+
+**MySQL Enterprise Audit and Percona** (`mysql_json`): `audit_log_format = JSON`. With MySQL Enterprise, turn on table access events so that tables do not have to be read from statements. Percona logs statements, not tables. Times are UTC in MySQL Enterprise; set `time_zone` if yours differ.
+
+These logs hold statements with their values. datactl reads them for table names and drops them; protect the folder. An account is matched as MySQL does it: the user name and the most specific host pattern.
+
+The layouts follow the vendors' documentation; none has been run against a live audit plugin in this repository.
 
 ## Troubleshooting
 

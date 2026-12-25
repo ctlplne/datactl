@@ -70,7 +70,7 @@ var descriptor = connector.Descriptor{
 		{Name: "sample", Support: "yes", Limits: "Uses TABLESAMPLE for tables; views and tiny tables are read from the start with a limit and the method is reported."},
 		{Name: "full_read", Support: "yes", Limits: "Streams through a server-side cursor inside one read-only transaction."},
 		{Name: "permissions", Support: "yes", Limits: "Effective access follows the ACLs, role inheritance and predefined roles. Row level security is reported as a condition."},
-		{Name: "activity", Support: "partial", Limits: "Cumulative per-role statement counters from pg_stat_statements only. No per-event time, no table attribution, no log or pgaudit parsing."},
+		{Name: "activity", Support: "partial", Limits: "Statement counters from pg_stat_statements, and pgaudit entries of csvlog or jsonlog files read from a folder of the host. See the activity feeds."},
 		{Name: "labels", Support: "no"},
 		{Name: "delta", Support: "no"},
 	},

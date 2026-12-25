@@ -30,7 +30,7 @@ There is no separate `datactl worker` command. Scans and changes run inside `dat
 | Works on it | On the server host. |
 | Stores | In PostgreSQL: accounts, roles and sessions; source settings; credentials sealed with a key per tenant; inventory, findings and grants; policies and approvals; decision records; cases; notification messages; the audit trail. In the data directory: the root key, the private database of `datactl start`, the setup code until it is used. |
 | Sends | Answers to the caller. SQL to its database (`database.url`, and `database.owner_url` for migrations and host recovery). |
-| Retention | Evidence bundles: deleted after 7 days (`evidence.retention`, at most 365 days). Idempotency answers expire. Stopped or lost gateway copies are forgotten after 30 or 90 days. Old policy bundles and backup run records are trimmed. The code deletes no audit record, decision record or finding by age. |
+| Retention | Evidence bundles: deleted after 7 days (`evidence.retention`, at most 365 days). Idempotency answers expire. Stopped or lost gateway copies are forgotten after 30 or 90 days. Old policy bundles and backup run records are trimmed. Decision records of gateways are deleted after 400 days unless you set another time, at least 365. The code deletes no audit record and no finding by age. |
 | Default | Listens on 127.0.0.1:8470. It refuses a non-loopback address without TLS or an HTTPS `public_url` (`internal/server/config.go`). |
 | Turn off | Stop the process. |
 
@@ -88,6 +88,20 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | Turn off | Stop the process. For the built-in gateway set `gateway.listen: ""`. |
 
 Credentials that a route names are read from a directory that the host operator set aside and are sent only to that route's upstream.
+
+## Observed activity
+
+| | |
+|---|---|
+| Reads | Audit logs that you named for a source: files in folders that the operator of the host lent, objects in a log bucket of an S3 source, statement counters of a database, and signed messages that an integration sends in. |
+| Works on it | In memory on the server host. |
+| Stores | Who used which object, when, how (read, change, share, delete), how much, from which address, and whether it was denied. Not the text of a statement and no value in it. For detection: daily sums for each identity and which objects and networks it used. |
+| Sends | Nothing. Reading a log bucket is a request to that source. |
+| Retention | 400 days of events unless you set another time, at least 90; see [Activity](../operators/activity.md). |
+| Default | No feed exists. |
+| Turn off | Disable or delete the feed. |
+
+This data is about what people do. Reading it needs the permission `activity.read`, and every reading is written to the audit trail.
 
 ## AI discovery
 

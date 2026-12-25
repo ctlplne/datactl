@@ -161,7 +161,33 @@ A differential test generates 200 random role graphs (deep nesting, `NOINHERIT`,
 
 ### Activity
 
-Only cumulative per-role, per-database statement counters from `pg_stat_statements`, when the extension is installed in the primary database and the role holds `pg_read_all_stats`. Each activity carries the statement verb, calls, rows and total time, `window = cumulative since the statistics were last reset`, and `At` is the time of the read. It does not attribute to tables or clients and does not return statement text, which can contain literals. Without the extension, `ReadActivity` returns `ErrActivityUnavailable` with the reason. `csvlog` and `pgaudit` are not read: they are files on the database server, outside what a SQL connection can see. Positive tests need `shared_preload_libraries` and are not part of the automated run.
+Two feeds, described in [Activity](../activity.md).
+
+**Statement counters** (`postgres_statements`): per-role, per-database counters of `pg_stat_statements`. Needs `GRANT pg_read_all_stats TO datactl_scan;` and the extension in the primary database. They say how often a role ran statements of a kind, not when and not on what. Statement text is never read into datactl.
+
+**pgaudit in the server log** (`postgres_csvlog`, `postgres_jsonlog`): who did what to which table, when. It needs **no right in the database**: datactl reads the log files from a folder of the host that runs datactl, which you fill by mounting or shipping the log directory. Reading logs through SQL (`pg_read_file`, `log_fdw`) is not offered, because it needs `pg_read_server_files`, which lets an account read any file of the server.
+
+Settings of PostgreSQL:
+
+```ini
+shared_preload_libraries = 'pgaudit'
+pgaudit.log = 'read, write, role, ddl'
+pgaudit.log_relation = on      # one entry per table, with its name
+pgaudit.log_rows = on          # rows, needed to notice bulk reads
+pgaudit.log_statement = off    # keeps statements, and their values, out of the log
+pgaudit.log_parameter = off
+log_min_error_statement = panic   # failed statements are not logged with their text
+logging_collector = on
+log_destination = 'csvlog'     # or jsonlog, PostgreSQL 15 and later
+log_timezone = 'UTC'
+log_file_mode = 0640
+```
+
+With `pgaudit.log_statement = off` datactl needs nothing from statement text. If you keep it on, datactl reads it for table names and drops it; values are never stored, but they are in your log files. Without `log_relation`, names come from the text and a table that the inventory does not have, or an unqualified name that exists in two schemas, stays unresolved.
+
+Give the account that runs datactl read access to the folder, for example the group of the log files. Lines in other languages than English are not matched for refused attempts: keep `lc_messages = 'C'`. Rotate with a new file name (`log_filename = 'postgresql-%Y-%m-%d_%H%M%S.csv'`) and keep old files at least a day. A cluster needs the logs of every server that answers queries, including replicas.
+
+The layout of `csvlog` and `jsonlog` follows PostgreSQL 13 to 18; the pgaudit entry follows the pgaudit documentation. Neither has been run against a live pgaudit in this repository.
 
 ## Expected load
 

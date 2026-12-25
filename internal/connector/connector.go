@@ -465,3 +465,20 @@ func Descriptors() []Descriptor {
 	slices.SortFunc(out, func(a, b Descriptor) int { return strings.Compare(a.Kind, b.Kind) })
 	return out
 }
+
+// LogFile is one log that a system wrote into a store of its own.
+type LogFile struct {
+	Name     string
+	Size     int64
+	Modified time.Time
+	Version  string // changes when the content does, such as an entity tag
+}
+
+// LogStore is implemented by sessions that can read the logs a provider writes
+// into a bucket. Both calls only read.
+type LogStore interface {
+	// LogFiles lists at most max files below a prefix in name order. More says
+	// that there are further files.
+	LogFiles(ctx context.Context, bucket, prefix string, max int) (files []LogFile, more bool, err error)
+	OpenLog(ctx context.Context, bucket, name string) (io.ReadCloser, error)
+}

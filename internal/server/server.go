@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/datactl/internal/access"
+	"github.com/ctlplne/datactl/internal/activity"
 	"github.com/ctlplne/datactl/internal/ai"
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/audit"
@@ -92,6 +93,7 @@ type App struct {
 	identity *identity.Service
 	cases    *cases.Service
 	ai       *ai.Service
+	activity *activity.Service
 	access   *access.Service
 	notify   *notify.Service
 	gwctl    *gatewayctl.Service
@@ -179,6 +181,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		}}
 	a.cases.AI = a.ai.Findings
 	a.owners.ChangedAI = reconsider
+	a.activity = &activity.Service{DB: d, Keys: km, Exec: exec, Cases: a.cases, Log: log}
 	a.leaving = &leaving.Service{DB: d, Keys: km}
 	a.backups = &backup.Service{DB: d, Released: func(ctx context.Context, tx db.Tx, tenant ids.UUID, gap time.Duration) error {
 		if err := a.cases.Shift(ctx, tx, gap); err != nil {
@@ -194,7 +197,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held,
-		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
+		Extensions: []api.Extension{a.sources, exp, a.access, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -224,6 +227,9 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	a.runner.Handle(cases.JobEvaluate, a.cases.Handle)
 	a.runner.Handle(cases.JobEvaluateAI, a.cases.HandleAI)
 	for kind, h := range a.ai.Handlers() {
+		a.runner.Handle(kind, h)
+	}
+	for kind, h := range a.activity.Handlers() {
 		a.runner.Handle(kind, h)
 	}
 	for kind, h := range a.notify.Handlers() {
@@ -395,7 +401,13 @@ func (a *App) housekeeping(ctx context.Context) {
 		if _, err := a.backups.Refresh(ctx); err != nil && ctx.Err() == nil {
 			a.log.Warn("the state of the installation could not be read", "error", err)
 		}
-		for _, tenant := range a.tenants(ctx) {
+		tenants := a.tenants(ctx)
+		if !a.backups.Held() {
+			if _, err := a.activity.Partitions(ctx, tenants, a.log); err != nil && ctx.Err() == nil {
+				a.log.Warn("monthly partitions could not be maintained", "error", err)
+			}
+		}
+		for _, tenant := range tenants {
 			if a.backups.Held() {
 				continue // nothing ends, starts or is sent until an administrator has looked
 			}
@@ -407,6 +419,12 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.owners.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("ownership could not be tidied", "error", err)
+			}
+			if _, err := a.activity.Schedule(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("activity feeds could not be scheduled", "error", err)
+			}
+			if _, err := a.activity.Expire(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Warn("activity retention failed", "error", err)
 			}
 			if _, err := a.access.Expire(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("approvals could not be ended", "error", err)

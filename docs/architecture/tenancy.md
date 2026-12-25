@@ -39,8 +39,10 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `outbox_tenants` | Lists tenants with unpublished messages | Tenant IDs and oldest time |
 | `backup_note` | Records the start and end of a backup, a check of one or a restore drill | Nothing |
 | `backup_list` | Shows platform administrators what became of backups | Times, sizes and problems |
+| `partition_ensure` | Makes the monthly partition of `activity` or `decisions` and moves that month's rows out of the default partition. Table names and months come from fixed lists | Whether it made one |
+| `partition_drop_empty` | Removes monthly partitions that hold no row and lie before a date | How many |
 
-Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. A test compares this list with the functions in the database.
+Every function is owned by `datactl_lookup`, a role that cannot sign in and holds column-level grants on the tables above only. The two partition functions are the exception: only the owner of a table can add a partition to it, so they run as the schema owner. They read no row for the caller, and every partition gets the same forced row security as its table. A test compares this list with the functions in the database.
 
 ## What organisations share on a host
 

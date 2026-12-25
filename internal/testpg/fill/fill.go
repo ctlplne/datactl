@@ -262,6 +262,10 @@ func (f *Filler) value(table string, c column) string {
 		return pick(f, objects)
 	case "timestamp with time zone":
 		return pick(f, times)
+	case "date":
+		return pick(f, []string{"2026-01-02", "1999-12-31", "2000-02-29"})
+	case "integer[]":
+		return pick(f, []string{"{}", "{0,6}", "{1,2,3}"})
 	}
 	f.t.Fatalf("no value for the type %s; add one", c.typ)
 	return ""

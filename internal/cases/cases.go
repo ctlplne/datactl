@@ -124,6 +124,7 @@ type Facts struct {
 	Classes    []string  `json:"classes,omitempty"`
 	AtLeast    bool      `json:"at_least,omitempty" doc:"Not everything could be counted; the numbers are a lower bound"`
 	Examples   []Example `json:"examples,omitempty"`
+	Alert      *Alert    `json:"alert,omitempty" doc:"The numbers behind the latest detection of activity"`
 }
 
 // Example is one thing a rule found.
@@ -181,7 +182,7 @@ func (c *row) name() string { return fmt.Sprintf("C-%d", c.number) }
 func (c *row) checkable() bool {
 	// Whether new access was intended, or what an agent was up to, only people
 	// can say.
-	return c.rule != "" && c.rule != ruleBlocked && c.rule != ruleNew || c.goal != nil
+	return c.rule != "" && c.rule != ruleBlocked && c.rule != ruleNew && !strings.HasPrefix(c.rule, activityPrefix) || c.goal != nil
 }
 
 func lock(ctx context.Context, tx db.Tx, where string, args ...any) (*row, error) {

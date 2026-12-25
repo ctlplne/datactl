@@ -227,7 +227,10 @@ func TestLookupFunctionsAreDocumented(t *testing.T) {
 	var names []string
 	for _, f := range fns {
 		names = append(names, f[0])
-		if f[1] != "datactl_lookup" {
+		// Partition maintenance has to own tables, so it runs as their owner.
+		if owns := f[0] == "partition_ensure" || f[0] == "partition_drop_empty"; owns && f[1] == "datactl_lookup" {
+			t.Errorf("%s must run as the owner of the tables", f[0])
+		} else if !owns && f[1] != "datactl_lookup" {
 			t.Errorf("%s is owned by %s, want datactl_lookup", f[0], f[1])
 		}
 		if !strings.Contains(f[2], "search_path=pg_catalog, datactl") {

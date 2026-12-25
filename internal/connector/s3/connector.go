@@ -91,7 +91,7 @@ var descriptor = connector.Descriptor{
 		{Name: "sample", Support: "yes", Limits: "Ranged GET up to the plan's byte limit. Archived objects are reported unsupported until restored."},
 		{Name: "full_read", Support: "yes", Limits: "Bounded by the plan; very large objects are read in ranges."},
 		{Name: "permissions", Support: "partial", Limits: "Bucket policies, bucket ACLs, public access blocks and access point policies. Object ACLs, IAM identity policies, SCPs and VPC endpoint policies are not read. MinIO users, groups and policy attachments need an admin credential."},
-		{Name: "activity", Support: "no", Limits: "Server access logs and CloudTrail are not read."},
+		{Name: "activity", Support: "partial", Limits: "Server access logs and CloudTrail data event files that are written to a bucket. See the activity feeds."},
 		{Name: "labels", Support: "no"},
 		{Name: "delta", Support: "no", Limits: "Event notifications are not consumed; scans list again."},
 	},

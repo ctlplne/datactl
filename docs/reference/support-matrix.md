@@ -84,7 +84,7 @@ What datactl does with each data source and channel, and what that has been trie
 |---|---|
 | Works | Listing, sampling, accounts, roles, grants and partial revokes. |
 | Partial | 8.0 and 9.x have code paths and no run. Replica preference tested with read_only only. |
-| Missing or unproven | No sockets, tunnels or token authentication. Activity is not read. |
+| Missing or unproven | No sockets, tunnels or token authentication. Activity comes only from audit log files that an activity feed reads; no live audit plugin was tried. |
 | Ledger row | `sources.mysql` |
 | Read | [mysql.md](../operators/sources/mysql.md) |
 
@@ -94,7 +94,7 @@ What datactl does with each data source and channel, and what that has been trie
 |---|---|
 | Works | Listing, sampling, accounts, roles and grants including PUBLIC. |
 | Partial | 10.6 to 11.7 have code paths and no run. |
-| Missing or unproven | 10.5 and earlier are not supported. Activity is not read. |
+| Missing or unproven | 10.5 and earlier are not supported. Activity comes only from audit log files that an activity feed reads; no live audit plugin was tried. |
 | Ledger row | `sources.mariadb` |
 | Read | [mysql.md](../operators/sources/mysql.md) |
 

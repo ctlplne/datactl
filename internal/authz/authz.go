@@ -69,6 +69,9 @@ const (
 	PrivacyApprove Permission = "privacy.approve"
 	PrivacyFulfil  Permission = "privacy.fulfil"
 
+	ActivityRead   Permission = "activity.read"   // who did what with data, which is monitoring of people
+	ActivityManage Permission = "activity.manage" // detection thresholds, windows and retention
+
 	ReportsRead    Permission = "reports.read"
 	AuditRead      Permission = "audit.read"
 	EvidenceExport Permission = "evidence.export"
@@ -103,20 +106,20 @@ var roles = []Role{
 		Description: "Manages people, roles, sources and services of one tenant. Cannot approve own changes or view content.",
 		Permissions: with(readBase, UsersRead, UsersManage, RolesManage, SettingsManage, ServicesRead, ServicesManage, SourcesManage, SourcesScan,
 			OwnershipManage, CasesManage, AgentsManage, DecisionsRead, AuditRead, PlatformHealth, TenantExport, MailRead,
-			AIManage, AIApprove, AIDiscover)},
+			AIManage, AIApprove, AIDiscover, ActivityRead, ActivityManage)},
 	{ID: "security_analyst", Name: "Security analyst", Privileged: true,
 		Description: "Investigates exposure, reviews findings, proposes changes and policies, works cases.",
 		Permissions: with(readBase, UsersRead, SourcesScan, FindingsReview, ClassifiersManage, OwnershipManage, PoliciesAuthor, DecisionsRead,
-			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease, AIManage)},
+			ChangesPropose, CasesWork, AssistantUse, AuditRead, MailRead, MailRelease, AIManage, ActivityRead, ActivityManage)},
 	{ID: "responder", Name: "Incident responder", Privileged: true,
 		Description: "Works cases, contains exposure through reviewed changes and hands evidence to others.",
-		Permissions: with(readBase, CasesWork, ChangesPropose, ChangesExecute, DecisionsRead, AuditRead, EvidenceExport, AssistantUse)},
+		Permissions: with(readBase, CasesWork, ChangesPropose, ChangesExecute, DecisionsRead, AuditRead, EvidenceExport, AssistantUse, ActivityRead)},
 	{ID: "data_engineer", Name: "Data engineer",
 		Description: "Connects sources and runs scans within its scope.",
 		Permissions: with(nil, SourcesRead, SourcesManage, SourcesScan, InventoryRead, AccessRead, ServicesRead, CasesRead)},
 	{ID: "data_owner", Name: "Data owner",
 		Description: "Accepts responsibility for data, reviews its findings and access, and approves changes to it.",
-		Permissions: with(nil, SourcesRead, InventoryRead, AccessRead, FindingsReview, ChangesRead, ChangesApprove, CasesRead, CasesWork, ReportsRead)},
+		Permissions: with(nil, SourcesRead, InventoryRead, AccessRead, FindingsReview, ChangesRead, ChangesApprove, CasesRead, CasesWork, ReportsRead, ActivityRead)},
 	{ID: "data_steward", Name: "Data steward",
 		Description: "Corrects classifications, maintains customer classes and labels.",
 		Permissions: with(readBase, FindingsReview, ClassifiersManage, ChangesPropose)},
@@ -134,7 +137,7 @@ var roles = []Role{
 		Permissions: with(nil, InventoryRead, SourcesRead, PoliciesRead, AgentsRead, AgentsManage, AIRead, AIManage, GrantsIssue, DecisionsRead)},
 	{ID: "privacy_officer", Name: "Privacy officer", Privileged: true,
 		Description: "Runs privacy requests, processing records and assessments, and approves disclosures.",
-		Permissions: with(readBase, PrivacyRead, PrivacyWork, PrivacyApprove, AuditRead, AssistantUse)},
+		Permissions: with(readBase, PrivacyRead, PrivacyWork, PrivacyApprove, AuditRead, AssistantUse, ActivityRead)},
 	{ID: "privacy_reviewer", Name: "Privacy reviewer", Privileged: true,
 		Description: "Reviews matches and redactions for privacy requests without fulfilling them.",
 		Permissions: with(nil, PrivacyRead, PrivacyWork, InventoryRead, SourcesRead, CasesRead)},
@@ -146,7 +149,7 @@ var roles = []Role{
 		Permissions: with(nil, SourcesRead, InventoryRead, ContentView)},
 	{ID: "auditor", Name: "Auditor", Privileged: true,
 		Description: "Reads audit records and exports evidence. Changes nothing.",
-		Permissions: with(readBase, UsersRead, ServicesRead, DecisionsRead, PrivacyRead, AuditRead, EvidenceExport)},
+		Permissions: with(readBase, UsersRead, ServicesRead, DecisionsRead, PrivacyRead, AuditRead, EvidenceExport, ActivityRead)},
 	{ID: "viewer", Name: "Viewer",
 		Description: "Reads inventory, findings and reports within its scope.",
 		Permissions: with(readBase)},
