@@ -112,7 +112,7 @@ test.describe.serial("exposure and access reviews", () => {
     const d = ap.getByRole("dialog", { name: "Start a campaign" });
     await d.getByLabel("Name", { exact: true }).fill("Quarterly review");
     const fallback = person("analyst");
-    await d.getByLabel("Fallback reviewer").selectOption({ label: `${fallback.name} (${fallback.email})` });
+    await d.getByRole("combobox", { name: "Fallback reviewer", exact: true }).selectOption({ label: `${fallback.name} (${fallback.email})` });
     await d.getByRole("button", { name: "Start a campaign" }).click();
     await confirmStepUp(ap, person("admin"));
     await expect(ap.getByRole("heading", { level: 1, name: "Quarterly review" })).toBeVisible();

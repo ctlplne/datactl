@@ -52,7 +52,8 @@ function NewCampaign({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const nav = useNavigate();
   const sources = useList<Schemas["Source"]>(can("sources.read") ? "/api/v1/sources" : null);
-  const users = useList<Schemas["User"]>(can("users.read") ? "/api/v1/users" : null);
+  const directory = can("users.read");
+  const users = useList<Schemas["User"]>(directory ? "/api/v1/users" : null);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [tiers, setTiers] = useState<string[]>([]);
@@ -63,7 +64,8 @@ function NewCampaign({ onClose }: { onClose: () => void }) {
   const [reminder, setReminder] = useState("72");
   const validDays = unused === "" || (Number.isInteger(Number(unused)) && Number(unused) >= 1 && Number(unused) <= 365);
   const validReminder = Number.isInteger(Number(reminder)) && Number(reminder) >= 1 && Number(reminder) <= 720;
-  const valid = name.trim().length >= 3 && !!fallback.trim() && deadline > day(0) && deadline <= day(365) &&
+  const validReviewer = directory ? users.isSuccess && users.items.some((u) => u.status === "active" && u.id === fallback) : !!fallback.trim();
+  const valid = name.trim().length >= 3 && validReviewer && deadline > day(0) && deadline <= day(365) &&
     Date.parse(endOfLocalDay(deadline)) <= new Date().setFullYear(new Date().getFullYear() + 1) &&
     validDays && validReminder && picked.length <= 100 && (!can("sources.read") || sources.isSuccess);
   const toggle = (list: string[], set: (v: string[]) => void, v: string, on: boolean) => set(on ? [...list, v] : list.filter((x) => x !== v));
@@ -83,8 +85,13 @@ function NewCampaign({ onClose }: { onClose: () => void }) {
       <Checkbox label={t("rv.new.outside")} checked={outside} onChange={(e) => setOutside(e.target.checked)} />
       <Field label={t("rv.new.unused")} hint={t("rv.new.unusedHint")} optional>{(p) => <Input {...p} type="number" min={1} max={365} value={unused} onChange={(e) => setUnused(e.target.value)} />}</Field>
       {users.error ? <ErrorState error={users.error} onRetry={() => users.refetch()} compact /> : null}
-      {users.data ? (
-        <Field label={t("rv.new.fallback")} hint={t("rv.new.fallbackHint")}>{(p) => <Select {...p} value={fallback} onChange={(e) => setFallback(e.target.value)}><option value="" />{users.items.filter((u) => u.status === "active").map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}</Select>}</Field>
+      {directory ? (
+        <Field label={t("rv.new.fallback")} hint={t("rv.new.fallbackHint")}>{(p) => (
+          <Select {...p} value={fallback} disabled={!users.isSuccess} aria-busy={users.isPending} onChange={(e) => setFallback(e.target.value)}>
+            <option value="">{users.isPending ? t("app.loading") : ""}</option>
+            {users.items.filter((u) => u.status === "active").map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
+          </Select>
+        )}</Field>
       ) : (
         <Field label={t("rv.new.fallbackId")} hint={t("rv.new.fallbackHint")}>{(p) => <Input {...p} value={fallback} onChange={(e) => setFallback(e.target.value)} />}</Field>
       )}

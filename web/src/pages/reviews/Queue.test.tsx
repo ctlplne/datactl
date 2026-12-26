@@ -60,6 +60,30 @@ describe("the review queue", () => {
     expect(server.seen.some((r) => r.url.includes("/users") || r.url.includes("/sources"))).toBe(false);
   });
 
+  it("keeps the reviewer selector stable while the directory is loading or unavailable", async () => {
+    let finish!: (reply: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const server = mockServer([
+      { path: "/api/v1/session", respond: () => ok(sessionBody({ permissions: ["reviews.manage", "users.read"] })) },
+      { path: "/api/v1/roles", respond: () => ok({ items: [] }) },
+      { path: "/api/v1/users", respond: () => pending },
+      { path: "/api/v1/reviews", respond: () => ok({ items: [] }) },
+    ]);
+    vi.stubGlobal("fetch", vi.fn(server.fn));
+    renderApp(<CampaignList />, "/reviews/campaigns");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Start a campaign" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const picker = dialog.getByRole("combobox", { name: "Fallback reviewer" });
+    expect(picker).toBeDisabled();
+    expect(dialog.queryByLabelText("Fallback reviewer (user ID)")).toBeNull();
+    finish(fail(503, "unavailable", "Directory unavailable"));
+    await dialog.findByRole("button", { name: "Try again" });
+    expect(dialog.getByRole("combobox", { name: "Fallback reviewer" })).toBe(picker);
+    expect(picker).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Start a campaign" })).toBeDisabled();
+  });
+
   it("distinguishes fallback reviewers who share a display name and sends the selected user's ID", async () => {
     const users = [
       { name: "Sam Rivera", status: "active", id: "usr_2", email: "sam@halden.example" },
