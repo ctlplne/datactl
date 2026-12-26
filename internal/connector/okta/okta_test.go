@@ -418,3 +418,65 @@ func TestLeavingAndSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestPeopleWhoLeftAreListedWhateverThePlainListingHolds(t *testing.T) {
+	for _, lists := range []bool{false, true} {
+		f := world(t)
+		f.ListsLeavers = lists
+		seen := 0
+		for _, x := range accessFacts(t, open(t, f, nil)) {
+			if p := x.Principal; p != nil && p.Ref.ID == userID("u3") {
+				seen++
+				if *p.Enabled || p.Attributes["state"] != "DEPROVISIONED" || p.Email != "cleo@halden.example" {
+					t.Errorf("listed with leavers %t: %+v", lists, p)
+				}
+			}
+			if x.Gap != nil {
+				t.Errorf("listed with leavers %t: a gap %+v", lists, x.Gap)
+			}
+		}
+		if seen != 1 {
+			t.Errorf("listed with leavers %t: the person who left appears %d times", lists, seen)
+		}
+	}
+}
+
+func TestWhenPeopleWhoLeftCannotBeAskedForThatIsAGap(t *testing.T) {
+	for name, set := range map[string]func(*Fake){
+		"the filter is not accepted": func(f *Fake) { f.RejectFilter = true },
+		"the listing is refused": func(f *Fake) {
+			f.Hook = func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Query().Get("filter") == "" {
+					return false
+				}
+				reply(w, 403, js{})
+				return true
+			}
+		},
+	} {
+		f := world(t)
+		set(f)
+		s := open(t, f, nil)
+		var gaps []string
+		for _, x := range accessFacts(t, s) {
+			if x.Gap != nil {
+				gaps = append(gaps, x.Gap.Group+" "+x.Gap.Reason)
+			}
+		}
+		if len(gaps) != 1 || !strings.Contains(gaps[0], "left") {
+			t.Errorf("%s: %q", name, gaps)
+		}
+		r, err := s.Check(context.Background())
+		if err != nil || !strings.Contains(strings.Join(r.Missing, " "), "deactivated") {
+			t.Errorf("%s: check %+v %v", name, r.Missing, err)
+		}
+	}
+}
+
+func TestInactiveApplicationsAreListed(t *testing.T) {
+	f := world(t)
+	v := look(t, open(t, f, nil))
+	if v.objects[open(t, f, nil).appID("a2")] == nil || v.who["okta:client:a2"] == nil {
+		t.Error("the inactive application is missing")
+	}
+}

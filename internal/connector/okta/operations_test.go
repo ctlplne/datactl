@@ -22,7 +22,7 @@ type operation struct {
 
 var operations = []operation{
 	{"POST", "/oauth2/v1/token", "", "(signed assertion)", "access_token:string expires_in:int"},
-	{"GET", "/api/v1/users", "limit after", "okta.users.read", "[].id:string [].status?:enum [].profile.login?:string [].profile.email?:string [].profile.firstName?:string [].profile.lastName?:string"},
+	{"GET", "/api/v1/users", "limit after filter", "okta.users.read", "[].id:string [].status?:enum [].profile.login?:string [].profile.email?:string [].profile.firstName?:string [].profile.lastName?:string"},
 	{"GET", "/api/v1/users/me", "", "okta.users.read", "id?:string"},
 	{"GET", "/api/v1/users/{}/factors", "", "okta.users.read", "[].factorType?:string [].status?:string"},
 	{"GET", "/api/v1/groups", "limit after", "okta.groups.read", "[].id:string [].type?:enum [].profile.name?:string"},
@@ -30,7 +30,7 @@ var operations = []operation{
 	{"GET", "/api/v1/groups/{}/users", "limit after", "okta.groups.read", "[].id:string"},
 	{"PUT", "/api/v1/groups/{}/users/{}", "", "okta.groups.manage", "(204)"},
 	{"DELETE", "/api/v1/groups/{}/users/{}", "", "okta.groups.manage", "(204)"},
-	{"GET", "/api/v1/apps", "limit after", "okta.apps.read", "[].id:string [].label:string [].status:enum [].signOnMode:enum"},
+	{"GET", "/api/v1/apps", "limit after includeNonDeleted", "okta.apps.read", "[].id:string [].label:string [].status:enum [].signOnMode:enum"},
 	{"GET", "/api/v1/apps/{}/users", "limit after", "okta.apps.read", "[].id:string [].scope:USER|GROUP [].status:enum"},
 	{"GET", "/api/v1/apps/{}/users/{}", "", "okta.apps.read", "id:string scope:USER|GROUP status:enum"},
 	{"DELETE", "/api/v1/apps/{}/users/{}", "", "okta.apps.manage", "(204)"},

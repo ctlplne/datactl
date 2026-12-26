@@ -68,15 +68,31 @@ describe("a change", () => {
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
   });
 
+  it("asks for the word also when the source stopped answering after the plan was made", async () => {
+    let asked = 0;
+    const server = setup(change(), ["changes.read", "changes.approve"], () => (asked++ === 0 ? fail(409, "unconfirmed_impact", "some permissions could not be read again") : ok(change())));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    const d = await screen.findByRole("dialog");
+    await user.type(within(d).getByLabelText("Your note"), "Fine");
+    await user.click(within(d).getByRole("button", { name: "Approve" }));
+    const box = await within(d).findByRole("checkbox", { name: /more or fewer people may lose access/ });
+    expect(within(d).getByRole("button", { name: "Approve" })).toBeDisabled();
+    await user.click(box);
+    await user.click(within(d).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(server.seen.filter((s) => s.url.endsWith("/decision")).at(-1)?.body).toEqual({ approve: true, digest: "sha256:abc", note: "Fine", accept_unconfirmed: true }));
+  });
+
   it("lets a plan with unread permissions be approved only after the approver has said so", async () => {
     const c = change();
-    setup({ ...c, plan: { ...c.plan, impact: { ...c.plan.impact, unconfirmed: true } } }, ["changes.read", "changes.approve"]);
+    const server = setup({ ...c, plan: { ...c.plan, impact: { ...c.plan.impact, unconfirmed: true } } }, ["changes.read", "changes.approve"]);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Approve" }));
     const d = await screen.findByRole("dialog");
     await user.type(within(d).getByLabelText("Your note"), "Fine");
     expect(within(d).getByRole("button", { name: "Approve" })).toBeDisabled();
     await user.click(within(d).getByRole("checkbox", { name: /more or fewer people may lose access/ }));
-    expect(within(d).getByRole("button", { name: "Approve" })).toBeEnabled();
+    await user.click(within(d).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(server.seen.find((s) => s.url.endsWith("/decision"))?.body).toEqual({ approve: true, digest: "sha256:abc", note: "Fine", accept_unconfirmed: true }));
   });
 });

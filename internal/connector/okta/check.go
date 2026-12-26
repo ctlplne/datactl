@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/ctlplne/datactl/internal/connector"
@@ -25,6 +26,7 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 	probes := [][3]string{{"list people", "okta.users.read", "/api/v1/users?limit=1"}, {"list groups", "okta.groups.read", "/api/v1/groups?limit=1"},
 		{"list group rules", "okta.groups.read", "/api/v1/groups/rules?limit=1"}, {"list applications", "okta.apps.read", "/api/v1/apps?limit=1"},
 		{"list API tokens", "okta.apiTokens.read", "/api/v1/api-tokens"}, {"list administrators", "okta.roles.read", "/api/v1/iam/assignees/users?limit=1"}}
+	probes = append(probes, [3]string{"list deactivated people", "okta.users.read", "/api/v1/users?limit=1&filter=" + url.QueryEscape(deactivated)})
 	if s.set.activity {
 		probes = append(probes, [3]string{"read the system log", "okta.logs.read", "/api/v1/logs?limit=1"})
 	}
@@ -35,7 +37,7 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 		case err == nil:
 			proofs = append(proofs, p[0])
 			r.Reachable = true
-		case errors.Is(err, connector.ErrDenied) || errors.Is(err, connector.ErrNotFound):
+		case refused(err) || errors.Is(err, errRejected):
 			r.Missing = append(r.Missing, fmt.Sprintf("%s: refused. It needs the scope %s and an administrator role that allows it.", p[0], p[1]))
 		default:
 			return r, err

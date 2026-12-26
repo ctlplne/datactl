@@ -19,8 +19,15 @@
 //     something is an error or a gap.
 //   - GET /api/v1/users/{id}/factors, the shape of /api/v1/iam/assignees/users
 //     and GET /api/v1/users/me.
-//   - The parameters of the users listing, and so whether it includes
-//     deactivated people without a filter.
+//   - Whether the status filter of applications is needed beside
+//     includeNonDeleted (its default leaves inactive ones out, as it reads).
+//
+// Confirmed in the description: the users listing without a filter omits
+// DEPROVISIONED people, and one with a filter returns them. So people are
+// listed twice.
+//
+// Also not confirmed:
+//
 //   - The names of the rate limit headers, and whether a service application
 //     must send DPoP proofs.
 //   - The event types of the system log.

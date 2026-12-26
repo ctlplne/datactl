@@ -201,7 +201,9 @@ function ActionDialog({ change, kind, onClose, onDone }: { change: Change; kind:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const needsText = kind !== "execute";
-  const unconfirmed = kind === "approve" && !!change.plan?.impact?.unconfirmed;
+  // The source may also stop answering after the plan was made. Then only the server knows.
+  const [late, setLate] = useState(false);
+  const unconfirmed = kind === "approve" && (late || !!change.plan?.impact?.unconfirmed);
   const [accepted, setAccepted] = useState(false);
   const base = `/api/v1/changes/${change.id}`;
   const title = kind === "approve" ? t("chg.act.approve.title") : kind === "refuse" ? t("chg.act.refuse.title") : t(`chg.act.${kind}.title` as "chg.act.cancel.title");
@@ -211,7 +213,7 @@ function ActionDialog({ change, kind, onClose, onDone }: { change: Change; kind:
     setErr(null);
     try {
       if (kind === "approve" || kind === "refuse") {
-        await api.post(`${base}/decision`, { approve: kind === "approve", digest: change.digest, note: reason.trim() });
+        await api.post(`${base}/decision`, { approve: kind === "approve", digest: change.digest, note: reason.trim(), ...(unconfirmed ? { accept_unconfirmed: accepted } : {}) });
         toast(t(kind === "approve" ? "chg.act.done.approved" : "chg.act.done.refused"));
       } else if (kind === "execute") {
         await api.post(`${base}/execute`);
@@ -230,7 +232,8 @@ function ActionDialog({ change, kind, onClose, onDone }: { change: Change; kind:
       void qc.invalidateQueries({ queryKey: ["/api/v1/changes"] });
       onDone();
     } catch (e) {
-      setErr(e);
+      if (e instanceof ApiError && e.code === "unconfirmed_impact") setLate(true);
+      else setErr(e);
       setBusy(false);
     }
   };

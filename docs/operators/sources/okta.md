@@ -68,7 +68,7 @@ A few requests per hundred people and per group and application; with `factors`,
 ## Limits
 
 - Every scan is complete; there is no change scan.
-- Whether the listing of people includes every deactivated account has to be checked on a real organisation.
+- Okta's plain listing of people omits deactivated ones, so datactl lists people a second time with `status eq "DEPROVISIONED"`. If Okta refuses that, the source has a gap, "People who left": leavers may then be missing.
 
 ## Failures
 

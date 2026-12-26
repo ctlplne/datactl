@@ -70,7 +70,9 @@ type appUser struct {
 
 func (s *session) apps(ctx context.Context) ([]application, error) {
 	var out []application
-	err := list(ctx, s, "/api/v1/apps", url.Values{"limit": {"200"}}, func(a application) error {
+	// Without includeNonDeleted the listing leaves applications out that are not
+	// active.
+	err := list(ctx, s, "/api/v1/apps", url.Values{"limit": {"200"}, "includeNonDeleted": {"true"}}, func(a application) error {
 		if a.ID == "" || a.Label == "" || a.Status != "ACTIVE" && a.Status != "INACTIVE" && a.Status != "DELETED" {
 			return fmt.Errorf("%w (application)", errShape)
 		}
@@ -239,7 +241,7 @@ func (f *facts) people(ctx context.Context) error {
 		return err
 	}
 	count := 0
-	return list(ctx, s, "/api/v1/users", url.Values{"limit": {"200"}}, func(u user) error {
+	add := func(u user) error {
 		if u.ID == "" || u.Profile == nil || u.Profile.Login == "" {
 			return fmt.Errorf("%w (user)", errShape)
 		}
@@ -265,8 +267,25 @@ func (f *facts) people(ctx context.Context) error {
 			name = u.Profile.Login
 		}
 		return f.principal(connector.Principal{Ref: connector.Ref{ID: userID(u.ID)}, Kind: "user", Name: name, Email: strings.ToLower(u.Profile.Email), Enabled: &on, Attributes: attrs})
-	})
+	}
+	if err := list(ctx, s, "/api/v1/users", url.Values{"limit": {"200"}}, add); err != nil {
+		return err
+	}
+	// The listing without a filter omits deactivated people; only a filter
+	// returns them. A person in both listings is taken once.
+	err = list(ctx, s, "/api/v1/users", url.Values{"limit": {"200"}, "filter": {deactivated}}, add)
+	if !refused(err) && !errors.Is(err, errRejected) {
+		return err
+	}
+	const who = "okta:group:deactivated-unknown"
+	if err := f.principal(connector.Principal{Ref: connector.Ref{ID: who}, Kind: "group", Name: "People who left", Attributes: map[string]string{"members": connector.MembersUnknown}}); err != nil {
+		return err
+	}
+	return f.gap("", who, "deactivated people could not be listed, so people who left may be missing")
 }
+
+// deactivated is the documented filter for people whom the plain listing omits.
+const deactivated = `status eq "DEPROVISIONED"`
 
 // ruled are the groups that an active rule puts people into.
 func (s *session) ruled(ctx context.Context) (map[string]bool, error) {

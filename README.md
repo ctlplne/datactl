@@ -1,6 +1,6 @@
 # datactl
 
-datactl is a self-hosted data security platform from ctlplne studio. It connects to databases, warehouses, object stores, file folders, Microsoft 365, Google Workspace, Slack, cloud accounts and directories, finds sensitive data in them, and explains which people, workloads and AI agents can reach it and why. A finding says what class of data was seen, how often, how sure datactl is and where. It never holds the value.
+datactl is a self-hosted data security platform from ctlplne studio. It connects to databases, warehouses, search clusters, object stores, file folders, Microsoft 365, Google Workspace, Slack, Confluence, Jira, GitHub, GitLab, cloud accounts and directories, finds sensitive data in them, and explains which people, workloads and AI agents can reach it and why. A finding says what class of data was seen, how often, how sure datactl is and where. It never holds the value.
 
 It also controls where data goes. A gateway sits between applications or agents and their models, tools (over MCP, the Model Context Protocol) and file receivers, and applies signed policy to each request. It can also judge web traffic for a proxy and hold outgoing mail for a reviewer. For PostgreSQL, a permission can be removed through a proposed, approved, observed and reversible change. PostgreSQL is the only datastore it needs, and it makes no connection that you did not configure.
 
@@ -13,13 +13,14 @@ No release exists. Licence terms are not decided and no licence is granted: see 
 The [support matrix](docs/reference/support-matrix.md) lists each source and channel with what it was tried against. In short, from the source tree:
 
 - Discovery and classification of PostgreSQL, MySQL, MariaDB, MongoDB, Valkey, MinIO (the S3 interface), local folders, OpenLDAP and Samba AD, tested against those servers.
-- Discovery, classification and access for Microsoft 365 (SharePoint, OneDrive, Teams, Exchange), Google Workspace (Drive, Gmail), Slack, Snowflake, BigQuery and Amazon Redshift, and the data stores of AWS, Azure and Google Cloud accounts, tested against stand-ins that follow the vendors' documentation, never against a real account.
+- Discovery, classification and access for Microsoft 365 (SharePoint, OneDrive, Teams, Exchange), Google Workspace (Drive, Gmail), Slack, Confluence, Jira, GitHub, GitLab, Snowflake, BigQuery, Amazon Redshift, Databricks, OpenSearch and Elasticsearch, the data stores of AWS, Azure and Google Cloud accounts, and the people and applications of Okta. All of these were tested against stand-ins that follow the vendors' documentation, never against a real account.
 - Access explanation and reviewed permission changes for PostgreSQL, in the console.
-- Workers that read the sources of a site from inside that site. They call the server; nothing calls them.
+- Workers that read the sources of a site from inside that site. They call the server; nothing calls them. A site can keep its names: the server then gets seals instead of the names of objects, columns and people, for folders and PostgreSQL.
 - An inventory of AI systems from evidence, with what each one can reach.
 - Who used data, read from audit logs, as a timeline that shows its gaps, with alerts for unusual use.
 - A rank of what is exposed that shows every part of the number, access review campaigns that end in reviewed changes, export of events to a SIEM, and metrics.
-- Cases with owners, deadlines and escalation, an inbox, evidence, backups, single sign-on and the export of everything, in the console.
+- Privacy requests from intake to a verified end: finding one person among namesakes, legal holds, packages with other people blacked out.
+- Cases with owners, deadlines and escalation, an inbox, held mail, the AI inventory, activity, evidence, backups, single sign-on and the export of everything, in the console.
 - Policy writing, simulation, approval and rollout in the console, and a gateway that enforces it, tested with test models and tools, with Squid as the web proxy and with Postfix as the mail server.
 - Sign-in with a second factor, or with an identity provider (OpenID Connect and SAML, tested with Keycloak) and provisioning over SCIM, separate roles, tenant separation in the database, an audit trail, encrypted backup and restore, and signed evidence with a separate verifier.
 - One lab walkthrough takes an installation from its first start to its removal: scan, classify, enforce, an incident that reaches the deputy, a reviewed repair, a restore on another host and an offline check of the evidence. CI runs all 44 steps on every push, on one machine with synthetic data.
@@ -28,8 +29,8 @@ The [support matrix](docs/reference/support-matrix.md) lists each source and cha
 ## What does not work yet
 
 - Classification is not accurate enough to block on: precision 0.935 and recall 0.797 on 1,664 documents nobody tuned against (commit 9943e02).
-- The console has no screens for the AI inventory, held mail, activity, the exposure rank, access reviews, SIEM export, or sites and their workers. Those are API or command line only.
-- No Salesforce, ServiceNow, Jira, Confluence, GitHub, Databricks, SQL Server or Oracle connector. No browser or endpoint controls. No privacy workflows.
+- The console has no screens for the exposure rank, access reviews, privacy requests, SIEM export, cloud accounts, or sites and their workers. Those are API or command line only.
+- No Salesforce, ServiceNow, SQL Server, Oracle, DynamoDB or Kafka connector. No browser or endpoint controls. No records of processing, assessments, consent or retention.
 - No connector or channel was ever used with a real account of a commercial service.
 - No seven-day run, no failover between hosts, no human trial, no independent security review.
 

@@ -22,6 +22,8 @@ import (
 var (
 	ErrThrottled  = fmt.Errorf("okta: %w", cloudhttp.ErrThrottled)
 	ErrCredential = errors.New("okta: the credential was refused")
+	// errRejected is an answer that the request itself is not accepted.
+	errRejected = errors.New("the request was not accepted")
 )
 
 const (
@@ -215,6 +217,8 @@ func (s *session) send(ctx context.Context, method, address string) ([]byte, str
 			kind = connector.ErrDenied
 		case status == http.StatusNotFound:
 			kind = connector.ErrNotFound
+		case status == http.StatusBadRequest:
+			kind = errRejected
 		case status >= 500 && method != http.MethodGet:
 			kind = connector.ErrUncertain
 		default:

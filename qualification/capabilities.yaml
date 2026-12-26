@@ -1981,6 +1981,9 @@ capabilities:
       - test: internal/connector/okta.TestEffectiveAccessMatchesTheDocumentation
         asserts: "in 60 made-up organisations who reaches each application equals an evaluator written separately, before and after a removal"
         kind: stand_in
+      - test: internal/connector/okta.TestPeopleWhoLeftAreListedWhateverThePlainListingHolds
+        asserts: "deactivated people are asked for separately and listed once"
+        kind: stand_in
       - test: internal/connector/okta.TestPeopleAreFedForLinkingWithTheirStates
         asserts: "people carry their state and e-mail address, and tokens and clients are machines"
         kind: stand_in

@@ -61,13 +61,18 @@ type Fake struct {
 	Scopes   map[string][]string // by client
 	PageSize int
 	Refuse   func(path string) int
+	Hook     func(w http.ResponseWriter, r *http.Request) bool
 	Ignore   bool
 	Limit    int // answer this many requests with 429
-	Drop     func(path string) string
-	Dropped  func()
-	Requests []Seen
-	Server   *httptest.Server
-	keyPEM   string
+	// ListsLeavers makes the listing without a filter include deactivated
+	// people, which Okta's description says it does not; RejectFilter refuses
+	// the filter.
+	ListsLeavers, RejectFilter bool
+	Drop                       func(path string) string
+	Dropped                    func()
+	Requests                   []Seen
+	Server                     *httptest.Server
+	keyPEM                     string
 }
 
 func NewFake(t testing.TB) *Fake {
@@ -248,6 +253,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		reply(w, 429, js{})
 		return
 	}
+	if f.Hook != nil && f.Hook(w, r) {
+		return
+	}
 	if f.Refuse != nil {
 		if status := f.Refuse(r.URL.Path); status != 0 {
 			reply(w, status, js{})
@@ -280,9 +288,17 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 			reply(w, 200, []js{{"factorType": "push", "status": "ACTIVE"}, {"factorType": "sms", "status": "PENDING"}})
 			return
 		}
+		filter := r.URL.Query().Get("filter")
+		if filter != "" && (f.RejectFilter || filter != `status eq "DEPROVISIONED"`) {
+			reply(w, 400, js{"errorCode": "E0000031"})
+			return
+		}
 		var out []js
 		for _, u := range f.Users {
-			out = append(out, f.userJSON(u.ID))
+			left := u.Status == "DEPROVISIONED"
+			if filter != "" && left || filter == "" && (!left || f.ListsLeavers) {
+				out = append(out, f.userJSON(u.ID))
+			}
 		}
 		f.listing(w, r, out)
 	case "groups":
@@ -327,7 +343,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	case "apps":
 		if at(1) == "" {
 			var out []js
+			all := r.URL.Query().Get("includeNonDeleted") == "true"
 			for _, a := range f.Apps {
+				if a.Status != "ACTIVE" && !all {
+					continue
+				}
 				out = append(out, js{"id": a.ID, "label": "App " + a.ID, "status": a.Status, "signOnMode": a.SignOn})
 			}
 			f.listing(w, r, out)
