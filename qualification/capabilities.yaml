@@ -618,7 +618,7 @@ capabilities:
     stage: D7
     roles: [tenant_admin]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "a worker process and the server in one test, with folders and an in-memory estate"
     surfaces:
       api: [list-sites, create-site, update-site, list-workers, worker-take-call, worker-send-frame, worker-get-rules]
@@ -628,18 +628,23 @@ capabilities:
       - test: internal/worker.TestAWorkerFindsWhatTheServerWouldFind
         asserts: "the same folder read by the server and by a worker gives the same inventory, findings, places and copies, and no value of it is in anything that went over the line"
         kind: real
+        run: ci-51866384389
       - test: internal/worker.TestAnotherWorkerGoesOnWhereOneWasLost
         asserts: "a worker is cut off in the middle of a listing; another one finishes the scan with every object once"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/worker.TestOnlyAWorkerOfTheSiteGetsItsWork
         asserts: "a worker of another site, a gateway, a person and a second process get no step and cannot answer one"
         kind: real
+        run: ci-51866384389
       - test: internal/worker.TestChangesNeedTheConsentOfTheSite
         asserts: "a reviewed change is refused by a worker whose operator does not allow changes, which never learns the password for them, and is carried out by one that does"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/worker.TestTheHostOfAWorkerDecides
         asserts: "folders, files and destinations that the worker's operator did not allow are refused whatever the server says"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/worker.TestAWorkerIsReadyWhileTheServerAnswersIt
         asserts: "a worker says that it is ready while the server gives it work, and why not when its identity is suspended"
         kind: real
@@ -1237,7 +1242,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Amazon Redshift warehouse"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1246,15 +1251,19 @@ capabilities:
       - test: internal/connector/redshift.TestDiscoverPagesResumesAndSaysWhatIsUnknown
         asserts: "catalogue, late-binding views, unknown policies and resume"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/connector/redshift.TestReadersAgreeWithAnIndependentEvaluator
         asserts: "the product evaluator agrees with a second one on who can read a table"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/connector/redshift.TestAScanStoresFindingsGrantsAndGaps
         asserts: "in the product, a scan stores findings, grants and gaps"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/connector/redshift.TestWireReadsWithBoundValuesAndReadOnlyOnARealServer
         asserts: "against PostgreSQL 16, what the wire protocol shares with Redshift; PostgreSQL is a stand-in here"
         kind: stand_in
+        run: ci-51866384389
     unproven: "Never run against Redshift: the catalogue views and the Data API are stand-ins written from the reference pages. Which grant views a user without superuser sees is not proven."
     support:
       group: "source"
@@ -1269,7 +1278,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Amazon Redshift warehouse"
     surfaces:
       docs: [docs/operators/sources/redshift.md]
@@ -1277,9 +1286,11 @@ capabilities:
       - test: internal/connector/redshift.TestRevokeAndGiveBackEveryKind
         asserts: "one privilege or role is revoked with a user of its own, observed and granted again"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/connector/redshift.TestAUserThatCannotRevokeOrCannotSeeSaysSo
         asserts: "a revoke that changes nothing and a user that cannot see grants are refused"
         kind: stand_in
+        run: ci-51866384389
     unproven: "Never run against Redshift."
   - id: sources.snowflake
     title: "Discover Snowflake databases, tables, stages and shares, sample rows and tell who can read them"
@@ -2239,7 +2250,7 @@ capabilities:
     stage: D5
     roles: [data_owner, security_analyst, tenant_admin]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
       api: [create-access-review, list-access-reviews, get-access-review, list-access-review-items, list-my-review-items, get-review-item, decide-review-item, close-access-review, cancel-access-review, apply-access-review]
@@ -2248,37 +2259,46 @@ capabilities:
       - test: internal/reviews.TestEachReviewerSeesTheirOwnItemsAndNobodyReviewsThemselves
         asserts: "a reviewer sees only their items, never their own access; notes name no data"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestDecisionsNotMineAndTwoAnswersAtOnce
         asserts: "one of simultaneous answers counts; not mine goes to the fallback; nothing is decided after the deadline"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestPeopleWhoLeaveAndAccessThatMovesInTheMiddle
         asserts: "departed reviewers are replaced; access that goes or appears is shown as such"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestRemovalsBecomeOneReviewedChangeAndAreSeenToBeGone
         asserts: "removals wait for approval, then the source loses exactly them; the evidence passes the verifier and holds no names"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestARemovalThatWouldTakeAKeptAccessIsNotProposed
         asserts: "a removal that would end a kept access is left out"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestARemovalIsNotConfirmedWhereThePermissionsCannotBeRead
         asserts: "an item under a gap says so and its removal is not confirmed there"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestOnlyWhatIsKnownToBeUnusedIsReviewedAsUnused
         asserts: "too little evidence or an unnamed use keeps access out of the unused scope"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/messenger.TestAReviewerIsRemindedOnTheirChannels
         asserts: "a reminder reaches the inbox and confirmed channels once"
         kind: real
+        run: ci-51866384389
       - test: internal/reviews.TestAnInterruptedBuildGoesOnAndAScopeIsBounded
         asserts: "an interrupted build finds everything once; a scope beyond the bound fails"
         kind: real
+        run: ci-51866384389
     unproven: "No console screen. Changes exist only for providers that datactl can change. Tested with a source in memory."
   - id: ownership.accept
     title: "Assign an owner and deputy who accept in person"
     section: "8"
     stage: D1
     roles: [data_owner, tenant_admin]
-    status: implemented
+    status: verified
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
@@ -2309,7 +2329,7 @@ capabilities:
     section: "8"
     stage: D1
     roles: [security_analyst]
-    status: implemented
+    status: verified
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
@@ -2337,7 +2357,7 @@ capabilities:
     stage: D2
     roles: [security_analyst, data_owner, approver, tenant_admin]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
       api: [list-exposure, get-exposure, list-exposure-status, list-exposure-weights, get-exposure-weights, draft-exposure-weights, activate-exposure-weights, list-exposure-challenges, challenge-exposure-factor, decide-exposure-challenge, end-exposure-challenge, open-exposure-cases, propose-exposure-change]
@@ -2346,24 +2366,31 @@ capabilities:
       - test: internal/exposure.TestTheRankOnlyMovesTheRightWay
         asserts: "more reach never ranks lower, an approval never ranks higher and losing knowledge never ranks lower, over random facts and weights"
         kind: real
+        run: ci-51866384389
       - test: internal/exposure.TestTheListSaysWhoCanReadWhatAndWhatIsNotKnown
         asserts: "the order, the factors and the unknown ones; another organisation and another source see nothing"
         kind: real
+        run: ci-51866384389
       - test: internal/exposure.TestARankMovesWhenAccessGoesAndSaysWhy
         asserts: "a removed access lowers the rank and the history names the factor"
         kind: real
+        run: ci-51866384389
       - test: internal/exposure.TestWeightsCountOnlyAfterAPreview
         asserts: "weights count only after activation and an outdated preview cannot be activated"
         kind: real
+        run: ci-51866384389
       - test: internal/exposure.TestAChallengeNeedsASecondPersonAndEnds
         asserts: "nobody confirms their own challenge, unknown factors cannot be set aside, it ends on its date"
         kind: real
+        run: ci-51866384389
       - test: internal/exposure.TestAChallengeEndsWhenTheFactorGrows
         asserts: "more reach ends a confirmed challenge"
         kind: real
+        run: ci-51866384389
       - test: internal/exposure.TestTheTopOfTheListBecomesCasesAndAChange
         asserts: "cases and a proposed change come from the list; nothing changes at the source"
         kind: real
+        run: ci-51866384389
     unproven: "No console screen. Unused access is known only where activity feeds cover 90 days without a break; no test ran a real feed into a rank. Tested with a source in memory; no run against a real provider."
   - id: change.contract
     title: "Propose, simulate, approve, execute, observe and reconcile a permission change"
@@ -2756,7 +2783,7 @@ capabilities:
         asserts: "a group is made in the console, which says what its members do when they are cut off"
         kind: real
         run: ci-51858006516
-    unproven: "The console has no screen to make groups or move a gateway."
+    unproven: "The effect of a group on what gateways decide was shown with gateways inside one test process, not with several hosts."
   - id: dlp.decision_api
     title: "Ask for a decision on exact bytes and a destination from any application"
     section: "12"
@@ -3362,7 +3389,7 @@ capabilities:
     stage: D5
     roles: [tenant_admin, auditor]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
       api: [list-export-streams, get-export-stream, create-export-stream, update-export-stream, delete-export-stream, replay-export-stream]
@@ -3371,27 +3398,35 @@ capabilities:
       - test: internal/export.TestEventsArriveInOrderAndAgainAfterACrash
         asserts: "after a server died in the middle the receiver got every event in order; replay sends them again"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/export.TestABrokenReceiverHoldsNothingUpAndItsLagShows
         asserts: "writers go on while a receiver hangs; lag and error code are shown"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/export.TestAnEventThatCommitsLateIsNotPassed
         asserts: "an event of a running transaction is not skipped"
         kind: real
+        run: ci-51866384389
       - test: internal/export.TestWhatIsKeptIsBounded
         asserts: "the number and age of kept events are bounded and loss is counted"
         kind: real
+        run: ci-51866384389
       - test: internal/export.TestAGuestCannotSendToTheHost
         asserts: "an organisation that does not run the host cannot reach it"
         kind: real
+        run: ci-51866384389
       - test: internal/export.TestSplunkAndSentinel
         asserts: "the requests have the shape that the vendors document"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/export.TestSyslogOverTLS
         asserts: "RFC 5424 messages arrive with octet counting over TLS"
         kind: stand_in
+        run: ci-51866384389
       - test: internal/export.TestOCSFObjectsHaveWhatTheSchemaRequires
         asserts: "the required attributes, from a list copied by hand from schema 1.10.0"
         kind: stand_in
+        run: ci-51866384389
     unproven: "Never run against Splunk, Microsoft Sentinel or a syslog product. OCSF output was not validated with the schema or a tool. No console screen."
   - id: ops.metrics
     title: "Give operators metrics, alert rules and a dashboard"
@@ -3399,7 +3434,7 @@ capabilities:
     stage: D5
     roles: [host_operator]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
       cli: ["datactl server"]
@@ -3408,12 +3443,15 @@ capabilities:
       - test: internal/metrics.TestMetricsCountAcrossOrganisationsAndNameNothing
         asserts: "sums over organisations, fixed labels, no names; alert rules and dashboard name only metrics that exist"
         kind: real
+        run: ci-51866384389
       - test: internal/metrics.TestATokenIsAskedFor
         asserts: "without the token nothing is given"
         kind: real
+        run: ci-51866384389
       - test: internal/metrics.TestADeadDatabaseIsSaid
         asserts: "a database that does not answer is reported as down"
         kind: real
+        run: ci-51866384389
     unproven: "The alert rules and the dashboard were never loaded into Prometheus or Grafana. No test of the listener in a started server."
   - id: ops.health
     title: "See health, backlog, coverage loss and enforcement state, with alerts"

@@ -28,7 +28,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
 | Google BigQuery | implemented | stand-in | A stand-in written here. Never a project. |
-| Amazon Redshift | implemented | none | A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse. |
+| Amazon Redshift | implemented | stand-in | A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse. |
 | Snowflake | implemented | stand-in | A stand-in written here. Never an account. |
 | Google Workspace | implemented | stand-in | A stand-in written here. Never a tenant. |
 | OpenLDAP | verified | real counterpart | OpenLDAP 2.4.57 |

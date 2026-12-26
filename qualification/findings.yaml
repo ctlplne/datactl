@@ -7,7 +7,7 @@ findings:
   - id: F-0001
     title: "CI could not find the PostgreSQL programs"
     severity: low
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-25, in the build before 547f098"
     reproduction: "Not recorded."
@@ -15,6 +15,8 @@ findings:
     observed: "The path step of the CI workflow was wrong"
     impact: "Tests that need PostgreSQL did not run in CI"
     fix: "547f098"
+    regression: [job:go]
+    last_replay: ci-51866384389
     remaining: "Only a CI run can show it; no test covers the workflow step."
   - id: F-0002
     title: "Architecture tests could report a cached result"
@@ -452,7 +454,7 @@ findings:
   - id: F-0033
     title: "Several roles that the documents name are one process"
     severity: low
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-25, commit b0c7505"
     reproduction: "datactl --help"
@@ -461,7 +463,7 @@ findings:
     impact: "Data must be reachable from the control plane"
     fix: "c985e7a"
     regression: [internal/worker.TestAWorkerFindsWhatTheServerWouldFind]
-    remaining: "datactl worker reads the sources of its site. Needs a recorded run."
+    last_replay: ci-51866384389
     capabilities: [sources.sites]
   - id: F-0034
     title: "CI on the main branch failed: a test certificate chain was never committed"
@@ -622,7 +624,7 @@ findings:
   - id: F-0046
     title: "A source that belongs to a site is never read"
     severity: high
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-26, commit d306ecd"
     reproduction: "Add a site, choose it for a source, start a scan."
@@ -631,7 +633,7 @@ findings:
     impact: "Whoever groups sources by site gets no findings for them, and nothing says why"
     fix: "c985e7a"
     regression: [internal/worker.TestAWorkerFindsWhatTheServerWouldFind, internal/sources.TestASiteThatTheServerReads]
-    remaining: "The server runs the jobs of all sites now, and workers can read the sources of a site from there. Needs a recorded run."
+    last_replay: ci-51866384389
     capabilities: [sources.manage, sources.sites]
   - id: F-0047
     title: "Agents and messages went on for people who were suspended or had left"
