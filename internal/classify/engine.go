@@ -45,6 +45,12 @@ type Engine struct {
 // evidence is still counted in Report.Possible.
 const DefaultFloor = 0.5
 
+// generation is part of the version of every engine. Raise it whenever the
+// engine, a detector or a parser finds something else in the same content: a scan
+// reads an unchanged object again only when the version changed. A test in
+// lab/documents notices when it was forgotten.
+const generation = 3
+
 // NewEngine builds an engine.
 func NewEngine(opt Options) *Engine {
 	if opt.Floor == 0 {
@@ -56,7 +62,7 @@ func NewEngine(opt Options) *Engine {
 		h.add(i.ID, i.Version)
 	}
 	h.add("rules", opt.Revision)
-	e := &Engine{opt: opt, version: "e2-" + h.sum(), chance: map[string]float64{}}
+	e := &Engine{opt: opt, version: "e" + strconv.Itoa(generation) + "-" + h.sum(), chance: map[string]float64{}}
 	for _, d := range opt.Detectors {
 		i := d.Info()
 		e.chance[i.ID] = i.Chance
