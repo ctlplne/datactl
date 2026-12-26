@@ -74,6 +74,12 @@ func TestARestoredInstallationWaits(t *testing.T) {
 	root, text := crypto.GenerateKey()
 	_, first := serverOn(t, e.AppDSN, root)
 	admin := first.Admin(t)
+	// A paused stream still queues events. The restored installation must
+	// keep them distinct from the new restore and sign-in audit records.
+	admin.Must("POST", "/api/v1/export-streams", map[string]any{
+		"name": "recovery", "address": "https://127.0.0.1:1/events",
+		"format": "https", "classes": []string{"audit"}, "paused": true,
+	}, nil)
 	sam := admin.Join("sam@halden.example", apitest.Role("security_analyst"))
 	sam.Must("GET", "/api/v1/sources", nil, nil)
 	var svc struct {
@@ -194,7 +200,16 @@ func TestARestoredInstallationWaits(t *testing.T) {
 	if n := one("SELECT count(*)::text FROM datactl.jobs WHERE state <> 'queued' AND id::text = ANY(string_to_array('" + waiting + "', ','))"); n != "0" {
 		t.Errorf("%s jobs ran while the installation was held", n)
 	}
+	if n := one("SELECT (count(*) - count(DISTINCT seq))::text FROM datactl.outbox"); n != "0" {
+		t.Errorf("restore reused %s event numbers before release", n)
+	}
 	boss.Must("POST", "/api/v1/installation/release", map[string]any{"note": "Sam stays suspended.", "accept_older_policy": true}, &r)
+	if n := one(`SELECT count(*)::text FROM datactl.outbox WHERE payload->>'action' IN ('installation.restore','installation.release')`); n != "2" {
+		t.Errorf("wanted one restore and one release in the paused queue, got %s events", n)
+	}
+	if n := one(`SELECT count(*)::text FROM datactl.export_streams WHERE state='paused' AND pos_seq=0 AND pos_xid='0'`); n != "1" {
+		t.Error("the paused export must stay paused and ready for replay")
+	}
 	if r.Held {
 		t.Error("the hold did not end")
 	}

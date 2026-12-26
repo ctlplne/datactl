@@ -67,7 +67,9 @@ datactl keeps delivered events for 7 days. `POST /api/v1/export-streams/{id}/rep
 
 Events that no stream takes are not stored. A broken stream does not grow the database without end: datactl keeps at most 500,000 events for each organisation and none older than 30 days. What a stream loses this way is counted in `dropped` and shown with the time. The audit chain itself keeps everything: [export evidence](evidence.md) for a period that the stream missed.
 
-After a [restore](backup.md), datactl sends the kept events again.
+After a [restore](backup.md), the installation stays on hold for review. Loading historical findings does not create new alerts. When you release the installation, active streams replay the events kept in the backup with their original IDs. Paused streams keep waiting until you resume them.
+
+Compare the receiver's timeline with the backup time before you resume exports. Events written on the original installation after that time may be missing locally. Keep those receiver records for reconciliation. Stop the old writer before releasing the replacement.
 
 ## Not tested
 

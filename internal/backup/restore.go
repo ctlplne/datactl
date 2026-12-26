@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -190,10 +192,16 @@ func (o *RestoreOptions) load(ctx context.Context, conn *pgx.Conn, out *Restored
 	if m.ID != out.Manifest.ID || !slices.Equal(m.Marks, out.Manifest.Marks) {
 		return fmt.Errorf("%w: the file changed between the two passes", ErrIncomplete)
 	}
+	if err := ld.end(); err != nil {
+		return err
+	}
 	for _, t := range m.Tables {
 		if ld.rows[t.Name] != t.Rows {
 			return fmt.Errorf("%w: %d rows of %s arrived in the database instead of %d", ErrIncomplete, ld.rows[t.Name], t.Name, t.Rows)
 		}
+	}
+	if err := ld.restoreExports(); err != nil {
+		return fmt.Errorf("restore the export queue: %w", err)
 	}
 	say("All rows are loaded. Checking references and the audit trail.")
 	for _, r := range refs {
@@ -287,6 +295,9 @@ type loader struct {
 	table string
 	pipe  *io.PipeWriter
 	done  chan error
+
+	streams   bool
+	lastEvent int64
 }
 
 func (l *loader) tables(c catalog) error {
@@ -310,6 +321,23 @@ func (l *loader) tables(c catalog) error {
 }
 
 func (l *loader) part(table string, b []byte) error {
+	if table == "outbox" {
+		cols := l.cols[table]
+		pick, err := columnsOf(cols, "seq")
+		if err != nil {
+			return err
+		}
+		if err := each(b, len(cols), pick, func(v [][]byte) error {
+			n, err := strconv.ParseInt(string(v[0]), 10, 64)
+			if err != nil || n <= 0 || n == math.MaxInt64 {
+				return errors.New("invalid export event number")
+			}
+			l.lastEvent = max(l.lastEvent, n)
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	if table != l.table {
 		if err := l.end(); err != nil {
 			return err
@@ -318,7 +346,17 @@ func (l *loader) part(table string, b []byte) error {
 		for i, c := range l.cols[table] {
 			cols[i] = pgx.Identifier{c}.Sanitize()
 		}
-		sql := "COPY " + pgx.Identifier{"datactl", table}.Sanitize() + " (" + strings.Join(cols, ", ") + ") FROM STDIN"
+		target := pgx.Identifier{"datactl", table}
+		// Even paused streams enqueue new events. Keep routes out of sight
+		// while INSERT triggers see historical rows, in any archive order.
+		if table == "export_streams" {
+			if _, err := l.tx.Exec(l.ctx, "CREATE TEMP TABLE restored_streams (LIKE datactl.export_streams) ON COMMIT DROP"); err != nil {
+				return err
+			}
+			l.streams = true
+			target = pgx.Identifier{"pg_temp", "restored_streams"}
+		}
+		sql := "COPY " + target.Sanitize() + " (" + strings.Join(cols, ", ") + ") FROM STDIN"
 		r, w := io.Pipe()
 		l.table, l.pipe, l.done = table, w, make(chan error, 1)
 		go func(done chan<- error) {
@@ -333,6 +371,27 @@ func (l *loader) part(table string, b []byte) error {
 			err = cerr
 		}
 		return fmt.Errorf("table %s: %w", table, err)
+	}
+	return nil
+}
+
+func (l *loader) restoreExports() error {
+	// COPY preserves explicit numbers without advancing the identity. Release
+	// puts all kept events in one transaction, so these must stay distinct from
+	// the first new event, including the audit of the restore itself.
+	if l.lastEvent > 0 {
+		if _, err := l.tx.Exec(l.ctx, "ALTER TABLE datactl.outbox ALTER COLUMN seq RESTART WITH "+strconv.FormatInt(l.lastEvent+1, 10)); err != nil {
+			return err
+		}
+	}
+	if l.streams {
+		tag, err := l.tx.Exec(l.ctx, "INSERT INTO datactl.export_streams SELECT * FROM pg_temp.restored_streams")
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != l.rows["export_streams"] {
+			return ErrIncomplete
+		}
 	}
 	return nil
 }

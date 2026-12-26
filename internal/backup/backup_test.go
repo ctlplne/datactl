@@ -117,6 +117,31 @@ func contents(t *testing.T, dsn string, tables []Table) map[string]string {
 // one by one after a restore into another database.
 func TestRestoreIsExact(t *testing.T) {
 	h := newHome(t, 12)
+	// The archive holds findings and the outstanding events separately.
+	// Loading those findings must not emit anything into the restored queue.
+	count := 0
+	for _, id := range h.fill.Tenants {
+		tenant, err := ids.ParseUUID(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.DB.InTenant(t.Context(), tenant, func(ctx context.Context, tx db.Tx) error {
+			var n int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings").Scan(&n); err != nil {
+				return err
+			}
+			count += n
+			_, err := tx.Exec(ctx, `INSERT INTO export_streams (tenant_id, id, name, format, address, classes, pos_xid, state, created_by, created_at, updated_at)
+				VALUES ($1, $2, 'paused findings', 'https', 'https://127.0.0.1:1', '{finding}', '0', 'paused', $3, now(), now())`,
+				tenant.String(), ids.New().String(), ids.New().String())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count == 0 {
+		t.Fatal("restore fixture needs findings to exercise the export trigger")
+	}
 	before := map[string]string{}
 	res, file := h.create(t)
 	for k, v := range contents(t, h.OwnerDSN, res.Manifest.Tables) {

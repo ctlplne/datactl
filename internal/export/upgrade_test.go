@@ -59,7 +59,7 @@ func TestARestoredInstallationSendsTheKeptEventsAgain(t *testing.T) {
 	id := w.stream(w.tenant, export.Input{Format: "https", Address: s.URL, CAPEM: s.ca()})
 	w.happen(w.tenant, 1, 2)
 	w.drain(w.svc, id)
-	before := len(s.events(t))
+	before := s.events(t)
 	// As if the rows and the position came from a server that had counted far
 	// further.
 	w.exec("UPDATE outbox SET xid = '9000000000'")
@@ -69,7 +69,21 @@ func TestARestoredInstallationSendsTheKeptEventsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.drain(w.svc, id)
-	if got := targets(s.events(t)[before:]); got != "n1 n2 n3" {
+	after := s.events(t)[len(before):]
+	if got := targets(after); got != "n1 n2 n3" {
 		t.Fatalf("after the restore the receiver got %q", got)
+	}
+	seen := make(map[string]bool)
+	for i, e := range after {
+		if e.ID == "" || seen[e.ID] {
+			t.Fatal("a restored delivery lost its identity or reused another event's identity")
+		}
+		seen[e.ID] = true
+		if i < len(before) && before[i].ID != e.ID {
+			t.Fatal("a kept event changed its receiver deduplication key")
+		}
+	}
+	if len(after) != len(before)+1 {
+		t.Fatalf("got %d events after restore, want %d kept and one new", len(after), len(before))
 	}
 }
