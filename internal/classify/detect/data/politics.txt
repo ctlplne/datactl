@@ -37,3 +37,11 @@ lega
 fratelli d'italia
 movimento 5 stelle
 partito democratico
+# Members and voters as well as parties.
+conservatives
+votes green
+greens
+tory
+tories
+lib dems
+liberal democrats

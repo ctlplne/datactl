@@ -33,12 +33,13 @@ func TestTitleLinesAboveTheHeaderRow(t *testing.T) {
 		{"payroll.csv", "Payroll run - Example Ltd\nPrinted 02/12/2023 - confidential\nName;Employee ID;Gross\nAnna Baker;E-104233;4200,00\nBen Okafor;E-104234;3900,00\n"},
 		{"stmt.csv", "Account statement\nBooking date,Details,Amount\n12.03.2023,Rent,950.00\n13.03.2023,Salary,3100.00\n"},
 		{"list.csv", "Staff list 2024\n\nName,Employee ID,Gross\nAnna Baker,E-104233,4200\nBen Okafor,E-104234,3900\n"},
+		{"review.csv", "Pay review 2025, draft\nEmployee number,Name,Grade,Current salary\nE-104233,Anna Baker,G4,\"4,200\"\nE-104234,Ben Okafor,G4,\"3,900\"\n"},
 	} {
 		f, h := fieldsOf(t, c.name, c.src)
 		if len(h) < 3 {
 			t.Errorf("%s: headers %v, want the three column names", c.name, h)
 		}
-		if f["name"] == "" && f["booking_date"] == "" {
+		if f["name"] == "" && f["booking_date"] == "" && f["employee_number"] == "" {
 			t.Errorf("%s: values are not under their column names: %v", c.name, f)
 		}
 	}

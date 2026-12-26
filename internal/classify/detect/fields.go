@@ -270,9 +270,17 @@ func (fi *fieldIndex) compute(field, container string) *fieldInfo {
 			accepted = append(accepted, c)
 		}
 	}
+	// In a dotted path the last key names the value. A word of the envelope
+	// around it ("data.records.attributes.age") is nothing against that.
+	leaf := ""
+	if k := strings.LastIndexByte(field, '.'); k >= 0 {
+		leaf = normField(field[k+1:])
+	}
 	for _, c := range accepted {
 		r := c.r
 		switch {
+		case r.neg && leaf != "" && !strings.Contains(leaf, r.term) && leafNames(fi, leaf, r.class):
+			continue
 		case r.gen:
 			if info.generic == "" {
 				info.generic = r.term
@@ -315,4 +323,14 @@ func positionalName(norm string) bool {
 		return false
 	}
 	return rest != "" && len(rest) <= 3 && !strings.Contains(rest, "_")
+}
+
+// leafNames reports that the key on its own is a name for the class.
+func leafNames(fi *fieldIndex, leaf, class string) bool {
+	for _, r := range fi.exact[leaf] {
+		if r.class == class && !r.neg && !r.gen && r.shared == "" {
+			return true
+		}
+	}
+	return false
 }

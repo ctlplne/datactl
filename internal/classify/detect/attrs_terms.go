@@ -7,7 +7,7 @@ package detect
 // Terms are the ordinary words in English, German, French, Spanish, Italian,
 // Portuguese, Dutch, Swedish, Polish, Japanese, Chinese and Hindi.
 var attrTermDefs = []termDef{
-	{"attr.transaction", "wire transfer|transfer of|bank transfer|wire of|payment of|direct debit|account holder|account ending|ending in|reference|" +
+	{"attr.transaction", "debit of|charge of|disputed charge|charge on|charged|declined for|refund|transaction|erstattung|erstatung|gutschrift|abbuchung|remboursement|débit de|cargo de|devolución|reembolso|addebito di|rimborso|estorno|cobrança|terugbetaling|afschrijving|återbetalning|transakcj|kwotę|obciążenie|引き落とし|扣款|退款|wire transfer|transfer of|bank transfer|wire of|payment of|direct debit|account holder|account ending|ending in|reference|" +
 		"überweisung|zahlung von|lastschrift|kontoinhaber|konto endet|konto mit endung|endend auf|kenmerk|referenz|" +
 		"virement|prélèvement|paiement de|titulaire du compte|compte se terminant|compte finissant|référence|" +
 		"transferencia|pago de|domiciliación|titular de la cuenta|cuenta terminada|cuenta que termina|referencia|" +
@@ -76,7 +76,7 @@ var attrTermDefs = []termDef{
 		"診断|化学療法|放射線療法|透析|がん|癌|腫瘍|糖尿病|インスリン|メトホルミン|高血圧|うつ病|不安障害|双極性|統合失調症|てんかん|喘息|エイチアイブイ|肝炎|多発性硬化症|認知症|病気休暇|薬|治療|手術|妊娠|" +
 		"诊断|化疗|放疗|透析|癌|肿瘤|糖尿病|胰岛素|二甲双胍|高血压|抑郁症|焦虑症|双相|精神分裂症|癫痫|哮喘|艾滋病|肝炎|多发性硬化|痴呆|病假|药物|治疗|手术|怀孕|" +
 		"निदान|कीमोथेरेपी|रेडियोथेरेपी|डायलिसिस|कैंसर|ट्यूमर|मधुमेह|इंसुलिन|मेटफॉर्मिन|उच्च रक्तचाप|अवसाद|चिंता विकार|द्विध्रुवी|सिज़ोफ्रेनिया|मिर्गी|दमा|एचआईवी|हेपेटाइटिस|मल्टीपल स्क्लेरोसिस|मनोभ्रंश|बीमारी की छुट्टी|दवा|इलाज|सर्जरी|गर्भवती"},
-	{"attr.performance", "performance review|performance improvement plan|written warning|disciplinary|needs improvement|below expectations|rating of|annual review|probation|dismissed|terminated|lateness|" +
+	{"attr.performance", "meets expectations|exceeds expectations|below expectations|rating for the year|review outcome|performance review|performance improvement plan|written warning|disciplinary|needs improvement|below expectations|rating of|annual review|probation|dismissed|terminated|lateness|" +
 		"leistungsbeurteilung|leistungsverbesserungsplan|abmahnung|disziplinar|verbesserungsbedarf|jahresgespräch|probezeit|gekündigt|entlassen|verspätung|" +
 		"évaluation de la performance|plan d'amélioration|avertissement|disciplinaire|à améliorer|entretien annuel|période d'essai|licencié|retards|" +
 		"evaluación del desempeño|plan de mejora|amonestación|disciplinario|necesita mejorar|evaluación anual|período de prueba|despedido|retrasos|" +
@@ -104,6 +104,9 @@ var attrTermDefs = []termDef{
 
 // personTerms are pronouns and role nouns that make a sentence about a person.
 var personTermDef = termDef{"attr.person", "he|she|his|her|him|employee|patient|applicant|colleague|staff member|candidate|" +
+	"claimant|the insured|my mum|my mom|my dad|my mother|my father|my son|my daughter|my wife|my husband|my partner|pupil|student|tenant|customer|client|resident|" +
+	"asegurado|asegurada|usuario|usuaria|cliente|alumno|alumna|assuré|assurée|élève|patiente|versicherte|versicherten|schüler|schülerin|kunde|kundin|verletzte person|" +
+	"medarbetaren|deltagare|deltagaren|eleven|leerling|klant|deelnemer|verzekerde|assicurato|assicurata|alunno|utente|segurado|uczeń|uczennica|klient|" +
 	"er|sie|ihm|ihr|mitarbeiter|mitarbeiterin|patient|patientin|bewerber|bewerberin|kollege|kollegin|" +
 	"il|elle|lui|employé|employée|patient|patiente|candidat|candidate|collègue|" +
 	"él|ella|empleado|empleada|paciente|candidato|candidata|colega|" +

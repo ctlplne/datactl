@@ -199,7 +199,46 @@ func NewScan(text string) *Scan {
 	} else {
 		s.Lower = text
 	}
+	s.Lower = readThroughOCR(s.Lower)
 	return s
+}
+
+// readThroughOCR writes the letter for a lone 1 or 0 inside a word ("c1ínica",
+// "Te1éfono", "n0mbre"), as a scanner misreads them. Only the folded copy that
+// words are matched in changes, never the text values are read from, and the
+// length stays the same.
+func readThroughOCR(low string) string {
+	var b []byte
+	letter := func(c byte) bool { return c >= 'a' && c <= 'z' || c >= 0x80 }
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	for i := 1; i+1 < len(low); i++ {
+		if low[i] != '0' && low[i] != '1' || !letter(low[i-1]) || !letter(low[i+1]) {
+			continue
+		}
+		// Another digit in the word makes it a code, not a word.
+		lone := true
+		for j := i - 1; j >= 0 && (letter(low[j]) || digit(low[j])); j-- {
+			lone = lone && !digit(low[j])
+		}
+		for j := i + 1; j < len(low) && (letter(low[j]) || digit(low[j])); j++ {
+			lone = lone && !digit(low[j])
+		}
+		if !lone {
+			continue
+		}
+		if b == nil {
+			b = []byte(low)
+		}
+		if low[i] == '1' {
+			b[i] = 'l'
+		} else {
+			b[i] = 'o'
+		}
+	}
+	if b == nil {
+		return low
+	}
+	return string(b)
 }
 
 // needsFold reports whether folding changes the text: it holds an ASCII capital

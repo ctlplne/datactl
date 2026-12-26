@@ -2,7 +2,7 @@ package detect
 
 var labelSpecs = []labelSpec{
 	{class: "personal.gov_id.us_drivers_license", id: "personal.gov_id.us_drivers_license/label", title: "US driver's licence number", explain: "A licence-shaped code next to a driver's licence label or column.",
-		prior: -2.2, value: `[A-Z]{0,2}[0-9]{5,9}[A-Z0-9]{0,4}|[A-Z][0-9]{7,14}|[A-Z][0-9]{3}[ .-][0-9]{4}[ .-][0-9]{4}(?:[ .-][0-9]{2})?|[0-9]{3}[ .-][0-9]{3}[ .-][0-9]{3}|[0-9]{2}[ .-][0-9]{3}[ .-][0-9]{4}`, maxLen: 20, needDigit: true, locales: []string{"en-US"}},
+		prior: -2.2, value: `[A-Z]{0,2}[0-9]{5,9}[A-Z0-9]{0,4}|[A-Z][0-9]{7,14}|[A-Z][0-9]{3}[ .-][0-9]{4}[ .-][0-9]{4}(?:[ .-][0-9]{2})?|[0-9]{3}[ .-][0-9]{3}[ .-][0-9]{3}|[0-9]{2}[ .-][0-9]{3}[ .-][0-9]{4}|[A-Z]-?[0-9]{3}-?[0-9]{3}-?[0-9]{3}`, maxLen: 20, needDigit: true, locales: []string{"en-US"}},
 	{class: "personal.gov_id.passport", id: "personal.gov_id.passport/label", title: "Passport number", explain: "A passport-shaped code next to a passport label or column.",
 		prior: -2.2, value: `[A-Z]{0,2}[0-9]{6,9}|[A-Z][0-9]{7,8}[A-Z0-9]?|[A-Z0-9]{9}`, maxLen: 10, needDigit: true},
 	{class: "financial.bank_account", id: "financial.bank_account/label", title: "Bank account number", explain: "A digit string next to an account number label or column.",

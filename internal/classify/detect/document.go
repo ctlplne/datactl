@@ -112,7 +112,8 @@ func sourceCodeDetector() *detector {
 		if len(t) < 40 {
 			return
 		}
-		code := c.in.Kind == "code"
+		// A notebook's cells are code although the file is read as records.
+		code := c.in.Kind == "code" || c.in.Field == "cells.source"
 		if !code && strings.Count(t, ";")+strings.Count(t, "{")+strings.Count(t, "}")+strings.Count(t, "(")+strings.Count(t, "=")+strings.Count(t, "<") < 3 && !strings.HasPrefix(t, "#!") && !strings.Contains(t, "\nend") {
 			return // plain text: too little code punctuation to be worth the line analysis
 		}
@@ -158,7 +159,11 @@ func sourceCodeDetector() *detector {
 		if strings.HasPrefix(t, "#!") || strings.Contains(t, "\n#!/") {
 			e.pos("structure", "interpreter line", 1.5)
 		}
-		if len(distinct) < 3 && (!code || len(distinct) < 2) && codeLines < 3 {
+		script := code && isScript(t)
+		if script {
+			e.pos("structure", "a script or source file: an interpreter line, or blocks and definitions", 3.0)
+		}
+		if !script && len(distinct) < 3 && (!code || len(distinct) < 2) && codeLines < 3 {
 			return
 		}
 		prose := strings.Count(t, ". ") + strings.Count(t, ", ")
@@ -275,3 +280,12 @@ func (c *ctx) classificationLines(emit func(classify.Match)) {
 
 var confLabels = toSet("classification", "sensitivity", "security classification", "data classification", "document classification", "confidentiality", "marking", "security level", "handling", "distribution",
 	"klassifizierung", "vertraulichkeit", "einstufung", "classification de sécurité", "clasificación", "classificação", "classificazione", "classificatie", "klassificering", "sekretess", "klasyfikacja", "poufność", "分類", "機密区分", "密級", "密级", "保密级别", "वर्गीकरण", "التصنيف", "درجة السرية")
+
+var scriptLineRe = regexp.MustCompile(`(?m)^\s*(?:(?:def|func|function|class|require|import|from|for|while|if)\b.*(?:[({:;)\]]|\bdo|\bthen|['"])\s*$|[A-Za-z_][\w.]*(?:\s+"[^"\n]*"){0,3}\s*\{\s*$|[A-Za-z_][\w.]*(?:\[[^\]\n]*\])?\s*=\s*[A-Za-z_][\w.]*(?:\(|\[))`)
+
+// isScript reports the text of a code file that does something: it names its
+// interpreter, or at least two lines open a block, define, import or assign
+// from a call.
+func isScript(t string) bool {
+	return strings.HasPrefix(t, "#!") || len(scriptLineRe.FindAllStringIndex(t[:min(len(t), 1<<14)], 2)) == 2
+}

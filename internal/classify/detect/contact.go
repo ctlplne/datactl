@@ -82,6 +82,9 @@ func emailDetector() *detector {
 			if strings.HasSuffix(strings.ToLower(domain), "gserviceaccount.com") {
 				continue // a cloud service account identity, not a person's mailbox
 			}
+			if remoteLogin(t, ls) && privateZone(domain) {
+				continue // "ssh deploy@db01.internal" names an account on a machine
+			}
 			e := newEv(priorEmail)
 			e.selfEvident = true
 			e.pos("format", "local part, @ and a domain with a valid top-level label", 1.0)
@@ -327,6 +330,11 @@ func phoneDetector() *detector {
 				if !e.labelled && !pk.selfEv && c.lineHasAt(start) && k > i {
 					// "020 0578773 | name@example.org": a contact line.
 					e.pos("structure", "the line also holds an e-mail address: a contact line", 2.4)
+					e.labelled = true
+				}
+				if !e.labelled && !pk.selfEv && (c.text[start] == '0' || c.text[start] == '(') && k > i && c.personOnLine(start) {
+					// "Client Anne Morel, 3 rue Haute, Lyon, 01 99 00 88 60."
+					e.pos("structure", "a number in national form on the line of a named person", 2.4)
 					e.labelled = true
 				}
 				if !e.labelled && !pk.selfEv {
@@ -750,7 +758,7 @@ func hostDetector() *detector {
 			for s < h.Start && (t[s] == '.' || t[s] == '-') {
 				s++
 			}
-			if s == h.Start || s > 0 && t[s-1] == '@' {
+			if s == h.Start || s > 0 && t[s-1] == '@' && !remoteLogin(t, loginStart(t, s-1)) {
 				continue
 			}
 			if k := strings.LastIndexAny(t[max(0, s-14):s], "=\n"); k >= 0 && containsAny(strings.ToLower(t[max(0, s-14)+k:s]), "server=", "host=", "source=") {
@@ -1016,6 +1024,38 @@ func versionField(f string) bool {
 	switch f {
 	case "app", "application", "sdk", "ver", "os":
 		return true
+	}
+	return false
+}
+
+var remoteCommands = []string{"ssh ", "scp ", "sftp ", "rsync "}
+
+// loginStart finds where the account name before an @ begins.
+func loginStart(t string, at int) int {
+	for at > 0 && isMailByte(t[at-1]) {
+		at--
+	}
+	return at
+}
+
+// remoteLogin reports that the account@host at p is an argument of a command
+// that opens a session on a machine.
+func remoteLogin(t string, p int) bool {
+	line := t[max(strings.LastIndexByte(t[:p], '\n')+1, p-80):p]
+	for _, cmd := range remoteCommands {
+		if strings.HasPrefix(line, cmd) || strings.Contains(line, " "+cmd) {
+			return true
+		}
+	}
+	return false
+}
+
+func privateZone(domain string) bool {
+	d := strings.ToLower(domain)
+	for _, z := range []string{".internal", ".corp", ".lan", ".intranet", ".intra", ".local", ".localdomain", ".home.arpa"} {
+		if strings.HasSuffix(d, z) {
+			return true
+		}
 	}
 	return false
 }

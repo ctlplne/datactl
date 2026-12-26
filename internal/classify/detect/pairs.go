@@ -63,7 +63,11 @@ func (c *ctx) pairs() []pair {
 				continue
 			}
 		}
+		n := len(out)
 		keyValuePairs(c, a, line, &out)
+		if len(out) == n {
+			cellPair(c, li, a, b, &out)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].vs < out[j].vs })
 	return out
@@ -368,4 +372,83 @@ func bracketed(t string, vs, ve int) bool {
 		return len(v) <= 40 && !strings.ContainsAny(v, "0123456789@/:")
 	}
 	return false
+}
+
+// cellPair reads a table that has lost its lines: a label and its value in two
+// cells of a row ("Applicant<tab>Jane Roe", "| Annual base | 83 000 |"), or a
+// label alone on a line with its value alone on the next. The label must be one
+// that names a kind of data, and the value short and no sentence.
+func cellPair(c *ctx, li, a, b int, out *[]pair) {
+	t := c.text
+	line := t[a:b]
+	var label string
+	vs, ve := 0, 0
+	trimmed := strings.Trim(line, "| \t")
+	switch cut := strings.IndexAny(trimmed, "|\t"); {
+	case cut > 0:
+		rest := strings.Trim(trimmed[cut+1:], "| \t")
+		if rest == "" || strings.ContainsAny(rest, "|\t") {
+			return
+		}
+		label = trimmed[:cut]
+		vs = a + strings.LastIndex(line, rest)
+		ve = vs + len(rest)
+	default:
+		label = trimmed
+		for n := li + 1; n < len(c.s.Lines) && n <= li+2 && vs == ve; n++ {
+			x, y := c.s.Lines[n], len(t)
+			if n+1 < len(c.s.Lines) {
+				y = c.s.Lines[n+1] - 1
+			}
+			x, y = trimSpan(t, x, y)
+			for x < y && (t[x] == '|' || t[x] == ' ' || t[x] == '\t') {
+				x++
+			}
+			for y > x && (t[y-1] == '|' || t[y-1] == ' ' || t[y-1] == '\t') {
+				y--
+			}
+			vs, ve = x, y
+		}
+	}
+	label = strings.Trim(label, " *:#_")
+	if label == "" || len(label) > 40 || len(strings.Fields(label)) > 4 || vs >= ve || ve-vs > 64 {
+		return
+	}
+	v := t[vs:ve]
+	if strings.ContainsAny(label, "0123456789") || strings.Contains(v, "  ") || strings.HasPrefix(v, "-----") {
+		return // a row of figures, not a heading; or a block that its own detector reads
+	}
+	if strings.HasSuffix(v, ".") && len(strings.Fields(v)) > 3 || strings.HasSuffix(v, ":") {
+		return
+	}
+	info := c.ix.fields.lookup(label, "")
+	if len(info.classes) == 0 {
+		at := a + strings.Index(line, label)
+		if li2 := c.proseLabel(at, at+len(label)); li2 != nil {
+			info = li2
+		}
+	}
+	if len(info.classes) == 0 || len(c.ix.fields.lookup(v, "").classes) > 0 {
+		return // no label above, or two headings in a row
+	}
+	*out = append(*out, pair{vs: vs, ve: ve, key: strings.ToLower(label), info: info})
+}
+
+// proseLabel reads a heading that is, as a whole, the words a class is
+// introduced with in running text ("Staff no.", "Driver licence").
+func (c *ctx) proseLabel(a, b int) *fieldInfo {
+	var info *fieldInfo
+	for i := range lexicon {
+		class := lexicon[i].class
+		for _, h := range c.hitsOf(ctxSet(class)) {
+			if h.Start == a && (h.End == b || h.End == b-1 && c.text[b-1] == '.') {
+				if info == nil {
+					info = &fieldInfo{}
+				}
+				info.setClass(class, fieldHit{term: c.s.Lower[h.Start:h.End], strong: true})
+				break
+			}
+		}
+	}
+	return info
 }

@@ -37,7 +37,7 @@ func loadLines(name string) []string {
 }
 
 // phraseDicts are matched in running text by the shared matcher.
-var phraseDicts = []string{"nationalities", "religions", "politics", "orientation", "conditions", "medications"}
+var phraseDicts = []string{"nationalities", "religions", "politics", "orientation", "conditions", "medications", "care"}
 
 type nameDicts struct {
 	first, last map[string]bool
@@ -49,7 +49,7 @@ var names = sync.OnceValue(func() nameDicts {
 	for _, w := range loadLines("surnames_cjk") {
 		n.cjk[w] = true
 	}
-	for _, name := range []string{"first_names", "first_names_more"} {
+	for _, name := range []string{"first_names", "first_names_more", "first_names_world"} {
 		for _, w := range loadLines(name) {
 			n.first[foldKey(w)] = true
 		}

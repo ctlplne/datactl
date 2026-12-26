@@ -68,3 +68,14 @@ judío
 hindú
 budista
 ateo
+# Denominations often written out.
+seventh-day adventist
+jehovah's witness
+testimone di geova
+mormon
+quaker
+methodist
+baptist
+pentecostal
+anglican
+lutheran

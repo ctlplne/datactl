@@ -391,6 +391,12 @@ func nameRun(c *ctx, emit func(classify.Match)) {
 			e.neg("negative_term", "the text says the name is a company, a product, a ship or a room", 5.0)
 			e.labelled = false
 		}
+		if !cd.record && !cd.adj && cd.form == "" && !biz && len(words) >= 2 && len(words) <= 3 && nd.first[strings.ToLower(words[0])] {
+			if why := c.recordNeighbour(cd.start, cd.end); why != "" {
+				e.pos("structure", why, 1.8)
+				e.labelled = true
+			}
+		}
 		if testNames[lw] {
 			e.test("test_value", "well-known placeholder name")
 		}

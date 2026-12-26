@@ -2,6 +2,7 @@ package detect
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -50,6 +51,9 @@ func attrDetectors() []*detector {
 func (sp attrSpec) detector() *detector {
 	return newDetector(sp.class+"/sentence", "context", sp.title, sp.explain, 560, []string{sp.class, "personal.name"}, func(c *ctx, emit func(classify.Match)) {
 		hits := c.hitsOf(sp.set)
+		if sp.class == "health.condition" {
+			hits = c.withConditions(hits)
+		}
 		if len(hits) == 0 {
 			return
 		}
@@ -65,10 +69,10 @@ func (sp attrSpec) detector() *detector {
 				a, b = max(a, f.vs), min(b, f.ve)
 			}
 			done = b
-			distinct := map[int]bool{}
+			distinct := map[string]bool{}
 			for _, hh := range hits {
 				if hh.Start >= a && hh.End <= b {
-					distinct[hh.Pat] = true
+					distinct[c.s.Lower[hh.Start:hh.End]] = true
 				}
 			}
 			e := newEv(sp.prior)
@@ -76,12 +80,29 @@ func (sp attrSpec) detector() *detector {
 			person := c.personInSentence(a, b)
 			if person {
 				e.pos("structure", "the sentence is about a person", 2.0)
+			} else if sp.class == "employment.performance" && c.fieldNames("rating", "review", "performance", "appraisal", "outcome") {
+				person = true
+				e.pos("field_name", "the column holds reviews of people", 2.0)
+			} else if sp.class == "health.condition" && c.namesCondition(a, b) && !publicHealth(c.s.Lower[a:b]) && c.recordAbout(a) {
+				// A clinical note does not repeat the name in every sentence.
+				person = true
+				e.pos("structure", "the sentence stands in a record about a named person", 2.0)
 			}
 			if sp.needAmount {
-				if !amountInRe.MatchString(t[a:b]) {
+				account := c.accountNear(a, b)
+				switch {
+				case amountInRe.MatchString(t[a:b]):
+					e.pos("format", "the sentence holds a currency amount", 1.2)
+				case account && decimalAmountRe.MatchString(t[a:b]):
+					e.pos("format", "the sentence holds an amount to two places", 1.2)
+				default:
 					continue
 				}
-				e.pos("format", "the sentence holds a currency amount", 1.2)
+				if account {
+					// Money moved on a named account or card is a record of it.
+					person = true
+					e.pos("structure", "an account or card number stands with it", 1.0)
+				}
 			}
 			if sp.idToken && templateIDRe.MatchString(t[a:b]) {
 				e.pos("format", "a template identifier is recorded", 2.4)
@@ -89,6 +110,9 @@ func (sp attrSpec) detector() *detector {
 			}
 			if !person && (!sp.personOptional || len(distinct) < 2) {
 				continue
+			}
+			if !strings.ContainsAny(t[a:b], " \u3000") && strings.Count(t[a:b], ",") >= 2 {
+				continue // a row of column names, not a sentence
 			}
 			e.labelled = true
 			c.testFieldEv(e)
@@ -98,7 +122,7 @@ func (sp attrSpec) detector() *detector {
 			// statement is reported on the rest of the sentence and the name on
 			// its own span.
 			as, ae := a, b
-			if ns, ne, ok := c.sentenceName(a, b); ok && !c.namesAThing(ns, ne) {
+			if ns, ne, ok := c.sentenceName(a, b); ok && !c.namesAThing(ns, ne) && (sp.class != "health.condition" || c.givenName(ns, ne)) {
 				n := newEv(-1.0)
 				n.pos("structure", "the subject of a sentence about a sensitive characteristic", 2.6)
 				n.labelled = true
@@ -201,7 +225,7 @@ func (c *ctx) personInSentence(a, b int) bool {
 			continue
 		}
 		overlaps := false
-		for _, set := range []string{"attr.religion", "attr.nationality", "attr.political", "attr.orientation", "attr.health", "attr.performance", "attr.biometric"} {
+		for _, set := range attrSetNames {
 			for _, h := range c.hitsOf(set) {
 				if h.Start < y.End && x.Start < h.End {
 					overlaps = true
@@ -337,7 +361,7 @@ func (c *ctx) sentenceName(a, b int) (int, int, bool) {
 	return 0, 0, false
 }
 
-var attrSetNames = []string{"attr.religion", "attr.nationality", "attr.political", "attr.orientation", "attr.health", "attr.performance", "attr.biometric", "attr.transaction"}
+var attrSetNames = []string{"dict.conditions", "dict.medications", "dict.care", "attr.religion", "attr.nationality", "attr.political", "attr.orientation", "attr.health", "attr.performance", "attr.biometric", "attr.transaction"}
 
 // numberFollows reports a number of four or more digits right after the term:
 // the word numbers a thing.
@@ -350,4 +374,86 @@ func numberFollows(t string, end int) bool {
 		n++
 	}
 	return n >= 5 // a year does not number a thing
+}
+
+// withConditions adds the dictionary of conditions and medications to the terms
+// that make a sentence about health, in the order of the text.
+func (c *ctx) withConditions(hits []classify.Hit) []classify.Hit {
+	more := len(hits)
+	out := slices.Clone(hits)
+	for _, set := range []string{dictSetName("conditions"), dictSetName("medications"), dictSetName("care")} {
+		out = append(out, c.hitsOf(set)...)
+	}
+	if len(out) == more {
+		return hits
+	}
+	slices.SortStableFunc(out, func(a, b classify.Hit) int { return a.Start - b.Start })
+	return out
+}
+
+// recordReach is how far back a sentence looks for the person its record is
+// about.
+const recordReach = 300
+
+// recordAbout reports a person named a few lines above: a given name from the
+// dictionary followed by a capitalised word.
+func (c *ctx) recordAbout(a int) bool {
+	t := c.text
+	toks := c.s.Tokens
+	lo := sort.Search(len(toks), func(i int) bool { return toks[i].Start >= a-recordReach })
+	first := names().first
+	for i := lo; i+1 < len(toks) && toks[i+1].End <= a; i++ {
+		x, y := toks[i], toks[i+1]
+		if y.Start == x.End+1 && t[x.End] == ' ' && first[c.s.Lower[x.Start:x.End]] && isCapWord(t, x.Start, x.End) && isCapWord(t, y.Start, y.End) && !businessWords[c.s.Lower[y.Start:y.End]] {
+			return true
+		}
+	}
+	return false
+}
+
+// givenName reports a run that begins with a given name from the dictionary. A
+// sentence about medicines is full of brands that look like a person.
+func (c *ctx) givenName(a, b int) bool {
+	r, _ := utf8.DecodeRuneInString(c.text[a:b])
+	if isCJKRune(r) {
+		return true
+	}
+	w, _, _ := strings.Cut(c.s.Lower[a:b], " ")
+	return names().first[w]
+}
+
+// fieldNames reports that the column or key holds one of the words.
+func (c *ctx) fieldNames(words ...string) bool {
+	f := strings.ToLower(c.in.Field)
+	return f != "" && containsAny(f, words...)
+}
+
+var (
+	decimalAmountRe = regexp.MustCompile(`(^|[^0-9.,])[0-9]{1,3}(?:[0-9]{0,6}|(?:[,. ][0-9]{3}){0,3})[.,][0-9]{2}($|[^0-9.,]|[.,]($|[^0-9]))`)
+	accountRe       = regexp.MustCompile(`\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){3,}|[0-9](?:[ -]?[0-9]){9,18}`)
+)
+
+// accountNear reports an account or card number in the sentence or the lines
+// around it.
+func (c *ctx) accountNear(a, b int) bool {
+	return accountRe.MatchString(c.text[max(0, a-240):min(len(c.text), b+200)])
+}
+
+// namesCondition reports a condition, medicine or care word from the
+// dictionaries in the sentence, not only a heading such as "diagnosis".
+func (c *ctx) namesCondition(a, b int) bool {
+	for _, set := range []string{dictSetName("conditions"), dictSetName("medications"), dictSetName("care")} {
+		for _, h := range c.hitsOf(set) {
+			if h.Start >= a && h.End <= b {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// publicHealth reports wording of a campaign or an article, which speaks of a
+// condition and of nobody.
+func publicHealth(sentence string) bool {
+	return containsAny(sentence, "awareness", "campaign", "sensibilis", "sensibiliz", "aufklärung", "kampagne", "campagne", "campaña", "campagna", "campanha", "article", "blog", "guide ")
 }

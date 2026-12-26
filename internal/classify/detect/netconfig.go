@@ -272,12 +272,12 @@ func networkConfigDetector() *detector {
 				c.report(emit, class, v.a, v.b, e, 0.9)
 			}
 		}
-		if len(c.text) < 40 || len(c.s.Lines) < 4 {
+		if len(c.text) < 40 || len(c.s.Lines) < 3 {
 			return
 		}
 		ni := c.netStatements()
 		n := ni.lines
-		if n < 4 || ni.strong < 3 {
+		if n < 3 || ni.strong < 3 {
 			return
 		}
 		share := (float64(ni.strong) + 0.5*float64(ni.weak)) / float64(n)
@@ -312,6 +312,9 @@ func networkConfigDetector() *detector {
 			add(itoa(v)+" different statements", 0.5)
 		default:
 			e.neg("structure", "only "+itoa(v)+" different statements", 1.0)
+		}
+		if share >= 0.7 && v >= 3 {
+			e.pos("structure", "statements of one configuration language fill the text", 1.2)
 		}
 		if ni.strong >= 12 {
 			e.pos("structure", itoa(ni.strong)+" statement lines", 1.0)

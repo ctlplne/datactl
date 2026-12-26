@@ -1,0 +1,442 @@
+# Care words and everyday names of conditions in the supported languages, written from general
+# knowledge for datactl; same licence as the repository. They count only in a sentence about a person.
+allergy
+allergic to
+allergies
+peanut allergy
+nut allergy
+penicillin allergy
+anaphylaxis
+adrenaline pen
+inhaler
+chemotherapy
+chemo
+radiotherapy
+dialysis
+home oxygen
+oxygen concentrator
+wheelchair user
+uses a wheelchair
+hearing loss
+hearing impairment
+visual impairment
+partially sighted
+dyslexia
+dyscalculia
+dyspraxia
+autistic
+diabetic
+asthmatic
+epileptic
+seizures
+anxiety
+panic attacks
+depressed
+insomnia
+back pain
+knee pain
+chronic pain
+slipped disc
+herniated disc
+whiplash
+sprain
+sprained
+concussion
+burn injury
+second degree burn
+needed stitches
+surgery
+operation on
+removal of gallbladder
+gallbladder
+appendicitis
+appendectomy
+hip replacement
+knee replacement
+shingles
+chickenpox
+measles
+mumps
+bronchitis
+sinusitis
+tonsillitis
+gastroenteritis
+food poisoning
+kidney disease
+kidney stones
+thyroid
+hypothyroid
+heart condition
+high cholesterol
+blood pressure
+mass in the
+biopsy
+pregnant
+maternity
+bereavement
+mental health
+self-harm
+suicidal
+learning disability
+down's syndrome
+cerebral palsy
+cystic fibrosis
+sickle cell
+haemophilia
+endometriosis
+menopause
+incontinence
+frail
+bed-bound
+oxygen at home
+allergie
+allergisch
+erdnussallergie
+penicillinallergie
+chemotherapie
+strahlentherapie
+dialyse
+rollstuhl
+schwerhörig
+hörverlust
+sehbehinderung
+legasthenie
+autismus
+diabetiker
+diabetikerin
+asthmatiker
+epileptiker
+krampfanfälle
+angststörung
+panikattacken
+schlafstörung
+rückenschmerzen
+knieschmerzen
+bandscheibenvorfall
+schleudertrauma
+verstauchung
+prellung
+gehirnerschütterung
+verbrennung
+schnittwunde
+knochenbruch
+gebrochen
+operation am
+blinddarm
+gürtelrose
+lungenentzündung
+nierenerkrankung
+schilddrüse
+herzleiden
+cholesterin
+schwangerschaft
+schwanger
+fehlgeburt
+psychische erkrankung
+lernbehinderung
+wechseljahre
+pflegebedürftig
+migräne
+epilepsie
+rheuma
+multiple sklerose
+burnout
+allergique
+allergie aux arachides
+allergie à la pénicilline
+chimiothérapie
+radiothérapie
+fauteuil roulant
+surdité
+perte auditive
+déficience visuelle
+dyslexie
+autisme
+autiste
+diabétique
+asthmatique
+épileptique
+crises d'épilepsie
+anxiété
+crises d'angoisse
+insomnie
+mal de dos
+hernie discale
+entorse
+commotion cérébrale
+brûlure
+points de suture
+opération du
+appendicite
+bronchite
+pneumonie
+insuffisance rénale
+thyroïdienne
+insuffisance thyroïdienne
+fatigue persistante
+cholestérol
+grossesse
+enceinte
+fausse couche
+santé mentale
+épilepsie
+sclérose en plaques
+avc
+burn-out
+sous dialyse
+sous traitement
+alergia
+alérgico
+alérgica
+alergia a los cacahuetes
+alergia a la penicilina
+quimioterapia
+radioterapia
+diálisis
+silla de ruedas
+pérdida de audición
+discapacidad visual
+dislexia
+autismo
+autista
+diabético
+diabética
+asmático
+epiléptico
+ansiedad
+ataques de pánico
+insomnio
+dolor de espalda
+hernia discal
+esguince
+esguince cervical
+conmoción cerebral
+quemadura
+puntos de sutura
+fractura
+operación de
+apendicitis
+herpes zóster
+bronquitis
+neumonía
+insuficiencia renal
+tiroides
+colesterol
+embarazo
+embarazada
+aborto espontáneo
+salud mental
+migraña
+asma
+epilepsia
+esclerosis múltiple
+ictus
+oxígeno domiciliario
+allergia
+allergico
+allergica
+allergia alle arachidi
+allergia alla penicillina
+chemioterapia
+dialisi
+sedia a rotelle
+perdita dell'udito
+disabilità visiva
+dislessia
+autistico
+diabetico
+diabetica
+asmatico
+epilettico
+ansia
+attacchi di panico
+insonnia
+mal di schiena
+ernia del disco
+distorsione
+commozione cerebrale
+ustione
+punti di sutura
+frattura
+intervento al
+fuoco di sant'antonio
+polmonite
+insufficienza renale
+tiroide
+stanchezza cronica
+colesterolo
+gravidanza
+incinta
+aborto spontaneo
+salute mentale
+emicrania
+epilessia
+sclerosi multipla
+alergia a amendoim
+alergia à penicilina
+diálise
+cadeira de rodas
+perda auditiva
+deficiência visual
+ansiedade
+ataques de pânico
+insónia
+insônia
+dor nas costas
+hérnia de disco
+concussão
+queimadura
+fratura
+cirurgia ao
+apendicite
+bronquite
+insuficiência renal
+gravidez
+grávida
+aborto espontâneo
+saúde mental
+enxaqueca
+esclerose múltipla
+enfarte
+pinda-allergie
+penicillineallergie
+bestraling
+rolstoel
+slechthorend
+gehoorverlies
+slechtziend
+autistisch
+diabeticus
+astmatisch
+epileptisch
+angststoornis
+paniekaanvallen
+slapeloosheid
+rugpijn
+kniepijn
+hernia
+verstuiking
+hersenschudding
+brandwond
+hechtingen
+breuk
+operatie aan
+blindedarm
+gordelroos
+longontsteking
+nierziekte
+schildklier
+cholesterol
+zwanger
+zwangerschap
+miskraam
+geestelijke gezondheid
+astma
+multiple sclerose
+beroerte
+hartaanval
+allergi
+allergisk
+jordnötsallergi
+penicillinallergi
+cytostatika
+strålbehandling
+dialys
+rullstol
+hörselnedsättning
+synnedsättning
+dyslexi
+astmatiker
+ångest
+panikattacker
+sömnbesvär
+ryggont
+ryggbesvär
+diskbråck
+stukning
+hjärnskakning
+brännskada
+stygn
+fraktur
+operation av
+blindtarm
+bältros
+luftrörskatarr
+lunginflammation
+njursjukdom
+sköldkörtel
+kolesterol
+gravid
+graviditet
+missfall
+psykisk ohälsa
+migrän
+epilepsi
+hjärtinfarkt
+utbrändhet
+uczulenie
+uczulony
+uczulona
+dializa
+wózek inwalidzki
+niedosłuch
+wada wzroku
+dysleksja
+autyzm
+cukrzyk
+astmatyk
+padaczka
+ataki paniki
+bezsenność
+ból pleców
+przepuklina
+skręcenie
+wstrząśnienie mózgu
+oparzenie
+złamanie
+operacja
+zapalenie wyrostka
+półpasiec
+zapalenie oskrzeli
+zapalenie płuc
+niewydolność nerek
+tarczyca
+ciąża
+w ciąży
+poronienie
+zdrowie psychiczne
+migrena
+udar
+zawał
+حساسية
+العلاج الكيميائي
+غسيل الكلى
+كرسي متحرك
+عملية في القلب
+عملية جراحية
+السكري
+ضغط الدم
+الربو
+الصرع
+القلق
+الاكتئاب
+كسر
+حروق
+حامل
+الحمل
+إجازة مرضية
+الصداع النصفي
+एलर्जी
+कीमोथेरेपी
+डायलिसिस
+व्हीलचेयर
+ऑपरेशन
+मधुमेह
+रक्तचाप
+दमा
+मिर्गी
+चिंता
+अवसाद
+फ्रैक्चर
+गर्भावस्था
+chronic fatigue

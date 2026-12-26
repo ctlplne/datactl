@@ -862,7 +862,7 @@ func (c *ctx) agesInProse(emit func(classify.Match)) {
 			continue
 		}
 		why := ""
-		if strings.HasPrefix(c.s.Lower[g.End:], ",") && g.Start >= 2 && t[g.Start-2:g.Start] == ", " {
+		if (strings.HasPrefix(c.s.Lower[g.End:], ",") || yearsThenBreak(c.s.Lower[g.End:])) && g.Start >= 2 && t[g.Start-2:g.Start] == ", " {
 			for _, m := range c.namesFrom(g.Start - 80) {
 				if m.Start >= g.Start {
 					break
@@ -883,6 +883,9 @@ func (c *ctx) agesInProse(emit func(classify.Match)) {
 					}
 				}
 			}
+		}
+		if why == "" && yearsThenBreak(c.s.Lower[g.End:]) && strings.HasSuffix(c.s.Lower[max(0, g.Start-6):g.Start], "tiene ") {
+			why = "\"tiene N años\" says how old somebody is"
 		}
 		if why == "" {
 			continue
@@ -928,4 +931,15 @@ func (c *ctx) templateTokens(emit func(classify.Match)) {
 			c.report(emit, class, a, e, ev, 0)
 		}
 	}
+}
+
+// yearsThenBreak reports a word for years that ends the statement: "48 años,"
+// is an age, "36 years of experience" is not.
+func yearsThenBreak(rest string) bool {
+	for _, y := range yearWords {
+		if after, ok := strings.CutPrefix(rest, y); ok {
+			return after == "" || after[0] == ',' || after[0] == '.' || after[0] == '\n' || after[0] == ';'
+		}
+	}
+	return false
 }

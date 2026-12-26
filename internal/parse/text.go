@@ -275,7 +275,8 @@ func (r *run) parseCSV(rd io.Reader, delim rune) error {
 		return recd{rec, line}, true
 	}
 	// Look ahead for title lines above the header: single-cell rows that
-	// precede a row of several cells.
+	// precede a row of several cells. A title with a comma in it ("Pay review,
+	// draft") reads as two cells, above a header of at least twice as many.
 	var head []recd
 	for len(head) < 5 {
 		rec, line, err := readRec()
@@ -294,7 +295,11 @@ func (r *run) parseCSV(rd io.Reader, delim rune) error {
 		return nil
 	}
 	titles := 0
-	for titles < len(head)-2 && titles < 3 && nonEmptyCells(head[titles].f) == 1 {
+	isTitle := func(k int) bool {
+		n := nonEmptyCells(head[k].f)
+		return n == 1 || n == 2 && nonEmptyCells(head[k+1].f) >= 4 && looksLikeHeader(head[k+1].f, head[k+2].f)
+	}
+	for titles < len(head)-2 && titles < 3 && isTitle(titles) {
 		titles++
 	}
 	if titles > 0 && nonEmptyCells(head[titles].f) < 3 {
