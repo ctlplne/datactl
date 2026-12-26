@@ -338,6 +338,40 @@ func TestDecisionsNotMineAndTwoAnswersAtOnce(t *testing.T) {
 	}
 }
 
+func TestReviewQueueSeparatesOverdueAndClosedWorkFromHistory(t *testing.T) {
+	w := newWorld(t)
+	c := w.campaign()
+	queue := func() int {
+		t.Helper()
+		var page api.Page[reviews.Item]
+		w.olga.Must("GET", "/api/v1/review-items?state=open&limit=100", nil, &page)
+		return len(page.Items)
+	}
+	n := queue()
+	if n == 0 {
+		t.Fatal("the reviewer was never asked")
+	}
+	w.skew = 15 * 24 * time.Hour
+	if got := queue(); got != 0 {
+		t.Errorf("offered %d decisions after the deadline and before the scheduler ran", got)
+	}
+	if err := w.svc.Tick(context.Background(), w.tenant); err != nil {
+		t.Fatal(err)
+	}
+	w.work()
+	if got := queue(); got != 0 {
+		t.Errorf("offered %d decisions after the campaign closed", got)
+	}
+	if len(w.mine(w.olga)) != n {
+		t.Error("the reviewer lost their history")
+	}
+	var history api.Page[reviews.Item]
+	w.analyst.Must("GET", "/api/v1/reviews/"+c.ID+"/items?state=open&limit=100", nil, &history)
+	if len(history.Items) != c.Items {
+		t.Error("undecided accesses disappeared from the campaign record")
+	}
+}
+
 func TestPeopleWhoLeaveAndAccessThatMovesInTheMiddle(t *testing.T) {
 	w := newWorld(t)
 	c := w.campaign()
@@ -582,9 +616,24 @@ func TestARemovalIsNotConfirmedWhereThePermissionsCannotBeRead(t *testing.T) {
 	w.work()
 	var ch changes.Change
 	w.approver.Must("GET", "/api/v1/changes/"+out.Items[0].Change, nil, &ch)
-	w.approver.Must("POST", "/api/v1/changes/"+ch.ID+"/decision", map[string]any{"approve": true, "digest": ch.Digest, "note": ""}, nil)
+	if ch.Plan.Impact == nil || !ch.Plan.Impact.Unconfirmed {
+		t.Fatal("the proposed removal does not disclose the gap")
+	}
+	path := "/api/v1/changes/" + ch.ID + "/decision"
+	body := map[string]any{"approve": true, "digest": ch.Digest, "note": ""}
+	if status, code := w.approver.Do("POST", path, body, nil); status != 409 || code != "unconfirmed_impact" {
+		t.Fatalf("approval without accepting the gap: %d %s", status, code)
+	}
+	if w.audited("change.approve") != 0 || len(estate.Effects()) != 0 {
+		t.Fatal("a refused approval changed the estate or recorded an approval")
+	}
+	body["accept_unconfirmed"] = true
+	w.approver.Must("POST", path, body, nil)
 	w.operator.Must("POST", "/api/v1/changes/"+ch.ID+"/execute", nil, nil)
 	w.work()
+	if got := estate.Lines(); slices.Contains(got, "hana on ledger.csv") || !slices.Contains(got, "fred on ledger.csv") {
+		t.Fatal("the provider did not remove just the reviewed grant")
+	}
 	w.skew = 2 * time.Hour
 	w.collect()
 	w.exec1("UPDATE access_gaps SET ended_at = NULL")

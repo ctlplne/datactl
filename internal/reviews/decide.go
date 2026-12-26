@@ -113,9 +113,12 @@ func (s *Service) Items(ctx context.Context, p *authn.Principal, f ItemFilter) (
 	}
 	out := []Item{}
 	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		// The personal queue must agree with Decide even before the next
+		// scheduler tick. Keep undecided items in historical campaign counts.
 		rows, err := tx.Query(ctx, "SELECT "+itemColumns+itemFrom+`JOIN review_campaigns c ON c.id = i.campaign_id
 			WHERE c.state IN ('open','closed') AND ($1::uuid IS NULL OR i.campaign_id = $1) AND ($2 = '' OR i.state = $2) AND (NOT $3 OR i.reviewer_id = $4)
-			AND ($5::uuid IS NULL OR i.id > $5) ORDER BY i.id LIMIT $6`, text(f.Campaign), f.State, f.Mine, p.ID.String(), text(f.After), f.Limit)
+			AND (NOT $3 OR $2 <> 'open' OR (c.state = 'open' AND c.deadline >= $7))
+			AND ($5::uuid IS NULL OR i.id > $5) ORDER BY i.id LIMIT $6`, text(f.Campaign), f.State, f.Mine, p.ID.String(), text(f.After), f.Limit, s.now())
 		if err != nil {
 			return err
 		}
