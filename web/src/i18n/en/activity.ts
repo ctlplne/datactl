@@ -142,5 +142,16 @@ export const activity = {
   "ac.link.object": "Who used this",
   "ac.link.principal": "What this account did",
   "ac.link.identity": "What they did everywhere",
-  "ac.link.case": "Show the activity around this case"
+  "ac.link.case": "Show the activity around this case",
+  "ac.kind.postgres_csvlog": "PostgreSQL server log (CSV, with pgaudit)",
+  "ac.kind.postgres_jsonlog": "PostgreSQL server log (JSON, with pgaudit)",
+  "ac.kind.postgres_statements": "PostgreSQL statement counters",
+  "ac.kind.mysql_json": "MySQL or MariaDB audit log (JSON)",
+  "ac.kind.mariadb_audit": "MariaDB server_audit log",
+  "ac.kind.s3_access_log": "S3 server access logs",
+  "ac.kind.cloudtrail": "AWS CloudTrail",
+  "ac.kind.import_datactl": "Files you drop into a folder (datactl format)",
+  "ac.kind.import_ocsf": "Files you drop into a folder (OCSF)",
+  "ac.kind.push_datactl": "Events an integration sends (datactl format)",
+  "ac.kind.push_ocsf": "Events an integration sends (OCSF)"
 } as const;

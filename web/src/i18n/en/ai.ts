@@ -93,8 +93,6 @@ export const ai = {
   "ai.d.identities": "Recognised by",
   "ai.edit": "Edit",
   "ai.edit.description": "Description",
-  "ai.edit.accounts": "Add accounts it reads data with",
-  "ai.edit.accountsHint": "Account IDs, one per line, as shown in the address of an account's page. They are added to those declared before and decide what it can reach.",
   "ai.edit.done": "Saved.",
   "ai.d.limits": "What datactl cannot see about it",
   "ai.d.firstSeen": "First seen",
@@ -182,5 +180,10 @@ export const ai = {
   "ai.disc.delete": "Delete",
   "ai.disc.deleteTitle": "Delete {name}?",
   "ai.disc.deleteBody": "datactl stops reading it. What it found stays in the inventory.",
-  "ai.disc.saved": "Saved."
+  "ai.disc.saved": "Saved.",
+  "ai.edit.search": "Find accounts to add",
+  "ai.edit.searchHint": "Enter at least two characters of a name or address. Add up to 50 accounts to the list datactl uses to calculate what the agent can reach.",
+  "ai.edit.remove": "Remove {name}",
+  "ai.edit.chosen": "Chosen",
+  "ai.edit.none": "No account matches."
 } as const;

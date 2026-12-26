@@ -11,7 +11,7 @@ import { FormDialog } from "@/components/FormDialog";
 import { OneTimeSecret } from "@/components/OneTimeSecret";
 import { PageHeader, Tabs } from "@/components/page";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, Input, Mono, Select } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, Input, Select } from "@/components/ui";
 import { api, type Page, type Schemas } from "@/lib/api";
 import { gapsOf, timeline, type Entry } from "@/lib/activity";
 import { formatBytes, formatNumber, formatTime } from "@/lib/format";
@@ -209,7 +209,7 @@ function SourceFeeds({ source }: { source: string }) {
     }
   };
   const cols: Column<Feed>[] = [
-    { key: "name", header: t("ac.feed.name"), sticky: true, cell: (x) => <div className="min-w-32"><span className="font-medium">{x.name}</span><p className="text-caption text-muted-foreground"><Mono>{x.kind}</Mono></p></div> },
+    { key: "name", header: t("ac.feed.name"), sticky: true, cell: (x) => <div className="min-w-32"><span className="font-medium">{x.name}</span><p className="text-caption text-muted-foreground">{labelFor("ac.kind", x.kind)}</p></div> },
     { key: "state", header: t("ac.col.did"), cell: (x) => <div className="max-w-xs"><Badge tone={x.state === "ok" ? "good" : x.state === "blind" ? "bad" : x.state === "quiet" ? "caution" : "neutral"}>{t(`ac.feed.state.${x.state}`)}</Badge>{x.state === "quiet" ? <p className="mt-1 text-caption text-muted-foreground">{t("ac.feed.quietHelp")}</p> : null}{x.detail ? <p className="mt-1 text-caption text-muted-foreground">{x.detail}</p> : null}</div> },
     { key: "known", header: t("ac.col.when"), hideBelow: "md", cell: (x) => (x.known_through ? <span className="text-data"><Time value={x.known_through} relativeToo /></span> : t("ac.knownNever")) },
     { key: "act", header: t("ow.col.action"), cell: (x) => <span className="flex flex-wrap gap-2">{manage ? <Button size="sm" onClick={() => void collect(x)}>{t("ac.feed.read")}</Button> : null}<Button size="sm" onClick={() => setGaps(x)}>{t("ac.feed.gaps")}</Button>{manage ? <><Button size="sm" onClick={() => setForm({ feed: x })}>{t("ac.feed.edit")}</Button><Button size="sm" variant="destructive-outline" onClick={() => setDel(x)}>{t("ac.feed.delete")}</Button></> : null}</span> },
@@ -264,7 +264,7 @@ function FeedForm({ source, feed, onClose, onDone }: { source: string; feed?: Fe
       await onDone(out.secret ? { name: out.name, value: out.secret } : undefined);
     }}>
       <Field label={t("ac.feed.name")}>{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-      <Field label={t("ac.feed.kind")}>{(p) => <Select {...p} value={kind} disabled={!!feed} onChange={(e) => setKind(e.target.value)}>{feedKinds.map((k) => <option key={k} value={k}>{k}</option>)}</Select>}</Field>
+      <Field label={t("ac.feed.kind")}>{(p) => <Select {...p} value={kind} disabled={!!feed} onChange={(e) => setKind(e.target.value)}>{feedKinds.map((k) => <option key={k} value={k}>{t(`ac.kind.${k}`)}</option>)}</Select>}</Field>
       {folderKind ? <><Field label={t("ac.feed.folder")} hint={t("ac.feed.folderHint")}>{(p) => <Input {...p} value={folder} onChange={(e) => setFolder(e.target.value)} />}</Field><Field label={t("ac.feed.pattern")} optional>{(p) => <Input {...p} value={pattern} onChange={(e) => setPattern(e.target.value)} />}</Field></> : null}
       {s3 ? <><Field label={t("ac.feed.bucket")}>{(p) => <Input {...p} value={bucket} onChange={(e) => setBucket(e.target.value)} />}</Field><Field label={t("ac.feed.prefix")} optional>{(p) => <Input {...p} value={prefix} onChange={(e) => setPrefix(e.target.value)} />}</Field></> : null}
       {push ? <Field label={t("ac.feed.sender")}>{(p) => <Select {...p} value={sender} onChange={(e) => setSender(e.target.value)}><option value="" />{(services.data?.items ?? []).filter((x) => x.kind === "integration").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}</Field> : null}

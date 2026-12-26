@@ -16,6 +16,7 @@ import { api, type Page, type Schemas } from "@/lib/api";
 import { evidenceOf } from "@/lib/ai";
 import { useGet, useList, useWrite } from "@/lib/query";
 import { t, tn, type MessageKey } from "@/i18n";
+import { AccountPicker } from "./AccountPicker";
 
 type Asset = Schemas["AIAsset"];
 type Detail = Schemas["AIAssetDetail"];
@@ -216,10 +217,10 @@ function EditAsset({ a, onClose, onDone }: { a: Detail; onClose: () => void; onD
   const [purpose, setPurpose] = useState(a.purpose ?? "");
   const [description, setDescription] = useState(a.description ?? "");
   const [environment, setEnvironment] = useState<Detail["environment"]>(a.environment);
-  const [accounts, setAccounts] = useState("");
+  const [chosen, setChosen] = useState<Schemas["PrincipalSummary"][]>([]);
   return (
     <FormDialog title={t("ai.edit")} submitLabel={t("action.save")} onClose={onClose} disabled={!name.trim()} onSubmit={async () => {
-      await api.put(`/api/v1/ai/assets/${a.id}`, { version: a.version, name: name.trim(), purpose: purpose.trim(), description: description.trim(), environment, approved_tiers: a.approved_tiers, approved_destinations: a.approved_destinations, account_ids: accounts.split(/[\s,;]+/).filter(Boolean) });
+      await api.put(`/api/v1/ai/assets/${a.id}`, { version: a.version, name: name.trim(), purpose: purpose.trim(), description: description.trim(), environment, approved_tiers: a.approved_tiers, approved_destinations: a.approved_destinations, account_ids: chosen.map((c) => c.id) });
       toast(t("ai.edit.done"));
       onDone();
     }}>
@@ -227,7 +228,7 @@ function EditAsset({ a, onClose, onDone }: { a: Detail; onClose: () => void; onD
       <Field label={t("ai.register.purpose")} optional>{(p) => <Input {...p} value={purpose} onChange={(e) => setPurpose(e.target.value)} maxLength={200} />}</Field>
       <Field label={t("ai.edit.description")} optional>{(p) => <Textarea {...p} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={4000} />}</Field>
       <Field label={t("ai.d.env")} className="max-w-xs">{(p) => <Select {...p} value={environment} onChange={(e) => setEnvironment(e.target.value as Detail["environment"])}>{(["production", "test", "development", "unknown"] as const).map((x) => <option key={x} value={x}>{t(`ai.env.${x}`)}</option>)}</Select>}</Field>
-      <Field label={t("ai.edit.accounts")} hint={t("ai.edit.accountsHint")} optional>{(p) => <Textarea {...p} rows={2} className="font-mono" value={accounts} onChange={(e) => setAccounts(e.target.value)} spellCheck={false} />}</Field>
+      <AccountPicker chosen={chosen} setChosen={setChosen} />
     </FormDialog>
   );
 }

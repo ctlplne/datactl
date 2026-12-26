@@ -1,3 +1,4 @@
+import { KindSelect } from "@/components/KindSelect";
 import { Unconfirmed } from "@/components/Unconfirmed";
 import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useState, type ReactNode } from "react";
@@ -77,7 +78,7 @@ export function ObjectAccess({ objectId }: { objectId: string }) {
         <form role="search" className="grid gap-3 border-b border-border p-4 sm:grid-cols-3" onSubmit={(e) => e.preventDefault()}>
           <Field label={t("oa.filter.action")}>{(p) => <Select {...p} value={action} onChange={(e) => set("action", e.target.value)}>{actions.map((a) => <option key={a} value={a}>{t(`oa.action.${a}`)}</option>)}</Select>}</Field>
           <Field label={t("oa.filter.state")}>{(p) => <Select {...p} value={state} onChange={(e) => set("state", e.target.value)}><option value="">{t("filter.any")}</option>{states.map((a) => <option key={a} value={a}>{t(`oa.state.${a}`)}</option>)}</Select>}</Field>
-          <Field label={t("oa.filter.kind")}>{(p) => <Input {...p} value={kind} onChange={(e) => set("kind", e.target.value)} />}</Field>
+          <KindSelect label={t("oa.filter.kind")} value={kind} onChange={(v) => set("kind", v)} />
           {info ? (
             <p className="text-data text-muted-foreground sm:col-span-3">
               {Object.entries(info.counts).map(([k, n]) => (k.startsWith("kind.") ? `${labelFor("oa.kind", k.slice(5))}: ${n}` : `${n} ${labelFor("oa.state", k).toLowerCase()}`)).join(" · ")}

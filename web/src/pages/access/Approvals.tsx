@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "@/auth/session";
-import { DataTable, LoadMore, Time, type Column } from "@/components/data";
+import { DataTable, LoadMore, Time, type Column, labelFor } from "@/components/data";
 import { useUrlFilters } from "@/components/filters";
 import { Banner, Denied, EmptyState } from "@/components/feedback";
 import { FormDialog } from "@/components/FormDialog";
@@ -49,7 +49,7 @@ export function Approvals() {
       cell: (a) => (
         <div className="min-w-36">
           <Link to={`/principals/${encodeURIComponent(a.principal.id)}`} className="font-medium text-primary underline-offset-2 hover:underline">{a.principal.name}</Link>
-          <p className="text-caption text-muted-foreground">{a.principal.kind}</p>
+          <p className="text-caption text-muted-foreground">{labelFor("oa.kind", a.principal.kind)}</p>
           <PrincipalMarks p={a.principal} />
         </div>
       ),

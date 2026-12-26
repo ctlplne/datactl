@@ -1,10 +1,11 @@
+import { KindSelect } from "@/components/KindSelect";
 import { Unconfirmed } from "@/components/Unconfirmed";
 import { formatTime } from "@/lib/format";
 import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useState } from "react";
 import { Link, Route, Routes, useParams, useSearchParams } from "react-router-dom";
 import { useSession } from "@/auth/session";
-import { DataTable, LoadMore, TierBadge, Time, type Column } from "@/components/data";
+import { DataTable, LoadMore, TierBadge, Time, type Column, labelFor } from "@/components/data";
 import { Dialog } from "@/components/Dialog";
 import { useUrlFilters } from "@/components/filters";
 import { Banner, Denied, EmptyState, ErrorState, InlineError, NeedsRole, PageSkeleton } from "@/components/feedback";
@@ -58,7 +59,7 @@ function Accounts() {
         </div>
       ),
     },
-    { key: "kind", header: t("pr.col.kind"), hideBelow: "sm", cell: (p) => p.kind },
+    { key: "kind", header: t("pr.col.kind"), hideBelow: "sm", cell: (p) => labelFor("oa.kind", p.kind) },
     { key: "source", header: t("pr.col.source"), hideBelow: "md", cell: (p) => p.source_name },
     { key: "identity", header: t("pr.col.identity"), cell: (p) => (p.identity_name ? p.identity_name : <span className="text-muted-foreground">{t("pr.unlinked")}</span>) },
     { key: "seen", header: t("pr.col.seen"), hideBelow: "lg", cell: (p) => <Time value={p.first_seen} /> },
@@ -68,7 +69,7 @@ function Accounts() {
       <form role="search" className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(e) => e.preventDefault()}>
         <Field label={t("pr.search")}>{(p) => <Input {...p} type="search" value={f.values.q} onChange={(e) => f.set({ q: e.target.value })} />}</Field>
         <Field label={t("pr.filter.source")}>{(p) => <Select {...p} value={f.values.source} onChange={(e) => f.set({ source: e.target.value })}><option value="">{t("filter.all")}</option>{(sources.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}</Field>
-        <Field label={t("pr.filter.kind")}>{(p) => <Input {...p} value={f.values.kind} onChange={(e) => f.set({ kind: e.target.value })} />}</Field>
+        <KindSelect label={t("pr.filter.kind")} value={f.values.kind} onChange={(v) => f.set({ kind: v })} />
         <div className="flex items-end"><Checkbox label={t("pr.filter.ended")} checked={f.values.ended === "true"} onChange={(e) => f.set({ ended: e.target.checked ? "true" : "" })} /></div>
       </form>
       <DataTable rows={list.items} columns={cols} rowKey={(p) => p.id} caption={t("pr.table")} loading={list.isPending} error={list.error} onRetry={() => list.refetch()} empty={<EmptyState title={t("pr.empty")}>{t("pr.emptyBody")}</EmptyState>} footer={list.items.length ? <LoadMore count={list.items.length} hasNext={list.hasNextPage} loading={list.isFetchingNextPage} onMore={() => list.fetchNextPage()} /> : null} />
@@ -99,7 +100,7 @@ function PrincipalPage({ reach }: { reach?: boolean }) {
   const base = `/principals/${encodeURIComponent(id)}`;
   return (
     <div className="grid gap-5">
-      <PageHeader title={p.name} intro={`${p.kind} · ${p.source_name}${p.email ? ` · ${p.email}` : ""}`} crumbs={[{ to: "/principals", label: t("pr.back") }]} actions={<><PrincipalMarks p={{ outside: p.outside, members_unknown: p.members_unknown }} />{p.ended_at ? <Badge>{t("pr.ended")}</Badge> : null}{p.enabled === false ? <Badge tone="caution">{t("pr.disabled")}</Badge> : null}</>} />
+      <PageHeader title={p.name} intro={`${labelFor("oa.kind", p.kind)} · ${p.source_name}${p.email ? ` · ${p.email}` : ""}`} crumbs={[{ to: "/principals", label: t("pr.back") }]} actions={<><PrincipalMarks p={{ outside: p.outside, members_unknown: p.members_unknown }} />{p.ended_at ? <Badge>{t("pr.ended")}</Badge> : null}{p.enabled === false ? <Badge tone="caution">{t("pr.disabled")}</Badge> : null}</>} />
       {canActivity ? <p className="mb-3 flex flex-wrap gap-4"><Link to={`/activity?principal_id=${p.id}`} className="text-primary underline underline-offset-2">{t("ac.link.principal")}</Link>{p.identity_id ? <Link to={`/activity?identity_id=${p.identity_id}`} className="text-primary underline underline-offset-2">{t("ac.link.identity")}</Link> : null}</p> : null}
       <Tabs label={p.name} items={[{ to: base, label: t("pr.tab.detail"), end: true }, { to: `${base}/objects`, label: t("pr.tab.reach") }]} />
       <Card>
