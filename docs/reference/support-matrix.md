@@ -16,6 +16,8 @@ What datactl does with each data source and channel, and what that has been trie
 | S3-compatible storage | verified | real counterpart | MinIO (release of October 2025) |
 | Amazon S3 | implemented | stand-in | Never against AWS. A TLS fake that returns answers shaped like the documentation. |
 | OpenSearch and Elasticsearch | implemented | none | A stand-in written from the vendor documentation. |
+| Amazon DynamoDB | implemented | none | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
+| Apache Kafka | implemented | none | An in-memory broker. The tests against a real broker passed once by hand on an older Apache Kafka image. |
 | Amazon Web Services accounts | implemented | stand-in | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
 | Azure subscriptions | implemented | stand-in | Never against Azure. A stand-in written from the documentation. |
 | Google Cloud projects | implemented | stand-in | Never against Google Cloud. A stand-in written from the documentation. |
@@ -91,6 +93,26 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real Elasticsearch cluster. Snapshot contents. Roles kept in files. |
 | Ledger row | `sources.opensearch` |
 | Read | [opensearch.md](../operators/sources/opensearch.md) |
+
+### Amazon DynamoDB
+
+| | |
+|---|---|
+| Works | Listing, sampled and parallel reads within a capacity share, IAM and resource policy access, stream changes and one reviewed change, against the stand-in. |
+| Partial | Binary values are not read. A full read cannot resume. |
+| Missing or unproven | A real AWS account. |
+| Ledger row | `sources.dynamodb` |
+| Read | [dynamodb.md](../operators/sources/dynamodb.md) |
+
+### Apache Kafka
+
+| | |
+|---|---|
+| Works | Listing, sampled and complete reads without a consumer group, ACLs, SASL users, super users, a cluster without an authorizer, one reviewed change. |
+| Partial | Protobuf fields are named by number. Super users may have to be named in the settings. |
+| Missing or unproven | Other authorizers. Activity. |
+| Ledger row | `sources.kafka` |
+| Read | [kafka.md](../operators/sources/kafka.md) |
 
 ### Amazon Web Services accounts
 
