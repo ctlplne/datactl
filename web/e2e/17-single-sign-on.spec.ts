@@ -272,7 +272,8 @@ test.describe.serial("single sign-on in the console", () => {
       const c = await signedInContext(browser, "admin", { width: size.w, height: size.h });
       const p = await c.newPage();
       await p.goto("/settings/sign-in");
-      await expect(p.getByRole("link", { name: "Sign-in" })).toHaveAttribute("aria-current", "page");
+      await expect(p.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+      await expect(p.getByRole("link", { name: "Sign-in", exact: true })).toHaveAttribute("aria-current", "page");
       for (const theme of ["light", "dark"] as const) {
         await setTheme(p, theme);
         await axeScan(p, `sign-in settings ${size.w} ${theme}`);

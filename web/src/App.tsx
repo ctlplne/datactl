@@ -45,6 +45,9 @@ const InboxPage = page(() => import("@/pages/inbox/Inbox"), "InboxPage");
 const Settings = page(() => import("@/pages/settings/Settings"), "Settings");
 const Evidence = page(() => import("@/pages/evidence/Evidence"), "Evidence");
 const Approvals = page(() => import("@/pages/access/Approvals"), "Approvals");
+const Mail = page(() => import("@/pages/mail/Mail"), "Mail");
+const Ai = page(() => import("@/pages/ai/Ai"), "Ai");
+const Activity = page(() => import("@/pages/activity/Activity"), "Activity");
 const Account = page(() => import("@/pages/account/Account"), "Account");
 
 function Gate() {
@@ -112,6 +115,9 @@ export function App() {
           <Route path="ownership/*" element={<Owners />} />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="settings/*" element={<Settings />} />
+          <Route path="mail/*" element={<Mail />} />
+          <Route path="ai/*" element={<Ai />} />
+          <Route path="activity/*" element={<Activity />} />
           <Route path="evidence/*" element={<Evidence />} />
           <Route path="objects/:id" element={<ToExplore />} />
           <Route path="agents/:id" element={<Navigate to="/gateway/agents" replace />} />

@@ -10,10 +10,13 @@ import { Badge, Button, Card, Checkbox, Field, Input, Select, Textarea } from "@
 import { ApiError, api, type Page, type Schemas } from "@/lib/api";
 import { useGet, useList, useWrite } from "@/lib/query";
 import { t } from "@/i18n";
+import { channelDraft, channelSettings, type ChannelDraft } from "@/lib/channelRoute";
+import { ChannelSettingsFields } from "./ChannelSettingsFields";
 
 type Route = Schemas["GatewayRoute"];
 type Binding = Schemas["PolicyBinding"];
-const protocols: Record<string, string[]> = { model: ["openai", "anthropic", "ollama"], mcp: ["mcp"], file: ["http"] };
+const protocols: Record<string, string[]> = { model: ["openai", "anthropic", "ollama"], mcp: ["mcp"], file: ["http"], app: ["decision"], icap: ["icap"], mail: ["smtp"] };
+const kinds = ["model", "mcp", "file", "app", "icap", "mail"] as const;
 
 const pairs = (s: string, sep: string) => Object.fromEntries(s.split("\n").map((x) => x.trim()).filter(Boolean).map((l) => { const i = l.indexOf(sep); return i < 0 ? [l, ""] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));
 const unpairs = (o: Record<string, string> | undefined, sep: string) => Object.entries(o ?? {}).map(([k, v]) => `${k} ${sep} ${v}`).join("\n");
@@ -92,6 +95,7 @@ function RouteForm({ route, destinations, onClose }: { route?: Route; destinatio
   const [models, setModels] = useState((s?.models ?? []).join("\n"));
   const [tools, setTools] = useState(unpairs(s?.tools, "="));
   const [bindings, setBindings] = useState<BindingDraft[]>((s?.bindings ?? []).map((b) => ({ tool: b.tool, argument: b.argument, resource_type: b.resource_type, write: !!b.write, fields: unpairs(b.fields, "=") })));
+  const [channel, setChannel] = useState<ChannelDraft>(() => channelDraft(s?.channel));
   const [version, setVersion] = useState(route?.version);
   const [tried, setTried] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -104,6 +108,7 @@ function RouteForm({ route, destinations, onClose }: { route?: Route; destinatio
         stream: (stream || undefined) as "window" | "hold" | undefined,
         models: models.split("\n").map((x) => x.trim()).filter(Boolean),
         tools: tools.trim() ? pairs(tools, "=") : undefined,
+        channel: channelSettings(kind, channel),
         bindings: bindings.map<Binding>((b) => ({ tool: b.tool.trim(), argument: b.argument.trim(), resource_type: b.resource_type.trim(), write: b.write || undefined, fields: b.fields.trim() ? pairs(b.fields, "=") : undefined })),
       };
       const body = { name: name.trim(), kind, protocol, upstream: upstream.trim(), destination_id: destination, credential: credential.trim(), enabled, settings, version };
@@ -142,7 +147,7 @@ function RouteForm({ route, destinations, onClose }: { route?: Route; destinatio
           <Field label={t("routes.form.kind")}>
             {(p) => (
               <Select {...p} value={kind} onChange={(e) => setKindAndProtocol(e.target.value as typeof kind)}>
-                {(["model", "mcp", "file"] as const).map((k) => <option key={k} value={k}>{t(`routes.form.kind.${k}`)}</option>)}
+                {kinds.map((k) => <option key={k} value={k}>{t(`routes.form.kind.${k}`)}</option>)}
               </Select>
             )}
           </Field>
@@ -154,12 +159,13 @@ function RouteForm({ route, destinations, onClose }: { route?: Route; destinatio
             )}
           </Field>
         </div>
-        <Field label={t("routes.form.upstream")} hint={t("routes.form.upstreamHint")} error={tried && !upstream.trim() ? t("field.required") : undefined}>
-          {(p) => <Input {...p} className="ui-input font-mono" value={upstream} onChange={(e) => setUpstream(e.target.value)} placeholder="https://api.example.com/v1" />}
+        <Field label={t("routes.form.upstream")} hint={t(kind === "app" || kind === "icap" || kind === "mail" ? `routes.form.upstreamHint.${kind}` : "routes.form.upstreamHint")} error={tried && !upstream.trim() ? t("field.required") : undefined}>
+          {(p) => <Input {...p} className="ui-input font-mono" value={upstream} onChange={(e) => setUpstream(e.target.value)} placeholder={kind === "mail" ? "smtp://next-hop.example.com:25" : "https://api.example.com/v1"} />}
         </Field>
         <Field label={t("routes.form.credential")} hint={t("routes.form.credentialHint")} optional>
           {(p) => <Input {...p} className="ui-input font-mono" value={credential} onChange={(e) => setCredential(e.target.value)} placeholder="env:UPSTREAM_API_KEY" autoComplete="off" />}
         </Field>
+        {kind === "app" || kind === "icap" || kind === "mail" ? <ChannelSettingsFields kind={kind} draft={channel} set={(p) => setChannel({ ...channel, ...p })} destinations={destinations} /> : null}
         <Checkbox label={t("routes.form.enabled")} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <details className="rounded-panel border border-border p-4">
           <summary className="cursor-pointer text-body font-semibold">{t("routes.form.advanced")}</summary>

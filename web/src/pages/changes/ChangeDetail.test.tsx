@@ -67,4 +67,16 @@ describe("a change", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
   });
+
+  it("lets a plan with unread permissions be approved only after the approver has said so", async () => {
+    const c = change();
+    setup({ ...c, plan: { ...c.plan, impact: { ...c.plan.impact, unconfirmed: true } } }, ["changes.read", "changes.approve"]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    const d = await screen.findByRole("dialog");
+    await user.type(within(d).getByLabelText("Your note"), "Fine");
+    expect(within(d).getByRole("button", { name: "Approve" })).toBeDisabled();
+    await user.click(within(d).getByRole("checkbox", { name: /more or fewer people may lose access/ }));
+    expect(within(d).getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
 });

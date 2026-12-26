@@ -65,6 +65,7 @@ export function ObjectDetail() {
       ) : o.state_note ? (
         <Banner tone="info">{o.state_note}</Banner>
       ) : null}
+      {o.reason === "masked_columns" ? <Banner tone="caution" title={t("uc.masked")}><p>{t("uc.maskedBody")}</p></Banner> : null}
       {o.removed_at ? <Banner tone="caution">{t("object.removedNote", { when: new Date(o.removed_at).toLocaleString() })}</Banner> : null}
       <Card>
         <CardHeader title={t("object.summary")} />
@@ -88,6 +89,7 @@ export function ObjectDetail() {
           />
         </CardBody>
       </Card>
+      {can("activity.read") ? <p><Link to={`/activity?object_id=${o.id}`} className="text-primary underline underline-offset-2">{t("ac.link.object")}</Link></p> : null}
       <ResponsiblePeople type="object" id={o.id} name={o.path} />
       <CasesAbout refId={o.id} kind="object" />
       <Card>

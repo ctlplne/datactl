@@ -59,7 +59,7 @@ for (const size of sizes) {
           const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
           for (const v of result.violations) axe.push(`${sc.name} at ${size.w} (${theme}): ${v.id} ${v.help}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
         }
-        await page.screenshot({ path: path.join(out, `${sc.name}-${size.w}-${theme}.png`), fullPage: true });
+        await page.screenshot({ path: path.join(out, `${sc.name}-${size.w}-${theme}.png`), fullPage: true, timeout: 120_000 });
       }
     }
     for (const c of Object.values(ctxs)) await c.close();

@@ -8,7 +8,7 @@ import { Dialog } from "@/components/Dialog";
 import { Banner, Denied, ErrorState, InlineError, NeedsRole, PageSkeleton } from "@/components/feedback";
 import { PageHeader } from "@/components/page";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, CardBody, CardHeader, Field, Mono, ScrollRegion, Textarea } from "@/components/ui";
+import { Checkbox, Badge, Button, Card, CardBody, CardHeader, Field, Mono, ScrollRegion, Textarea } from "@/components/ui";
 import { ApiError, api, type Schemas } from "@/lib/api";
 import { relative } from "@/lib/format";
 import { useGet } from "@/lib/query";
@@ -121,6 +121,7 @@ export function ChangeDetail() {
               {plan.impact?.losses.length ? (
                 <ul className="list-disc pl-5 text-data">{plan.impact.losses.map((l, i) => <li key={i}>{t("chg.plan.loss", { who: l.principal.name, path: l.path, before: l.before, after: l.after })} <PrincipalMarks p={l.principal} /></li>)}</ul>
               ) : <p className="text-data text-muted-foreground">{t("chg.plan.losesNone")}</p>}
+              {plan.impact?.unconfirmed ? <Banner tone="caution">{t("uc.plan")}</Banner> : null}
               {plan.impact && !plan.impact.complete ? <p className="text-data text-caution">{t("chg.plan.losesIncomplete")}</p> : null}
             </div>
             <div>
@@ -164,6 +165,7 @@ export function ChangeDetail() {
               <p>{t("chg.observed.ended", { n: c.observed.ended })}</p>
               <p>{t("chg.observed.kept", { n: c.observed.kept })}</p>
               {c.observed.goal_state ? <p>{t("chg.observed.goal", { state: c.observed.goal_state })}</p> : null}
+              {c.observed.unconfirmed?.length ? <div><p className="font-medium text-caution">{t("uc.observed")}</p><ul className="list-disc pl-5">{c.observed.unconfirmed.map((x) => <li key={x}>{x}</li>)}</ul></div> : null}
               {c.observed.lost.length ? <div><p className="font-medium text-destructive">{t("chg.observed.lost")}</p><ul className="list-disc pl-5">{c.observed.lost.map((x) => <li key={x}>{x}</li>)}</ul></div> : null}
               {c.observed.still_there.length ? <div><p className="font-medium text-destructive">{t("chg.observed.still")}</p><ul className="list-disc pl-5">{c.observed.still_there.map((x) => <li key={x}>{x}</li>)}</ul></div> : null}
             </div>
@@ -199,6 +201,8 @@ function ActionDialog({ change, kind, onClose, onDone }: { change: Change; kind:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const needsText = kind !== "execute";
+  const unconfirmed = kind === "approve" && !!change.plan?.impact?.unconfirmed;
+  const [accepted, setAccepted] = useState(false);
   const base = `/api/v1/changes/${change.id}`;
   const title = kind === "approve" ? t("chg.act.approve.title") : kind === "refuse" ? t("chg.act.refuse.title") : t(`chg.act.${kind}.title` as "chg.act.cancel.title");
   const body = kind === "approve" ? t("chg.act.approve.body") : kind === "refuse" ? t("chg.act.refuse.body") : t(`chg.act.${kind}.body` as "chg.act.cancel.body");
@@ -232,11 +236,12 @@ function ActionDialog({ change, kind, onClose, onDone }: { change: Change; kind:
   };
   const mapped = changeError(err);
   return (
-    <Dialog open onClose={onClose} wide title={title} footer={<><Button onClick={onClose}>{t("action.cancel")}</Button><Button variant={kind === "approve" || kind === "execute" ? "primary" : "secondary"} loading={busy} disabled={(needsText && reason.trim().length < 3) || !!mapped} onClick={submit}>{kind === "execute" && change.state === "paused" ? t("chg.act.continue") : t(`chg.act.${kind === "reverse" ? "reverse" : kind}` as "chg.act.cancel")}</Button></>}>
+    <Dialog open onClose={onClose} wide title={title} footer={<><Button onClick={onClose}>{t("action.cancel")}</Button><Button variant={kind === "approve" || kind === "execute" ? "primary" : "secondary"} loading={busy} disabled={(unconfirmed && !accepted) || (needsText && reason.trim().length < 3) || !!mapped} onClick={submit}>{kind === "execute" && change.state === "paused" ? t("chg.act.continue") : t(`chg.act.${kind === "reverse" ? "reverse" : kind}` as "chg.act.cancel")}</Button></>}>
       <div className="grid gap-4">
         <p className="text-body">{body}</p>
         {kind === "approve" || kind === "refuse" ? <p className="text-caption text-muted-foreground">{t("chg.act.digest")} <Mono>{change.digest}</Mono></p> : null}
         {needsText ? <Field label={kind === "approve" || kind === "refuse" ? t("chg.act.note") : t("chg.act.reason")} hint={t(kind === "approve" || kind === "refuse" ? "chg.act.noteHint" : "chg.act.reasonHint")}>{(p) => <Textarea {...p} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />}</Field> : null}
+        {unconfirmed ? <><Banner tone="caution">{t("uc.plan")}</Banner><Checkbox label={t("uc.accept")} checked={accepted} onChange={(e) => setAccepted(e.target.checked)} /></> : null}
         {mapped ? (
           <Banner tone="bad" actions={mapped.reload ? <Button onClick={() => { onClose(); onDone(); }}>{t("chg.err.reload")}</Button> : undefined}><p>{mapped.text}</p></Banner>
         ) : <InlineError error={err} />}

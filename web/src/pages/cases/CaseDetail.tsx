@@ -254,6 +254,7 @@ export function CaseDetail() {
         </CardBody>
       </Card>
 
+      {can("activity.read") && (c.facts.principal_id || c.source_id) ? <p><Link to={c.facts.principal_id ? `/activity?principal_id=${c.facts.principal_id}` : `/activity?source_id=${c.source_id}`} className="text-primary underline underline-offset-2">{t("ac.link.case")}</Link></p> : null}
       <AskedCard c={c} />
 
       <Card>

@@ -21,8 +21,11 @@ import { notify } from "./en/notify";
 import { evidence } from "./en/evidence";
 import { backup } from "./en/backup";
 import { leaving } from "./en/leaving";
+import { mail } from "./en/mail";
+import { ai } from "./en/ai";
+import { activity } from "./en/activity";
 
-export const en = { ...common, ...durations, ...auth, ...home, ...sources, ...explorer, ...policies, ...gateway, ...classification, ...people, ...account, ...audit, ...access, ...sso, ...cases, ...owners, ...notify, ...evidence, ...backup, ...leaving } as const;
+export const en = { ...common, ...durations, ...auth, ...home, ...sources, ...explorer, ...policies, ...gateway, ...classification, ...people, ...account, ...audit, ...access, ...sso, ...cases, ...owners, ...notify, ...evidence, ...backup, ...leaving, ...mail, ...ai, ...activity } as const;
 
 export type MessageKey = keyof typeof en;
 type PluralBase<K> = K extends `${infer B}_one` ? B : never;

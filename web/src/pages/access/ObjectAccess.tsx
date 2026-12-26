@@ -1,3 +1,4 @@
+import { Unconfirmed } from "@/components/Unconfirmed";
 import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -64,6 +65,7 @@ export function ObjectAccess({ objectId }: { objectId: string }) {
     <div className="grid gap-4">
       <p className="max-w-3xl text-body text-muted-foreground">{t("oa.intro")}</p>
       {info?.collected_at ? <p className="text-data text-muted-foreground">{t("oa.asOf", { when: new Date(info.collected_at).toLocaleString() })}</p> : null}
+      <Unconfirmed since={info?.unconfirmed_since} />
       {info?.everybody ? <Banner tone="bad">{t("oa.everybody")}</Banner> : null}
       {info && !info.collected_at && info.items.length === 0 ? <Banner tone="caution">{t("oa.notRead")}</Banner> : null}
       {info?.limits.length ? (
@@ -164,6 +166,7 @@ export function AccessExplanation() {
   return (
     <div className="grid gap-5">
       <PageHeader title={t("ex.title", { who, path: e.path })} intro={e.summary} crumbs={[{ to: `/explore/objects/${id}?tab=access`, label: t("ex.back") }]} actions={<AccessState state={e.state} />} />
+      <Unconfirmed since={e.unconfirmed_since} />
       <PrincipalMarks p={e.principal} explain />
       <Card>
         <CardHeader title={t("ex.paths")} description={t(`oa.action.${action as "read"}`)} />

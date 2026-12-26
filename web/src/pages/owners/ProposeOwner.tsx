@@ -10,7 +10,7 @@ import { invalidatePrefix, useGet } from "@/lib/query";
 import { t } from "@/i18n";
 
 const roles = ["owner", "deputy", "custodian", "responder"] as const;
-export type TargetType = "source" | "object" | "agent" | "destination";
+export type TargetType = "source" | "object" | "agent" | "destination" | "ai";
 
 /** Asks a person to answer for a target. Suggestions come from evidence at the source, each with its reason. */
 export function ProposeOwnerDialog({ target, onClose, role: first = "owner" }: { target: { type: TargetType; id: string; name: string }; onClose: () => void; role?: (typeof roles)[number] }) {

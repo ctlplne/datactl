@@ -116,7 +116,7 @@ export function FindingDetail() {
                   { term: t("finding.evidence.matches"), detail: formatNumber(f.occurrences) },
                   { term: t("finding.evidence.distinct"), detail: f.distinct !== undefined ? `${formatNumber(f.distinct)} (${f.distinct_exact ? t("finding.evidence.distinctExact") : t("finding.evidence.distinctApprox")})` : "" },
                   { term: t("finding.evidence.inspection"), detail: <><StatusBadge status={f.inspection} prefix="inspection" /> <span className="text-data text-muted-foreground">{labelFor("inspection.help", f.inspection)}</span></> },
-                  { term: t("finding.evidence.dataState"), detail: f.data_state },
+                  { term: t("finding.evidence.dataState"), detail: <DataStateWords state={f.data_state} signals={f.contrary ?? []} /> },
                 ]}
               />
             </CardBody>
@@ -299,5 +299,17 @@ function ReviewPanel({ f, onDone }: { f: Finding; onDone: () => void }) {
         ) : null}
       </CardBody>
     </Card>
+  );
+}
+
+/** "unattributed" is a finding that is not tied to a person; say which of the two reasons applies. */
+function DataStateWords({ state, signals }: { state: string; signals: Schemas["FindingSignal"][] }) {
+  const words = labelFor("ds", state);
+  const why = state === "unattributed" ? signals.find((x) => x.kind === "organisation" || x.kind === "untied") : undefined;
+  return (
+    <span>
+      {words}
+      {why ? <span className="block text-caption text-muted-foreground">{t(`ds.why.${why.kind as "organisation"}`)}</span> : null}
+    </span>
   );
 }

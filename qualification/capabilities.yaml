@@ -2435,6 +2435,7 @@ capabilities:
     status: implemented
     evidence: stand_in
     surfaces:
+      console: [/activity/feeds]
       api: [list-activity-feeds, create-activity-feed, update-activity-feed, delete-activity-feed, collect-activity, list-activity-gaps, push-activity]
       docs: [docs/operators/activity.md, docs/operators/sources/postgresql.md, docs/operators/sources/mysql.md, docs/operators/sources/s3.md]
     proof:
@@ -2472,6 +2473,7 @@ capabilities:
     status: implemented
     evidence: stand_in
     surfaces:
+      console: [/activity/alerts, /activity/settings]
       api: [list-activity-alerts, get-activity-baseline, get-activity-settings, set-activity-settings, list-activity-windows, create-activity-window, delete-activity-window]
       docs: [docs/operators/activity.md, docs/operators/cases.md]
     proof:
@@ -2492,6 +2494,7 @@ capabilities:
     status: implemented
     evidence: stand_in
     surfaces:
+      console: [/activity]
       api: [list-gateway-transfers]
       docs: [docs/operators/activity.md]
     proof:
@@ -2782,6 +2785,7 @@ capabilities:
     evidence: stand_in
     counterpart: "MCP servers, vLLM, LiteLLM and Ollama"
     surfaces:
+      console: [/ai, "/ai/:id", /ai/discovery]
       api: [list-ai-assets, get-ai-asset, register-ai-asset, update-ai-asset, get-ai-asset-reach, import-ai-assets, list-ai-discovery-sources, create-ai-discovery-source, update-ai-discovery-source, delete-ai-discovery-source, run-ai-discovery-source]
       docs: [docs/operators/ai-inventory.md, docs/architecture/decisions/0013-ai-inventory.md]
     proof:
@@ -2815,6 +2819,7 @@ capabilities:
     evidence: stand_in
     counterpart: "a gateway with an MCP server"
     surfaces:
+      console: [/ai/reviews, /ai/gaps]
       api: [set-ai-asset-status, approve-ai-asset, get-ai-reconciliation, merge-ai-assets, keep-ai-assets-apart, list-ai-reviews, decide-ai-review]
       docs: [docs/operators/ai-inventory.md, docs/operators/cases.md]
     proof:
@@ -3148,6 +3153,7 @@ capabilities:
     evidence: real
     counterpart: "Postfix"
     surfaces:
+      console: [/mail, "/mail/:id"]
       api: [list-mail-holds, get-mail-hold, release-mail-hold, refuse-mail-hold, gateway-mail-sync]
       cli: ["datactl gateway"]
       docs: [docs/operators/channels/mail.md]

@@ -18,6 +18,7 @@ export function CoverageChips({ counts }: { counts?: Schemas["ObjectCounts"] }) 
   const chips: { key: string; text: string; tone: "good" | "caution" | "bad" | "neutral" }[] = [];
   if (c.complete) chips.push({ key: "i", text: t("coverage.inspected", { n: formatNumber(c.complete) }), tone: "good" });
   if (c.sampled) chips.push({ key: "s", text: t("coverage.sampled", { n: formatNumber(c.sampled) }), tone: "caution" });
+  if (c.partial) chips.push({ key: "p", text: t("coverage.partial", { n: formatNumber(c.partial) }), tone: "caution" });
   if (unreadable) chips.push({ key: "u", text: t("coverage.unreadable", { n: formatNumber(unreadable) }), tone: "bad" });
   if (c.encrypted) chips.push({ key: "e", text: t("coverage.encrypted", { n: formatNumber(c.encrypted) }), tone: "bad" });
   if (c.unsupported) chips.push({ key: "n", text: t("coverage.unsupported", { n: formatNumber(c.unsupported) }), tone: "bad" });
@@ -53,6 +54,7 @@ export function ScanCounts({ counts }: { counts: Record<string, unknown> }) {
     [t("scan.count.bytes"), num("bytes_read") !== undefined ? formatBytes(num("bytes_read")) : undefined],
     [t("scan.count.principals"), fmt(num("principals"))],
     [t("scan.count.grants"), fmt(num("grants"))],
+    [t("scan.count.accessGaps"), counts.access_gaps ? fmt(num("access_gaps")) : undefined],
     [t("scan.count.held"), counts.held ? fmt(num("held")) : undefined],
     [t("scan.count.dangling"), counts.dangling_access ? fmt(num("dangling_access")) : undefined],
   ];
@@ -61,6 +63,7 @@ export function ScanCounts({ counts }: { counts: Record<string, unknown> }) {
   if (!shown.length && !gap) return null;
   return (
     <div className="grid gap-3">
+    {num("access_gaps") ? <Banner tone="caution" title={t("uc.title")}><p>{t("uc.scan", { n: formatNumber(num("access_gaps") ?? 0) })}</p></Banner> : null}
     {gap ? <Banner tone="caution" title={t("scan.accessGap")}><p>{t("scan.accessGapBody", { detail: gap })}</p></Banner> : null}
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
       {shown.map(([k, v]) => (

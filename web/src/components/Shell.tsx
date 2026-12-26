@@ -1,5 +1,5 @@
 
-import { Boxes, ClipboardList, FileCheck2, GitPullRequest, Home, KeyRound, Lock, LogOut, Menu, Network, ScrollText, Search, Settings, ShieldCheck, Tags, UserCheck, Users, X, UserRound } from "lucide-react";
+import { Activity as ActivityIcon, Bot, Boxes, ClipboardList, FileCheck2, GitPullRequest, Home, KeyRound, Lock, LogOut, Mail, Menu, Network, ScrollText, Search, Settings, ShieldCheck, Tags, UserCheck, Users, X, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -30,6 +30,9 @@ export const navItems: NavItem[] = [
   { to: "/principals", label: t("nav.access"), icon: KeyRound, needs: ["access.read"] },
   { to: "/cases", label: t("nav.cases"), icon: ClipboardList, needs: [] },
   { to: "/ownership", label: t("nav.ownership"), icon: UserCheck, needs: [] },
+  { to: "/ai", label: t("nav.ai"), icon: Bot, needs: ["ai.read"] },
+  { to: "/activity", label: t("nav.activity"), icon: ActivityIcon, needs: ["activity.read"] },
+  { to: "/mail", label: t("nav.mail"), icon: Mail, needs: ["mail.read"] },
   { to: "/changes", label: t("nav.changes"), icon: GitPullRequest, needs: ["changes.read"] },
   { to: "/policies", label: t("nav.policies"), icon: ShieldCheck, needs: ["policies.read"] },
   { to: "/gateway", label: t("nav.gateway"), icon: Network, needs: ["policies.read", "agents.read", "decisions.read"] },

@@ -1,3 +1,5 @@
+import { Unconfirmed } from "@/components/Unconfirmed";
+import { formatTime } from "@/lib/format";
 import { PrincipalMarks } from "@/components/PrincipalMarks";
 import { useState } from "react";
 import { Link, Route, Routes, useParams, useSearchParams } from "react-router-dom";
@@ -88,6 +90,7 @@ function Identities() {
 function PrincipalPage({ reach }: { reach?: boolean }) {
   const { id = "" } = useParams();
   const { can } = useSession();
+  const canActivity = useSession().can("activity.read");
   const q = useGet<Schemas["PrincipalDetail"]>(`/api/v1/principals/${encodeURIComponent(id)}`);
   const [linking, setLinking] = useState(false);
   if (q.isPending) return <PageSkeleton />;
@@ -97,6 +100,7 @@ function PrincipalPage({ reach }: { reach?: boolean }) {
   return (
     <div className="grid gap-5">
       <PageHeader title={p.name} intro={`${p.kind} · ${p.source_name}${p.email ? ` · ${p.email}` : ""}`} crumbs={[{ to: "/principals", label: t("pr.back") }]} actions={<><PrincipalMarks p={{ outside: p.outside, members_unknown: p.members_unknown }} />{p.ended_at ? <Badge>{t("pr.ended")}</Badge> : null}{p.enabled === false ? <Badge tone="caution">{t("pr.disabled")}</Badge> : null}</>} />
+      {canActivity ? <p className="mb-3 flex flex-wrap gap-4"><Link to={`/activity?principal_id=${p.id}`} className="text-primary underline underline-offset-2">{t("ac.link.principal")}</Link>{p.identity_id ? <Link to={`/activity?identity_id=${p.identity_id}`} className="text-primary underline underline-offset-2">{t("ac.link.identity")}</Link> : null}</p> : null}
       <Tabs label={p.name} items={[{ to: base, label: t("pr.tab.detail"), end: true }, { to: `${base}/objects`, label: t("pr.tab.reach") }]} />
       <Card>
         <CardHeader title={t("pr.identity")} actions={can("ownership.manage") ? <Button size="sm" onClick={() => setLinking(true)}>{p.identity_id ? t("pr.identity.change") : t("pr.identity.link")}</Button> : <NeedsRole permission="ownership.manage" />} />
@@ -133,6 +137,7 @@ function Memberships({ p }: { p: Schemas["PrincipalDetail"] }) {
   return (
     <Card>
       <CardBody className="grid gap-5 md:grid-cols-2">
+        {p.members_unconfirmed_since ? <div className="md:col-span-2"><Unconfirmed since={p.members_unconfirmed_since} /></div> : null}
         <div>
           <StepList title={t("pr.memberOf")} empty={t("pr.noneMemberOf")} items={p.member_of} who="group" />
           {p.more_groups ? <p className="text-caption text-muted-foreground">{t("pr.more", { n: p.more_groups })}</p> : null}
@@ -157,7 +162,7 @@ function Reach({ id }: { id: string }) {
     { key: "o", header: t("pr.reach.col.object"), sticky: true, cell: (r) => <div className="min-w-40"><Link to={`/explore/objects/${r.object_id}/access/${encodeURIComponent(id)}?action=${action}`} className="font-medium break-all text-primary underline-offset-2 hover:underline">{r.path}</Link><p className="text-caption text-muted-foreground">{r.kind}</p></div> },
     { key: "tier", header: t("pr.reach.col.tier"), cell: (r) => <TierBadge tier={r.tier} /> },
     { key: "state", header: t("pr.reach.col.state"), cell: (r) => <AccessState state={r.state} /> },
-    { key: "why", header: t("pr.reach.col.why"), hideBelow: "md", cell: (r) => <div className="max-w-md">{r.summary}{r.columns?.length ? <p className="text-caption text-muted-foreground">{r.columns.join(", ")}</p> : null}</div> },
+    { key: "why", header: t("pr.reach.col.why"), hideBelow: "md", cell: (r) => <div className="max-w-md">{r.summary}{r.columns?.length ? <p className="text-caption text-muted-foreground">{r.columns.join(", ")}</p> : null}{r.unconfirmed_since ? <p className="text-caption text-caution">{t("uc.row", { since: formatTime(r.unconfirmed_since) })}</p> : null}</div> },
   ];
   return (
     <Card>

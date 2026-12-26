@@ -229,6 +229,8 @@ export const sources = {
   "scan.state.queued": "Waiting for a worker",
   "scan.state.running": "Reading",
   "scan.state.succeeded": "Finished",
+  "coverage.partial": "{n} partly inspected",
+  "scan.count.accessGaps": "Places with unread permissions",
   "scan.state.partial": "Finished, but some things could not be read",
   "scan.state.failed": "Failed",
   "scan.state.cancelled": "Cancelled",
