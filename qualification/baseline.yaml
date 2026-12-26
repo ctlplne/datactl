@@ -1,5 +1,5 @@
-baseline_version: "2026-12-25"
-generated_on: "2026-12-25"
+baseline_version: "2026-12-26"
+generated_on: "2026-12-26"
 competitor: Cyera
 sources:
   - id: S001
@@ -296,6 +296,154 @@ sources:
     retrieved_on: "2026-12-25"
     published_on: null
     fetch_status: partial
+  # Sources added on 2026-12-26. Keep the retrieval history above intact.
+  - id: S043
+    url: "https://www.cyera.com/blog/your-llm-logs-are-sensitive-data-treat-them-like-it"
+    title: "LLM logs as a data class and session history"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-12-23"
+    fetch_status: ok
+  - id: S044
+    url: "https://www.cyera.com/blog/cyera-agent-guardian-databricks-visibility-and-governance-for-enterprise-ai-agents"
+    title: "Agent Guardian for Databricks"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-12-14"
+    fetch_status: ok
+  - id: S045
+    url: "https://www.databricks.com/blog/building-open-ecosystem-ai-governance-unity-ai-gateway"
+    title: "Databricks Unity Gateway partner ecosystem"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-06-17"
+    fetch_status: ok
+  - id: S046
+    url: "https://www.cyera.com/blog/microsoft-365-copilot-oversharing-which-permissions-should-you-review-first"
+    title: "Microsoft 365 Copilot readiness and label correction"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-12-11"
+    fetch_status: ok
+  - id: S047
+    url: "https://www.cyera.com/blog/cyera-decisions-api-llm-judgement-at-classifier-speed"
+    title: "Agent Guardian decision models and enforcement routes"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-12-07"
+    fetch_status: ok
+  - id: S048
+    url: "https://www.cyera.com/latest-releases/amazon-bedrock-agentcore-coverage"
+    title: "Bedrock AgentCore coverage"
+    type: vendor_docs
+    retrieved_on: "2026-12-26"
+    published_on: "2026-11-30"
+    fetch_status: ok
+  - id: S049
+    url: "https://www.cyera.com/press-releases/cyera-signs-strategic-collaboration-agreement-with-aws-to-help-enterprises-secure-data-identities-and-agents"
+    title: "Cyera and AWS collaboration on agent governance"
+    type: vendor_press
+    retrieved_on: "2026-12-26"
+    published_on: "2026-11-30"
+    fetch_status: ok
+  - id: S050
+    url: "https://www.cyera.com/platform/endpoint"
+    title: "Cyera Endpoint channels and device management"
+    type: vendor_page
+    retrieved_on: "2026-12-26"
+    published_on: null
+    fetch_status: ok
+  - id: S051
+    url: "https://www.cyera.com/platform/access-trail"
+    title: "Access Trail retention and historical use"
+    type: vendor_page
+    retrieved_on: "2026-12-26"
+    published_on: null
+    fetch_status: ok
+  - id: S052
+    url: "https://learn.microsoft.com/en-us/azure/sentinel/data-connectors-reference"
+    title: "Microsoft Sentinel connector reference, Cyera DSPM section"
+    type: vendor_docs
+    retrieved_on: "2026-12-26"
+    published_on: null
+    fetch_status: ok
+  - id: S053
+    url: "https://www.cyera.com/platform/dsr"
+    title: "Data subject request automation"
+    type: vendor_page
+    retrieved_on: "2026-12-26"
+    published_on: null
+    fetch_status: ok
+  - id: S054
+    url: "https://www.cyera.com/blog/a-new-era-for-data-privacy-introducing-data-subject-request-dsr-automation"
+    title: "Data subject request types and delivery"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2025-09-17"
+    fetch_status: ok
+  - id: S055
+    url: "https://www.cyera.com/pricing"
+    title: "DSPM and DLP plans and optional modules"
+    type: vendor_page
+    retrieved_on: "2026-12-26"
+    published_on: null
+    fetch_status: ok
+  - id: S056
+    url: "https://www.cyera.com/blog/introducing-cy-agents-protect-at-the-speed-of-ai-with-agents-that-know-what-matters-to-your-business"
+    title: "Cy Agents memory, historical review and managed inference"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-11-09"
+    fetch_status: ok
+  - id: S057
+    url: "https://www.cyera.com/latest-releases/projects"
+    title: "Project scope in a shared tenant"
+    type: vendor_docs
+    retrieved_on: "2026-12-26"
+    published_on: "2026-08-07"
+    fetch_status: ok
+  - id: S058
+    url: "https://www.cyera.com/blog/cyera-snowflake-move-at-the-speed-of-ai"
+    title: "Snowflake Access Governance, Cortex AI and Cortex Analyst"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-06-02"
+    fetch_status: ok
+  - id: S059
+    url: "https://www.cyera.com/blog/datasecai-2025-roundup-cyera-connects-data-identity-and-access-to-secure-the-agentic-era"
+    title: "DataSecAI 2025 roundup and AI Protect availability"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2025-11-12"
+    fetch_status: ok
+  - id: S060
+    url: "https://www.cyera.com/press-releases/cyera-introduces-access-trail-to-uncover-details-behind-every-data-touchpoint-across-humans-and-ai"
+    title: "Access Trail announcement and AI Protect availability"
+    type: vendor_press
+    retrieved_on: "2026-12-26"
+    published_on: "2025-11-12"
+    fetch_status: ok
+  - id: S061
+    url: "https://www.cyera.com/blog/detect-and-block-sensitive-prompts-through-claudes-inference-hooks-with-cyera-agent-guardian"
+    title: "Agent Guardian prompt checks using Claude inference hooks"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-08-05"
+    fetch_status: ok
+  - id: S062
+    url: "https://platform.claude.com/docs/en/manage-claude/inference-hooks"
+    title: "Anthropic inference hook scope, rollout and failure behavior"
+    type: vendor_docs
+    retrieved_on: "2026-12-26"
+    published_on: null
+    fetch_status: ok
+  - id: S063
+    url: "https://www.cyera.com/blog/cyera-microsoft-agent-365-bridge-the-gap-between-agent-behavior-and-data-access"
+    title: "Agent Guardian risk signals in Microsoft Agent 365"
+    type: vendor_blog
+    retrieved_on: "2026-12-26"
+    published_on: "2026-08-04"
+    fetch_status: ok
 families:
   - id: P01
     name: "Platform"
@@ -7576,3 +7724,1186 @@ outcomes:
     decision: pending
     applicability: required
     notes: null
+
+  # 2026-12-26. Test each route separately, including those that refine earlier rows.
+  # Capability references point to related work. Only execution evidence can support a decision.
+  - id: P01.PLATFORM.project.identity.read
+    family: P01
+    provider: platform
+    operation: read
+    outcome: "A team member sees only the identities within an assigned project."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Projects can limit identity visibility within one tenant."
+      sources: [S057]
+      entitlement: "Projects in a shared Cyera tenant"
+      implementation: native
+      limitations: "Cross-project identity matching rules are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [tenancy.isolation]
+    decision: pending
+    applicability: required
+    notes: "Compare two project accounts and a central administrator against a known roster."
+  - id: P01.PLATFORM.project.alert.read
+    family: P01
+    provider: platform
+    operation: read
+    outcome: "An analyst sees only the alerts assigned to the project."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Project scope filters alerts for delegated teams."
+      sources: [S057]
+      entitlement: "Projects in a shared Cyera tenant"
+      implementation: native
+      limitations: "Scope inheritance and reassignment timing are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [tenancy.isolation, cases.incident]
+    decision: pending
+    applicability: required
+    notes: "Move a test alert between projects and check both queues."
+  - id: P01.PLATFORM.project.api.govern
+    family: P01
+    provider: platform
+    operation: govern
+    outcome: "An administrator restricts API access to one project."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera lists project scope for API access."
+      sources: [S057]
+      entitlement: "Projects in a shared Cyera tenant"
+      implementation: native
+      limitations: "The release note does not enumerate covered operations."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [tenancy.isolation, admin.services]
+    decision: pending
+    applicability: required
+    notes: "Check listings, item reads and exports before and after scope changes."
+  - id: P01.SERVICENOW.cmdb.classification.export
+    family: P01
+    provider: servicenow
+    operation: integrate
+    outcome: "A CMDB steward sees data classifications on the corresponding asset."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The catalog describes sending classification context to ServiceNow CMDB."
+      sources: [S002]
+      entitlement: "Cyera and ServiceNow CMDB integration"
+      implementation: unknown
+      limitations: "Field mappings and freshness are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.catalog.business_apps]
+    decision: pending
+    applicability: required
+    notes: "Compare the independent CMDB record before and after a classification change."
+  - id: P01.SERVICENOW.cmdb.owner.import
+    family: P01
+    provider: servicenow
+    operation: integrate
+    outcome: "A data steward can see an ownership change received from a CMDB asset."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The catalog describes syncing asset ownership back to Cyera."
+      sources: [S002]
+      entitlement: "Cyera and ServiceNow CMDB integration"
+      implementation: unknown
+      limitations: "Conflict handling is unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.catalog.business_apps, ownership.accept]
+    decision: pending
+    applicability: required
+    notes: "Change the CMDB owner and inspect the resulting ownership evidence and review state."
+  - id: P02.PLATFORM.llm_log.discover
+    family: P02
+    provider: platform
+    operation: discover
+    outcome: "An analyst finds newly added stores containing model interaction logs."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Continuous discovery includes model logs, traces and transcripts."
+      sources: [S043]
+      entitlement: "Cyera discovery and classification"
+      implementation: native
+      limitations: "Supported storage products and discovery intervals are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.inventory, classify.parse]
+    decision: pending
+    applicability: required
+    notes: "Add an approved synthetic trace store after the baseline scan and measure discovery lag."
+  - id: P02.PLATFORM.llm_log.classify
+    family: P02
+    provider: platform
+    operation: classify
+    outcome: "A steward distinguishes model interaction logs from other operational logs."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes a dedicated data class for model logs."
+      sources: [S043]
+      entitlement: "Cyera discovery and classification"
+      implementation: native
+      limitations: "Formats, languages and class accuracy are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [classify.explain]
+    decision: pending
+    applicability: required
+    notes: "Score unrelated application logs, benign transcripts and model traces separately."
+  - id: P03.M365.label.compare
+    family: P03
+    provider: m365
+    operation: read
+    outcome: "A data owner identifies a file whose sensitivity label needs correction."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera compares file content and existing labels for Copilot readiness."
+      sources: [S046]
+      entitlement: "Microsoft 365 and Microsoft Graph"
+      implementation: native
+      limitations: "The article does not specify supported label types or a minimum confidence."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.microsoft365, classify.labels.sync]
+    decision: pending
+    applicability: required
+    notes: "Compare correct and incorrect labels against a steward-approved manifest."
+  - id: P03.M365.label.apply
+    family: P03
+    provider: m365
+    operation: remediate
+    outcome: "A steward writes a corrected file label through Microsoft Graph."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes label writeback through Graph."
+      sources: [S046]
+      entitlement: "Microsoft 365 and Microsoft Graph"
+      implementation: native
+      limitations: "Approval, concurrency and rollback semantics are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.microsoft365, classify.labels.sync, change.contract]
+    decision: pending
+    applicability: required
+    notes: "Independently read the source label after an approved change and check unrelated labels."
+  - id: P03.M365.copilot.readiness.report
+    family: P03
+    provider: m365
+    operation: report
+    outcome: "A security lead receives a Copilot readiness score for a read-only assessment."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The Copilot Risk Report includes a score and prioritized exposures."
+      sources: [S046]
+      entitlement: "Microsoft 365 and Microsoft Graph"
+      implementation: native
+      limitations: "Scoring inputs and whether staff must deliver the report are unclear."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.microsoft365, risk.exposure]
+    decision: pending
+    applicability: required
+    notes: "Compare priorities with actual access by two test users. Verify retrieval separately."
+  - id: P03.SNOWFLAKE.column.tag.apply
+    family: P03
+    provider: snowflake
+    operation: remediate
+    outcome: "A steward assigns a Snowflake tag to a selected sensitive column."
+    vendor_claim:
+      status: ga
+      paraphrase: "Cyera describes applying column tags from its governance workflow."
+      sources: [S058]
+      entitlement: "Snowflake Access Governance and native Snowflake policies"
+      implementation: partner
+      limitations: "The article labels this integration generally available. Required Snowflake privileges are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.snowflake.changes, classify.labels.sync]
+    decision: pending
+    applicability: required
+    notes: "Read the source tag after approval. datactl currently grants or revokes privileges in its Snowflake change path."
+  - id: P03.SNOWFLAKE.column.mask.enforce
+    family: P03
+    provider: snowflake
+    operation: enforce
+    outcome: "A data owner uses a tagged column to limit which roles see its original values."
+    vendor_claim:
+      status: ga
+      paraphrase: "Cyera describes Snowflake applying a dynamic masking policy associated with the tag."
+      sources: [S058]
+      entitlement: "Snowflake Access Governance and native Snowflake policies"
+      implementation: partner
+      limitations: "General availability covers the integration. The masking policy runs in Snowflake."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.snowflake.changes, classify.labels.sync]
+    decision: pending
+    applicability: required
+    notes: "Compare query results from an authorized reader and a restricted reader before and after the change."
+  - id: P04.PLATFORM.session.read
+    family: P04
+    provider: platform
+    operation: read
+    outcome: "An investigator can reconstruct the order of prompts, tool calls and responses in one session."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Session View presents the sequence of actions in an agent conversation."
+      sources: [S043]
+      entitlement: "Agent Guardian session view"
+      implementation: native
+      limitations: "Coverage and retention by agent platform are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.inventory, activity.gateway_transfers]
+    decision: pending
+    applicability: required
+    notes: "Compare synthetic session order to independent receipts. Preserve only safe event references outside approved review."
+  - id: P04.DATABRICKS.genie.discover
+    family: P04
+    provider: databricks
+    operation: discover
+    outcome: "A developer locates Genie agents without registering them manually."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The inventory includes Genie agents discovered through a workspace connection."
+      sources: [S044]
+      entitlement: "Agent Guardian and read-only Databricks service principal"
+      implementation: native
+      limitations: "Workspace and edition requirements are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.databricks, ai.inventory]
+    decision: pending
+    applicability: required
+    notes: "Reconcile a read-only inventory with the independent workspace manifest."
+  - id: P04.DATABRICKS.supervisor.read
+    family: P04
+    provider: databricks
+    operation: read
+    outcome: "An analyst traces which agents a supervisor coordinates."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Agent Graph displays orchestration relationships for supervisor agents."
+      sources: [S044]
+      entitlement: "Agent Guardian and read-only Databricks service principal"
+      implementation: native
+      limitations: "The source gives no graph depth or update interval."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.databricks, ai.inventory]
+    decision: pending
+    applicability: required
+    notes: "Change one child agent and compare the visible edges to the new manifest."
+  - id: P04.DATABRICKS.index.read
+    family: P04
+    provider: databricks
+    operation: read
+    outcome: "An analyst traces an agent to its AI Search index."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Agent Guardian presents referenced search indexes as knowledge bases."
+      sources: [S044]
+      entitlement: "Agent Guardian and read-only Databricks service principal"
+      implementation: native
+      limitations: "Index freshness and row-level access semantics are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.databricks, ai.inventory]
+    decision: pending
+    applicability: required
+    notes: "Check two agents using different indexes and a shared model."
+  - id: P04.DATABRICKS.invoker.read
+    family: P04
+    provider: databricks
+    operation: read
+    outcome: "A workspace owner identifies who can execute an agent."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The exposure view distinguishes users, groups and service principals with agent privileges."
+      sources: [S044]
+      entitlement: "Agent Guardian and read-only Databricks service principal"
+      implementation: native
+      limitations: "Conditional permissions and propagation times are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.databricks, access.effective, ai.inventory]
+    decision: pending
+    applicability: required
+    notes: "Check execution grants against provider records and authorized client observations."
+  - id: P04.DATABRICKS.logging.verify
+    family: P04
+    provider: databricks
+    operation: verify
+    outcome: "An analyst identifies agents whose prompt logging is disabled."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The risk view flags missing prompt logging."
+      sources: [S044]
+      entitlement: "Agent Guardian and read-only Databricks service principal"
+      implementation: native
+      limitations: "The source does not establish coverage across all agent types."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.databricks, ai.governance]
+    decision: pending
+    applicability: required
+    notes: "Compare monitored and unmonitored synthetic applications without copying their content."
+  - id: P04.BEDROCK_AGENTCORE.invoker.read
+    family: P04
+    provider: bedrock_agentcore
+    operation: read
+    outcome: "An analyst identifies principals allowed to invoke an AgentCore agent."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera shows the identities that can invoke each agent."
+      sources: [S048, S049]
+      entitlement: "Agent Guardian with a connected AWS account"
+      implementation: native
+      limitations: "No IAM condition coverage matrix is published in these sources."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.cloud.aws, ai.inventory, access.effective]
+    decision: pending
+    applicability: required
+    notes: "Compare two agents with different invokers and the same runtime role."
+  - id: P04.BEDROCK_AGENTCORE.runtime_role.read
+    family: P04
+    provider: bedrock_agentcore
+    operation: read
+    outcome: "An analyst identifies the runtime role for a selected agent."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The AWS announcement describes the execution role separately from callers."
+      sources: [S048, S049]
+      entitlement: "Agent Guardian with a connected AWS account"
+      implementation: native
+      limitations: "Role changes and propagation delays are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.cloud.aws, ai.inventory]
+    decision: pending
+    applicability: required
+    notes: "Change the assigned role on a lab agent and measure when the view reflects the change."
+  - id: P04.BEDROCK_AGENTCORE.knowledge_base.read
+    family: P04
+    provider: bedrock_agentcore
+    operation: read
+    outcome: "An analyst can follow a knowledge base to the data classes it draws on."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera links Bedrock knowledge bases to classified source data."
+      sources: [S048, S049]
+      entitlement: "Agent Guardian with a connected AWS account"
+      implementation: native
+      limitations: "The announcement ties classification to DSPM. Index refresh timing is unknown."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.cloud.aws, ai.inventory, classify.explain]
+    decision: pending
+    applicability: required
+    notes: "Check one current and one stale knowledge base against source revisions and classifications."
+  - id: P04.SNOWFLAKE.cortex.identity.read
+    family: P04
+    provider: snowflake
+    operation: read
+    outcome: "An analyst sees which Snowflake identities have access to a Cortex agent."
+    vendor_claim:
+      status: preview
+      paraphrase: "Cyera describes mapping access to Cortex agents."
+      sources: [S058]
+      entitlement: "Cortex AI and Cyera AI Guardian private preview"
+      implementation: partner
+      limitations: "The June article announced a July private preview. Current availability is unresolved."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.snowflake, ai.inventory]
+    decision: pending
+    applicability: preview
+    notes: "Compare agent and search service permissions with a synthetic account manifest."
+  - id: P04.MS_AGENT365.risk.export
+    family: P04
+    provider: ms_agent365
+    operation: integrate
+    outcome: "A Microsoft 365 administrator sees agent posture findings in the Agent Registry."
+    vendor_claim:
+      status: preview
+      paraphrase: "Cyera describes sending risk signals to the Microsoft 365 Admin Center."
+      sources: [S063]
+      entitlement: "Preview enabled for Cyera customers using Microsoft Agent 365"
+      implementation: partner
+      limitations: "Cyera labels this outbound integration a preview. Registry discovery is a separate direction."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.governance, ai.inventory]
+    decision: pending
+    applicability: preview
+    notes: "Change one synthetic agent permission and inspect the Microsoft-side finding and update lag."
+  - id: P05.DATABRICKS.prompt.block
+    family: P05
+    provider: databricks
+    operation: enforce
+    outcome: "An application owner blocks a restricted prompt before a Databricks model service receives it."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes inbound evaluation at Unity Gateway by model service and principal."
+      sources: [S044, S045]
+      entitlement: "Agent Guardian integrated with Databricks Unity Gateway"
+      implementation: partner
+      limitations: "Databricks describes an integration partnership. Exact availability and versions remain unclear."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.model, sources.databricks]
+    decision: pending
+    applicability: required
+    notes: "Check the model receiver for each service and principal, with permitted traffic on both sides of each denial."
+  - id: P05.DATABRICKS.response.block
+    family: P05
+    provider: databricks
+    operation: enforce
+    outcome: "An application owner blocks a restricted model response before it reaches the application."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes outbound inspection and inline blocking through Unity Gateway."
+      sources: [S044, S045]
+      entitlement: "Agent Guardian integrated with Databricks Unity Gateway"
+      implementation: partner
+      limitations: "Streaming and partial response behavior are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.model, sources.databricks]
+    decision: pending
+    applicability: required
+    notes: "Compare model and client receipts, including streamed bytes and retries."
+  - id: P05.BEDROCK.invocation.activity
+    family: P05
+    provider: bedrock
+    operation: activity
+    outcome: "An analyst identifies observed use of a Bedrock model by a custom agent."
+    vendor_claim:
+      status: unknown
+      paraphrase: "With invocation logging enabled, Cyera describes prompt and response capture."
+      sources: [S048, S049]
+      entitlement: "Agent Guardian and Bedrock model invocation logging"
+      implementation: native
+      limitations: "Coverage depends on provider logging. Inline prevention is a separate claim."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [sources.cloud.aws, activity.feeds]
+    decision: pending
+    applicability: required
+    notes: "Compare a synthetic session with the feed on and off. Record gaps and keep content out of normal logs."
+  - id: P05.CLAUDE_CODE.plugin.block
+    family: P05
+    provider: claude_code
+    operation: enforce
+    outcome: "A developer can stop a restricted action inline using the Claude Code plugin."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera names its Claude Code plugin among inline enforcement routes."
+      sources: [S047]
+      entitlement: "Agent Guardian with the Claude Code plugin"
+      implementation: native
+      limitations: "Supported plugin versions and covered actions are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.mcp, ai.gateway.model]
+    decision: pending
+    applicability: required
+    notes: "Run permitted and restricted tasks through the enrolled plugin and inspect the controlled receiver."
+  - id: P05.CODEX.plugin.block
+    family: P05
+    provider: codex
+    operation: enforce
+    outcome: "A developer can stop a restricted action inline using the Codex plugin."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera names its Codex plugin among inline enforcement routes."
+      sources: [S047]
+      entitlement: "Agent Guardian with the Codex plugin"
+      implementation: native
+      limitations: "Supported plugin versions and covered actions are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.mcp, ai.gateway.model]
+    decision: pending
+    applicability: required
+    notes: "Run permitted and restricted tasks through the enrolled plugin and inspect the controlled receiver."
+  - id: P05.PLATFORM.threshold.govern
+    family: P05
+    provider: platform
+    operation: govern
+    outcome: "An analyst selects a policy threshold calibrated to a false-alarm rate."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Decision models expose several operating points per policy."
+      sources: [S047]
+      entitlement: "Agent Guardian decision models"
+      implementation: native
+      limitations: "Calibration on a vendor dataset may differ from a customer workload."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [policy.author, classify.accuracy]
+    decision: pending
+    applicability: required
+    notes: "At each threshold report false blocks per 10,000 legitimate actions, misses and confidence intervals."
+  - id: P05.PLATFORM.log_alert.activity
+    family: P05
+    provider: platform
+    operation: activity
+    outcome: "An analyst sees a policy alert from a cloud log after an AI action."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera distinguishes alerts from log or compliance feeds from blocking on inline routes."
+      sources: [S047]
+      entitlement: "Agent Guardian decision models"
+      implementation: native
+      limitations: "Alert lag and retained fields are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [activity.feeds, activity.detection, ai.governance]
+    decision: pending
+    applicability: required
+    notes: "Correlate receiver time and alert time. Give prevention credit only for a separate inline trial."
+  - id: P05.PLATFORM.decision.latency.verify
+    family: P05
+    provider: platform
+    operation: verify
+    outcome: "A platform engineer measures the inference latency of runtime decision models."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera reports about 100 ms at the median for model inference alone."
+      sources: [S047]
+      entitlement: "Agent Guardian decision models"
+      implementation: native
+      limitations: "Hardware and workload details are insufficient for a matched comparison."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.model, ops.trials]
+    decision: pending
+    applicability: required
+    notes: "Report inference, gateway overhead and end-to-end p50, p95 and p99 separately under one and ten policies."
+  - id: P05.M365.copilot.prompt.block
+    family: P05
+    provider: m365
+    operation: enforce
+    outcome: "An administrator blocks a restricted prompt in Microsoft Copilot."
+    vendor_claim:
+      status: ga
+      paraphrase: "Cyera named Microsoft Copilot among generally available AI Protect routes."
+      sources: [S059, S060]
+      entitlement: "AI Protect and Microsoft Copilot"
+      implementation: partner
+      limitations: "The 2025 announcement does not specify current editions, clients or account exclusions."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.model, sources.microsoft365]
+    decision: pending
+    applicability: required
+    notes: "Use a supported enterprise tenant and reconcile the action with provider evidence. Keep unmanaged clients separate."
+  - id: P05.CLAUDE_ENTERPRISE.hook.prompt.block
+    family: P05
+    provider: claude_enterprise
+    operation: enforce
+    outcome: "An enterprise owner blocks a governed conversation request before Claude runs inference."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes prompt verdicts through Anthropic inference hooks."
+      sources: [S061, S062]
+      entitlement: "Agent Guardian and Claude Enterprise with provider-side inference hooks"
+      implementation: partner
+      limitations: "The request already reached Anthropic. A blocked prompt can remain in chat history. Platform API use is outside this hook."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.model]
+    decision: pending
+    applicability: required
+    notes: "Verify inference and retention separately on each supported client. Count client egress separately from model execution."
+  - id: P05.CLAUDE_ENTERPRISE.hook.shadow.govern
+    family: P05
+    provider: claude_enterprise
+    operation: govern
+    outcome: "An enterprise owner can observe verdicts before enabling enforcement."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Anthropic provides shadow mode for the hook integration."
+      sources: [S061, S062]
+      entitlement: "Agent Guardian and Claude Enterprise with provider-side inference hooks"
+      implementation: partner
+      limitations: "The provider controls rollout. A shadow verdict does not prevent inference."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [policy.rollout, ai.gateway.model]
+    decision: pending
+    applicability: required
+    notes: "Record the model outcome and observed verdict, then repeat in enforcement mode."
+  - id: P05.CLAUDE_ENTERPRISE.hook.timeout.enforce
+    family: P05
+    provider: claude_enterprise
+    operation: enforce
+    outcome: "An enterprise owner can require denial when the inference hook cannot answer on time."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera and Anthropic describe provider-configurable behavior on a missing verdict."
+      sources: [S061, S062]
+      entitlement: "Agent Guardian and Claude Enterprise with provider-side inference hooks"
+      implementation: partner
+      limitations: "Availability depends on the provider setting. A permitted fallback can leave activity uninspected."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ai.gateway.model]
+    decision: pending
+    applicability: required
+    notes: "Use restricted synthetic traffic under a deny-on-timeout policy and verify provider-side behavior before and after recovery."
+  - id: P06.ENDPOINT.print.enforce
+    family: P06
+    provider: endpoint
+    operation: enforce
+    outcome: "A desktop administrator can block a sensitive print job."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Endpoint lists print among device channels for real-time control."
+      sources: [S050]
+      entitlement: "Cyera Endpoint"
+      implementation: native
+      limitations: "Supported printer types, OS versions and offline coverage are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [dlp.endpoint]
+    decision: pending
+    applicability: required
+    notes: "Inspect the enrolled printer queue and controlled output for denied and permitted jobs."
+  - id: P06.ENDPOINT.airdrop.enforce
+    family: P06
+    provider: endpoint
+    operation: enforce
+    outcome: "A desktop administrator can stop a sensitive AirDrop transfer."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Endpoint lists AirDrop among channels for blocking or coaching."
+      sources: [S050]
+      entitlement: "Cyera Endpoint"
+      implementation: native
+      limitations: "Supported platform versions and account boundaries are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [dlp.endpoint]
+    decision: pending
+    applicability: required
+    notes: "Compare receiver files and byte counts for permitted and restricted transfers between enrolled test devices."
+  - id: P06.ENDPOINT.mounted_drive.enforce
+    family: P06
+    provider: endpoint
+    operation: enforce
+    outcome: "A desktop administrator can intervene on a sensitive copy to a mounted drive."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes monitoring mounted drives and controlling drive transfers."
+      sources: [S050]
+      entitlement: "Cyera Endpoint"
+      implementation: native
+      limitations: "Supported mount types and per-mount enforcement are unclear."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [dlp.endpoint]
+    decision: pending
+    applicability: required
+    notes: "Measure actual destination writes separately for each supported mount type."
+  - id: P06.ENDPOINT.offline.verify
+    family: P06
+    provider: endpoint
+    operation: verify
+    outcome: "A fleet operator can determine which sensor controls remain active while disconnected."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes a sensor that works offline."
+      sources: [S050]
+      entitlement: "Cyera Endpoint"
+      implementation: native
+      limitations: "No channel-specific offline guarantee or freshness limit is given."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [dlp.endpoint]
+    decision: pending
+    applicability: required
+    notes: "Disconnect an enrolled device, exercise each route before and after policy expiry, then reconcile on reconnect."
+  - id: P06.ENDPOINT.sensor_health.read
+    family: P06
+    provider: endpoint
+    operation: read
+    outcome: "A fleet operator can check sensor health from the central console."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The control plane monitors the endpoint sensor."
+      sources: [S050]
+      entitlement: "Cyera Endpoint"
+      implementation: native
+      limitations: "Health signals and staleness limits are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [dlp.endpoint]
+    decision: pending
+    applicability: required
+    notes: "Stop one lab sensor and compare its reported state with a working peer."
+  - id: P07.PLATFORM.llm_log.exposure
+    family: P07
+    provider: platform
+    operation: activity
+    outcome: "An analyst receives an alert when a newly discovered model log store has overly broad access."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera applies exposure policy to stores classified as model logs."
+      sources: [S043]
+      entitlement: "Cyera classification and access policies"
+      implementation: native
+      limitations: "Trigger thresholds and detection delay are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [classify.explain, risk.exposure, cases.incident]
+    decision: pending
+    applicability: required
+    notes: "Give two stores different reader sets and reconcile alerts against their independent grants."
+  - id: P07.PLATFORM.access_trail.year.verify
+    family: P07
+    provider: platform
+    operation: verify
+    outcome: "An auditor can reconstruct a year of retained access activity."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Access Trail describes a year of detailed access history."
+      sources: [S051]
+      entitlement: "Cyera Access Trail"
+      implementation: native
+      limitations: "The page does not quantify gaps, source history limits or backfill."
+    competitor_observation: none
+    datactl:
+      implementation: implemented
+      execution: untested
+      capabilities: [activity.feeds]
+    decision: pending
+    applicability: required
+    notes: "datactl defaults to 400 days in internal/activity/settings.go. Reconcile retained events with source manifests, including gaps."
+  - id: P07.SENTINEL.assets.ingest
+    family: P07
+    provider: sentinel
+    operation: integrate
+    outcome: "A SIEM operator can query asset records in Microsoft Sentinel."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Microsoft lists CyeraAssets_CL and CyeraAssets_MS_CL for the Cyera-supported connector."
+      sources: [S052]
+      entitlement: "Cyera DSPM and Microsoft Sentinel"
+      implementation: partner
+      limitations: "The connector pulls from the DSPM API. An accepted event push alone leaves this unproven."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ops.export]
+    decision: pending
+    applicability: required
+    notes: "Reconcile both listed tables to the asset manifest and explain differences in scope."
+  - id: P07.SENTINEL.classifications.ingest
+    family: P07
+    provider: sentinel
+    operation: integrate
+    outcome: "A SIEM operator can query classification records in Microsoft Sentinel."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Microsoft lists CyeraClassifications_CL for the Cyera-supported connector."
+      sources: [S052]
+      entitlement: "Cyera DSPM and Microsoft Sentinel"
+      implementation: partner
+      limitations: "The connector pulls from the DSPM API. An accepted event push alone leaves this unproven."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ops.export]
+    decision: pending
+    applicability: required
+    notes: "Change a test classification and time when the updated record becomes queryable."
+  - id: P07.SENTINEL.issues.ingest
+    family: P07
+    provider: sentinel
+    operation: integrate
+    outcome: "A SIEM operator can query issue records in Microsoft Sentinel."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Microsoft lists CyeraIssues_CL for the Cyera-supported connector."
+      sources: [S052]
+      entitlement: "Cyera DSPM and Microsoft Sentinel"
+      implementation: partner
+      limitations: "The connector pulls from the DSPM API. An accepted event push alone leaves this unproven."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ops.export]
+    decision: pending
+    applicability: required
+    notes: "Track a test issue through a state change and verify its latest observed state."
+  - id: P07.SENTINEL.identities.ingest
+    family: P07
+    provider: sentinel
+    operation: integrate
+    outcome: "A SIEM operator can query identity records in Microsoft Sentinel."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Microsoft lists CyeraIdentities_CL for the Cyera-supported connector."
+      sources: [S052]
+      entitlement: "Cyera DSPM and Microsoft Sentinel"
+      implementation: partner
+      limitations: "The connector pulls from the DSPM API. An accepted event push alone leaves this unproven."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [ops.export]
+    decision: pending
+    applicability: required
+    notes: "Compare records for distinct principals with similar display names."
+  - id: P08.PLATFORM.dsr.localize
+    family: P08
+    provider: platform
+    operation: govern
+    outcome: "A requester can use an intake form tailored to region and language."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes localized forms in its request center."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "Supported languages and region rules are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "Compare notices and forms for two fictional subjects under different configured regions."
+  - id: P08.PLATFORM.dsr.verify
+    family: P08
+    provider: platform
+    operation: verify
+    outcome: "A privacy reviewer can verify a requester's identity through an automated check."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The launch describes automated identity verification after submission."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "Verification methods and assurance levels are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "Check two namesakes, a representative and a mismatched identifier. Manual delivery is a separate step."
+  - id: P08.PLATFORM.dsr.port
+    family: P08
+    provider: platform
+    operation: read
+    outcome: "A requester can receive a portable copy of their own data."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The launch lists portability among supported request types."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "The announcement does not specify export formats or connector coverage."
+    competitor_observation: none
+    datactl:
+      implementation: implemented
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "datactl builds JSON and HTML in internal/privacy/export.go. Check contents with an independent reader across sources."
+  - id: P08.PLATFORM.dsr.correct
+    family: P08
+    provider: platform
+    operation: remediate
+    outcome: "A fulfiller can apply a subject's approved correction in a connected system."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The launch lists correction requests and describes automated fulfillment."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "Automated correction support per provider is unknown."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "Compare provider state for the intended person and a namesake. datactl currently assigns correction to a person."
+  - id: P08.PLATFORM.dsr.object
+    family: P08
+    provider: platform
+    operation: govern
+    outcome: "A reviewer can process an objection to a specified use of personal data."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera lists objections to processing among supported requests."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "The scope of downstream changes is unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "Inspect the affected purpose at the downstream receiver separately from the request state."
+  - id: P08.PLATFORM.dsr.restrict
+    family: P08
+    provider: platform
+    operation: remediate
+    outcome: "A fulfiller can restrict future processing while keeping the underlying record."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes requests for processing restrictions."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "Enforcement coverage for each destination is unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "Confirm that the record remains and restricted processing stops. Track any manual action separately."
+  - id: P08.PLATFORM.dsr.opt_out
+    family: P08
+    provider: platform
+    operation: remediate
+    outcome: "A requester can opt out of sale or sharing of their personal data."
+    vendor_claim:
+      status: unknown
+      paraphrase: "The launch explicitly includes opt-out requests."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "Per-system propagation guarantees are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [privacy.requests, privacy.consent]
+    decision: pending
+    applicability: required
+    notes: "Observe the intended downstream effect after retries and reconnect, preserving unrelated permitted activity."
+  - id: P08.PLATFORM.dsr.deliver
+    family: P08
+    provider: platform
+    operation: read
+    outcome: "A verified requester can retrieve a protected package of approved records."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes secure package delivery."
+      sources: [S053, S054, S055]
+      entitlement: "Optional DSR Automation add-on"
+      implementation: native
+      limitations: "Expiry, delivery channels and proof of collection are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: implemented
+      execution: untested
+      capabilities: [privacy.requests]
+    decision: pending
+    applicability: required
+    notes: "datactl uses a link and separate code. Test receipt, expiry and a second download against a synthetic package."
+  - id: P09.PLATFORM.memory.approve
+    family: P09
+    provider: platform
+    operation: govern
+    outcome: "An analyst can review and approve a proposed business definition before reuse."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cy Learn presents memory suggestions for human approval."
+      sources: [S056]
+      entitlement: "Cy Agents with Cy Learn"
+      implementation: native
+      limitations: "Reviewer separation and project boundaries are unspecified."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [assistant.answers, classify.correct]
+    decision: pending
+    applicability: required
+    notes: "Approve one definition, decline another and compare later results across two projects."
+  - id: P09.PLATFORM.memory.reassess
+    family: P09
+    provider: platform
+    operation: classify
+    outcome: "A steward can re-evaluate existing findings using approved business context."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cy Learn can apply business context to past classifications and risk assessments."
+      sources: [S056]
+      entitlement: "Cy Agents with Cy Learn"
+      implementation: native
+      limitations: "Historical scope, review latency and rollback behavior are unknown."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [assistant.answers, classify.correct]
+    decision: pending
+    applicability: required
+    notes: "Compare prior and revised classifications against independent labels and preserve both revisions."
+  - id: P09.SNOWFLAKE.cortex.risk.read
+    family: P09
+    provider: snowflake
+    operation: read
+    outcome: "An analyst can ask a risk question in Cortex Analyst and receive an answer based on Cyera data."
+    vendor_claim:
+      status: ga
+      paraphrase: "Cyera presents plain-language analysis in Snowflake Intelligence as generally available."
+      sources: [S058]
+      entitlement: "Cyera DataPort with Snowflake Cortex Analyst"
+      implementation: partner
+      limitations: "The article gives no accuracy or role-isolation results."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [assistant.answers, sources.snowflake]
+    decision: pending
+    applicability: required
+    notes: "Compare cited evidence, counts and permitted scope with the same query run independently."
+  - id: P09.SNOWFLAKE.cortex.executive.report
+    family: P09
+    provider: snowflake
+    operation: report
+    outcome: "A security lead can request an executive report from Cortex Analyst."
+    vendor_claim:
+      status: ga
+      paraphrase: "The generally available integration includes reports generated from Cyera data."
+      sources: [S058]
+      entitlement: "Cyera DataPort with Snowflake Cortex Analyst"
+      implementation: partner
+      limitations: "The supported templates and export formats are unknown."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [assistant.answers, sources.snowflake]
+    decision: pending
+    applicability: required
+    notes: "Reconcile reported totals, freshness and visibility against an independently scoped inventory."
+  - id: P10.PLATFORM.inference.residency.verify
+    family: P10
+    provider: platform
+    operation: verify
+    outcome: "An administrator verifies the processing region for security assistant requests."
+    vendor_claim:
+      status: unknown
+      paraphrase: "Cyera describes regional handling of customer data by Cy Agents using managed cloud inference."
+      sources: [S056]
+      entitlement: "Cy Agents using managed cloud models"
+      implementation: native
+      limitations: "The article does not enumerate regions, model providers or evidence available to customers."
+    competitor_observation: none
+    datactl:
+      implementation: planned
+      execution: untested
+      capabilities: [assistant.answers]
+    decision: pending
+    applicability: required
+    notes: "Record processing location and authorized egress for an approved synthetic query and for provider unavailability."
