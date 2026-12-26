@@ -1,3 +1,4 @@
+import { SsoError } from "@/components/SsoError";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
@@ -69,7 +70,7 @@ export function SignIn() {
       setBusy(false);
     }
   };
-  const err = error instanceof ApiError ? (error.code === "wrong_credentials" ? new Error(t("signin.wrong")) : error.code === "locked" ? new Error(t("signin.locked")) : error) : error;
+  const err = error instanceof ApiError ? (error.code === "wrong_credentials" ? new Error(t("signin.wrong")) : error.code === "locked" ? new Error(t("signin.locked")) : error.code === "single_sign_on_required" ? new Error(t("sso.err.single_sign_on_required")) : error) : error;
 
   return (
     <AuthLayout title={t("signin.title")} intro={t("signin.intro")}>
@@ -89,7 +90,7 @@ export function SignIn() {
             )}
           </Field>
         ) : null}
-        {ssoError ? <InlineError error={new Error(t("signin.sso.error", { code: ssoError }))} /> : null}
+        {ssoError ? <SsoError code={ssoError} /> : null}
         {offers.data?.providers.length ? (
           <div className="grid gap-2">
             {offers.data.providers.map((o) => (

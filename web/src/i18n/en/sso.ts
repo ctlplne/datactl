@@ -1,6 +1,5 @@
 export const sso = {
   "signin.sso.continue": "Continue with {name}",
-  "signin.sso.error": "Single sign-on did not complete ({code}). Start again, or ask your administrator.",
   "signin.sso.or": "Or use a password",
   "sso.title": "Sign-in",
   "sso.intro": "Identity providers sign people in with OpenID Connect or SAML. A provider is tested with a real sign-in before it can be activated. Once it is active, people of its mail domains cannot use a password, except emergency accounts.",

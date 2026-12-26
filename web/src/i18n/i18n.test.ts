@@ -11,6 +11,7 @@ import { leaving } from "./en/leaving";
 import { mail } from "./en/mail";
 import { ai } from "./en/ai";
 import { activity } from "./en/activity";
+import { signinMessages } from "./en/signin";
 import { auth } from "./en/auth";
 import { classification } from "./en/classification";
 import { common, durations } from "./en/common";
@@ -23,7 +24,7 @@ import { sources } from "./en/sources";
 import { sso } from "./en/sso";
 import { en, t, tn } from "./index";
 
-const parts = { common, durations, auth, home, sources, explorer, policies, gateway, classification, people, account, audit, access, sso, cases, owners, notify, evidence, backup, leaving, mail, ai, activity };
+const parts = { common, durations, auth, home, sources, explorer, policies, gateway, classification, people, account, audit, access, sso, cases, owners, notify, evidence, backup, leaving, mail, ai, activity, signinMessages };
 
 describe("message catalogue", () => {
   it("has no key defined in two files, so that one screen cannot change another's words", () => {

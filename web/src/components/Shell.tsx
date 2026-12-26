@@ -1,4 +1,5 @@
 
+import { SsoError } from "@/components/SsoError";
 import { Activity as ActivityIcon, Bot, Boxes, ClipboardList, FileCheck2, GitPullRequest, Home, KeyRound, Lock, LogOut, Mail, Menu, Network, ScrollText, Search, Settings, ShieldCheck, Tags, UserCheck, Users, X, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -186,6 +187,7 @@ function AccountMenu() {
 export function Shell(): ReactNode {
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
+  const ssoError = new URLSearchParams(loc.search).get("sso_error");
   const online = useOnline();
   useEffect(() => setMenu(false), [loc.pathname]);
   return (
@@ -235,6 +237,7 @@ export function Shell(): ReactNode {
         ) : null}
         <main id="main" className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
           <HeldBanner />
+          {ssoError ? <div className="mb-4"><SsoError code={ssoError} /></div> : null}
           {!online ? (
             <div className="mb-4">
               <Banner tone="caution">{t("state.offline")}</Banner>
