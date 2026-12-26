@@ -529,16 +529,15 @@ func (a *App) announceClaim(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
 	code, err := a.auth.OpenClaim(ctx)
 	if err == nil {
 		_, err = f.WriteString(code + "\n")
 	}
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), a.codeFile())
 	}
-	if err := os.Rename(f.Name(), a.codeFile()); err != nil {
-		return err
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
 	}
 	fmt.Fprintf(os.Stderr, "\n  Set up datactl at %s/setup\n  In a private terminal, run datactl setup-code with the server's data directory.\n\n", a.cfg.PublicURL)
 	return nil

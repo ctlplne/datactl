@@ -29,7 +29,7 @@ func writeSetupCode(dir string, dst io.Writer) error {
 	if err != nil {
 		return unavailable
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	const name = "setup-code"
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
@@ -39,7 +39,7 @@ func writeSetupCode(dir string, dst io.Writer) error {
 	if err != nil {
 		return unavailable
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	current, err := f.Stat()
 	if err != nil || !os.SameFile(info, current) || current.Mode().Perm()&0o077 != 0 {
 		return unavailable
