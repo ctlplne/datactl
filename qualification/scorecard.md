@@ -62,9 +62,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | privacy | 0 | 0 | 0 | 6 | 6 |
 | risk | 1 | 0 | 0 | 0 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 13 | 2 | 19 | 25 | 59 |
+| sources | 14 | 2 | 22 | 21 | 59 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 61 | 2 | 39 | 46 | 148 |
+| **all** | 62 | 2 | 42 | 42 | 148 |
 
 Rows in total: 148.
 
@@ -74,8 +74,8 @@ Rows in total: 148.
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
 | high | 7 | 0 | 14 | 0 |
-| medium | 0 | 4 | 18 | 0 |
-| low | 1 | 4 | 9 | 0 |
+| medium | 0 | 1 | 21 | 0 |
+| low | 1 | 3 | 10 | 0 |
 
 ## Open findings
 
@@ -101,5 +101,7 @@ Rows in total: 148.
 | ci-51848666424 | abb9d66 | go success, packaging success, connectors success, directories success, console failure, lint success, supply_chain success, walkthrough success, channels success |
 | ci-51858006516 | 56752b9 | go success, packaging success, connectors failure, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
 | ci-51866384389 | e379edb | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
+| ci-51873903944 | a7a9174 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
+| ci-51873903964 | a7a9174 | chart success |
 | blind-20261226-9943e02 | 9943e02 |  |
 | trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

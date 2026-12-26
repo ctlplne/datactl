@@ -226,6 +226,10 @@ func (r *repository) scanTrial() error {
 	return nil
 }
 
+// clusterJob installs the chart on a cluster. Its run passes only when every step
+// does.
+const clusterJob = ".github/workflows/kind-chart.yml"
+
 // resolve checks that the thing a proof names exists and says which CI suite
 // runs it.
 func (r *repository) resolve(p Proof) (suite, problem string) {
@@ -247,6 +251,12 @@ func (r *repository) resolve(p Proof) (suite, problem string) {
 			return "", "spec " + p.Spec + " has no test titled " + p.Title
 		}
 		return "console", ""
+	case p.Step != "":
+		text, err := r.read(clusterJob)
+		if err != nil || !strings.Contains(text, "- name: "+p.Step+"\n") {
+			return "", clusterJob + " has no step " + p.Step
+		}
+		return "chart", ""
 	default:
 		if !r.steps[p.Trial] {
 			return "", "trial step " + p.Trial + " does not exist"

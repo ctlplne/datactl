@@ -43,8 +43,8 @@ What datactl does with each data source and channel, and what that has been trie
 | Snowflake, BigQuery, Redshift, Databricks | planned | none | Nothing |
 | Microsoft 365 (SharePoint, OneDrive, Teams, Exchange Online) | implemented | stand-in | A stand-in written here. Never a tenant. |
 | Slack | implemented | stand-in | A stand-in written here. Never a workspace. |
-| Confluence Cloud | implemented | none | A stand-in written here. Never a site. |
-| Jira Cloud | implemented | none | A stand-in written here. Never a site. |
+| Confluence Cloud | implemented | stand-in | A stand-in written here. Never a site. |
+| Jira Cloud | implemented | stand-in | A stand-in written here. Never a site. |
 | GitHub (GitHub.com, Enterprise Cloud, Enterprise Server) | implemented | none | A stand-in written here. Never an organisation. |
 | GitLab (GitLab.com, Dedicated, self-managed) | implemented | none | A stand-in written here. Never an instance. |
 | Okta | implemented | none | A stand-in written here. Never an organisation. |

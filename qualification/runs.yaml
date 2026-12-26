@@ -44,6 +44,18 @@ runs:
     date: "2026-12-26"
     source: "https://github.com/ctlplne/datactl/actions/runs/51866384389"
     suites: {go: success, packaging: success, connectors: success, directories: success, console: success, lint: success, supply_chain: success, channels: success, walkthrough: success}
+  - id: ci-51873903944
+    kind: ci
+    commit: a7a9174
+    date: "2026-12-26"
+    source: "https://github.com/ctlplne/datactl/actions/runs/51873903944"
+    suites: {go: success, packaging: success, connectors: success, directories: success, console: success, lint: success, supply_chain: success, channels: success, walkthrough: success}
+  - id: ci-51873903964
+    kind: ci
+    commit: a7a9174
+    date: "2026-12-26"
+    source: "https://github.com/ctlplne/datactl/actions/runs/51873903964"
+    suites: {chart: success}
   - id: blind-20261226-9943e02
     kind: measurement
     commit: "9943e02"

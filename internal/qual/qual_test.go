@@ -154,6 +154,7 @@ func TestCheckerFindsHiddenGaps(t *testing.T) {
 		{"nothing left unproven", caps, "    unproven: Much.\n", "", "unproven is required"},
 		{"planned with proofs", caps, "status: verified", "status: planned", "planned cannot have proofs"},
 		{"verified without a run", runs, "go: success, console: success", "go: cancelled, console: cancelled", "did not pass in run ci-1"},
+		{"cluster step that does not exist", caps, "- {test: real.TestAgainstTheServer", "- {step: Nobody wrote this", "has no step Nobody wrote this"},
 		{"run that does not exist", caps, "kind: real, run: ci-1}\n      - {spec", "kind: real, run: ci-9}\n      - {spec", "unknown run ci-9"},
 		{"suite that did not run the test", caps, "real.TestAgainstTheServer", "real.TestNeedsADatabase", "did not pass in run ci-1"},
 		{"failed trial step", runs, "walk/claim: pass", "walk/claim: fail", "did not pass in run trial-1"},

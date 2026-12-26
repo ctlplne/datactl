@@ -46,7 +46,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "check":
-		err = check(os.Args[2:])
+		err = check(ctx, os.Args[2:])
 	case "matrix":
 		err = generate(os.Args[2:], qual.SupportMatrixPage, qual.SupportMatrix)
 	case "scorecard":
@@ -69,7 +69,7 @@ func main() {
 	}
 }
 
-func check(args []string) error {
+func check(ctx context.Context, args []string) error {
 	dir := "qualification"
 	if len(args) > 0 {
 		dir = args[0]
@@ -77,6 +77,11 @@ func check(args []string) error {
 	problems, err := qual.CheckDir(dir)
 	if err != nil {
 		return err
+	}
+	if len(problems) == 0 {
+		if problems, err = strays(ctx, dir); err != nil {
+			return err
+		}
 	}
 	for _, p := range problems {
 		fmt.Fprintln(os.Stderr, p)
@@ -86,6 +91,32 @@ func check(args []string) error {
 	}
 	fmt.Println("qualification ledgers are consistent")
 	return nil
+}
+
+// strays returns the commits of the ledgers that are not in the history of this
+// checkout. A checkout without its history cannot tell, and says so.
+func strays(ctx context.Context, dir string) ([]qual.Problem, error) {
+	repo := filepath.Dir(filepath.Clean(dir))
+	git := func(args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...).Output() //nolint:gosec // fixed commands and commit ids by their form
+		return strings.TrimSpace(string(out)), err
+	}
+	// Without git, or outside a repository, the answer is empty.
+	if shallow, _ := git("rev-parse", "--is-shallow-repository"); shallow != "false" {
+		fmt.Println("the commits that the ledgers name were not looked up: this checkout has no complete history")
+		return nil, nil
+	}
+	named, err := qual.Commits(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []qual.Problem
+	for _, commit := range slices.Sorted(maps.Keys(named)) {
+		if _, err := git("merge-base", "--is-ancestor", commit, "HEAD"); err != nil {
+			out = append(out, named[commit]...)
+		}
+	}
+	return out, nil
 }
 
 // generate writes one page next to the ledger directory that it is made from.

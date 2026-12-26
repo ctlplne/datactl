@@ -648,17 +648,23 @@ capabilities:
       - test: internal/worker.TestAWorkerIsReadyWhileTheServerAnswersIt
         asserts: "a worker says that it is ready while the server gives it work, and why not when its identity is suspended"
         kind: real
+        run: ci-51873903944
       - test: packaging.TestChartInstallsAWorkerWithoutAServer
         asserts: "the chart installs a worker alone, without a server, a database, a port or a secret of its own"
         kind: stand_in
-    unproven: "Not run over a real network between two sites, not at scale, and not with workers of another version. Logs in folders or buckets and the search for AI systems in files are not read by workers. A worker in a cluster is tried in CI and was not yet seen to pass."
+        run: ci-51873903944
+      - step: "A worker reads a database that the server cannot reach"
+        asserts: "on a cluster, a worker that the chart installed reads a database that only it can reach, with a password that only its host has"
+        kind: real
+        run: ci-51873903964
+    unproven: "Not run over a real network between two sites, not at scale, and not with workers of another version. Logs in folders or buckets and the search for AI systems in files are not read by workers."
   - id: sources.names_stay
     title: "Read a restricted site so that names of objects, columns and people never leave it"
     section: "6"
     stage: D7
     roles: [tenant_admin, privacy_officer]
     status: implemented
-    evidence: none
+    evidence: real
     counterpart: "a worker process and the server in one test, with folders and PostgreSQL 16"
     surfaces:
       api: [create-site, update-site]
@@ -668,15 +674,19 @@ capabilities:
       - test: internal/worker.TestNamesStayAtTheSite
         asserts: "a folder read openly and sealed gives the same inventory and the same answers for whoever has the key of the site; no name is on the line, in the copy for the operator or in the database"
         kind: real
+        run: ci-51873903944
       - test: internal/worker.TestDatabaseNamesStayAtTheSite
         asserts: "three random databases with roles, memberships, column grants and row policies: the same answers with and without names"
         kind: real
+        run: ci-51873903944
       - test: internal/remote.TestEveryFieldThatLeavesOpenIsNamed
         asserts: "every field of the protocol is filled, and only the listed ones still read the same after sealing"
         kind: real
+        run: ci-51873903944
       - test: internal/worker.TestSiteAndWorkerAgreeAboutNames
         asserts: "a worker without the key, with another key or at a site that sends names gets no work, and both sides say why"
         kind: real
+        run: ci-51873903944
     unproven: "Only folders and PostgreSQL. Names are revealed on the command line; the console shows seals. Nobody has tried to guess names from the structure of a real estate."
   - id: sources.manage
     title: "Add, check, activate, scan and retire a source with stored or referenced credentials"
@@ -942,6 +952,7 @@ capabilities:
       - test: internal/connector/awsaccount.TestWhatCannotBeReadIsAGapOfItsContainer
         asserts: "what cannot be read is a gap of its container, so that what was removed elsewhere ends"
         kind: stand_in
+        run: ci-51873903944
     unproven: "Never run against AWS. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -973,6 +984,7 @@ capabilities:
       - test: internal/connector/azuresubscription.TestFromASubscriptionToCoverageProposalsChangesAndAccess
         asserts: "with PostgreSQL: scan, coverage, proposals, access answers and a removal while one list is refused"
         kind: stand_in
+        run: ci-51873903944
     unproven: "Never run against Azure. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -1004,6 +1016,7 @@ capabilities:
       - test: internal/connector/gcpproject.TestFromAProjectToCoverageProposalsChangesAndAccess
         asserts: "with PostgreSQL: scan, coverage, proposals, access answers and a removal while one list is refused"
         kind: stand_in
+        run: ci-51873903944
     unproven: "Never run against Google Cloud. The console has no screen for the cloud accounts."
     support:
       group: "source"
@@ -1824,7 +1837,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "an Atlassian Cloud site"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1833,18 +1846,23 @@ capabilities:
       - test: internal/connector/atlassian.TestListingAndReadingBothProducts
         asserts: "objects are listed and their text, comments and attachments read"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestEffectiveReadersMatchTheDocumentation
         asserts: "in 60 made-up sites the readers equal those of an evaluator written separately from the documentation"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestWhatCannotBeReadIsAGapNotNobody
         asserts: "permissions that cannot be read are gaps and unknown members"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestScanningOnlyReadsAndReportsNoContent
         asserts: "scanning sends only reads and reports no content"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestAMissingFieldThatReadersDependOnIsNeverSilent
         asserts: "an answer without a field that readers or inheritance depend on ends in an error, a gap or an unread object"
         kind: stand_in
+        run: ci-51873903944
     unproven: "Never run against an Atlassian site. The connector's documentation lists response fields that the reference did not show."
     support:
       group: "source"
@@ -1859,7 +1877,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "an Atlassian Cloud site"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1868,24 +1886,31 @@ capabilities:
       - test: internal/connector/atlassian.TestListingAndReadingBothProducts
         asserts: "objects are listed and their text, comments and attachments read"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestEffectiveReadersMatchTheDocumentation
         asserts: "in 60 made-up sites the readers equal those of an evaluator written separately from the documentation"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestWhatCannotBeReadIsAGapNotNobody
         asserts: "permissions that cannot be read are gaps and unknown members"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestScanningOnlyReadsAndReportsNoContent
         asserts: "scanning sends only reads and reports no content"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestAChangedIssueHasItsSecurityLevelReadAgain
         asserts: "a changed issue has its security level read again"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestAMissingFieldThatReadersDependOnIsNeverSilent
         asserts: "an answer without a field that readers or inheritance depend on ends in an error, a gap or an unread object"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestARestrictedCommentIsReadOnlyByItsAudience
         asserts: "a restricted comment is inspected apart and readable only by its audience"
         kind: stand_in
+        run: ci-51873903944
     unproven: "Never run against an Atlassian site. The connector's documentation lists response fields that the reference did not show."
     support:
       group: "source"
@@ -1900,7 +1925,7 @@ capabilities:
     stage: D2
     roles: [data_engineer, approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "an Atlassian Cloud site"
     surfaces:
       docs: [docs/operators/sources/atlassian.md]
@@ -1908,9 +1933,11 @@ capabilities:
       - test: internal/connector/atlassian.TestFromScanToVerifiedChanges
         asserts: "through the product: scan, classify, propose, approve, remove, observe and give back"
         kind: stand_in
+        run: ci-51873903944
       - test: internal/connector/atlassian.TestTheLastEntryStaysAndUnconfirmedIsNotDone
         asserts: "the last entry of a restriction is never removed and an unconfirmed write is not called done"
         kind: stand_in
+        run: ci-51873903944
     unproven: "Never run against an Atlassian site."
   - id: sources.github
     title: "Discover GitHub repositories, their history and texts, and who can read them"

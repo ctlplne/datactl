@@ -27,6 +27,9 @@ type Problem struct {
 	Text string
 }
 
+// Error lets a problem be returned as an error.
+func (p Problem) Error() string { return p.String() }
+
 func (p Problem) String() string {
 	if p.Item == "" {
 		return fmt.Sprintf("%s: %s", p.File, p.Text)
@@ -125,13 +128,15 @@ type Surfaces struct {
 	Docs      []string `yaml:"docs"`
 }
 
-// Proof is one thing that shows a capability: a Go test, a browser spec or a
-// step of a lab trial. Exactly one of Test, Spec and Trial is set.
+// Proof is one thing that shows a capability: a Go test, a browser spec, a step
+// of a lab trial or a step of a CI job. Exactly one of Test, Spec, Trial and Step
+// is set.
 type Proof struct {
 	Test    string `yaml:"test"`  // "package/dir.TestName"
 	Spec    string `yaml:"spec"`  // "web/e2e/file.spec.ts"
 	Title   string `yaml:"title"` // part of the title of the test in the spec
 	Trial   string `yaml:"trial"` // "scenario/step"
+	Step    string `yaml:"step"`  // name of a step of the workflow that installs the chart on a cluster
 	Asserts string `yaml:"asserts"`
 	Kind    string `yaml:"kind"` // real, emulator or stand_in
 	Run     string `yaml:"run"`  // run in runs.yaml in which it passed
@@ -541,13 +546,13 @@ func checkProofs(c *checker, cp Capability, runs Runs, repo *repository) {
 	refs := map[string]bool{}
 	for _, p := range cp.Proof {
 		ref, n := "", 0
-		for _, v := range []string{p.Test, p.Spec, p.Trial} {
+		for _, v := range []string{p.Test, p.Spec, p.Trial, p.Step} {
 			if v != "" {
 				ref, n = v, n+1
 			}
 		}
 		if n != 1 {
-			c.add(cp.ID, "a proof names exactly one test, spec or trial step")
+			c.add(cp.ID, "a proof names exactly one test, spec, trial step or step of the cluster job")
 			continue
 		}
 		if refs[ref+p.Title] {
