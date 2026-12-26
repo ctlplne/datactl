@@ -10397,6 +10397,8 @@ export interface components {
              */
             read_by: "server" | "workers";
             region: string;
+            /** @description Configuration revision for if_revision. Worker status and source counts do not affect it. */
+            revision: string;
             /** Format: int64 */
             sources: number;
             /**
@@ -10412,6 +10414,8 @@ export interface components {
              * @enum {string}
              */
             detail: "full" | "opaque_names";
+            /** @description On update, require the configuration revision returned for the current site. A stale update returns 409 conflict. */
+            if_revision?: string;
             name: string;
             /**
              * @description Who reads the sources of the site: the server itself, or workers that run at the site and connect to the server

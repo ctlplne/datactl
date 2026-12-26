@@ -11,7 +11,7 @@ Some sources cannot be reached from the server, or their content must not leave 
 
 ## Set it up
 
-1. Add a site that its workers read. The console has no screen for sites yet, so use the API as an administrator with a second factor:
+1. As an administrator with a second factor, open **Sites and workers** under **Sources** (`/sources/sites`). Add a site, choose **Workers at the site** and decide whether names should stay there before scanning anything. The equivalent API request for a site that shares names is
 
    ```
    POST /api/v1/sites
@@ -150,3 +150,10 @@ Moving a source to a site with other readers needs its credentials again, and th
 - Logs of activity in folders or buckets, and the search for AI systems in files, are still read by the server only. For a source that workers read, use a feed that pushes, or counters.
 - One listing of a source is read by one worker at a time.
 - A worker needs about as much memory as the largest document that it may read, for each slot.
+
+
+## Edit a site safely
+
+Check who reads the site and whether names stay there before saving. Switching to workers changes where source credentials are used. The console checks the revision that was open when you started editing. If another administrator changed the site, reload and review their settings before trying again.
+
+For an API update, copy the site's `revision` from `GET /api/v1/sites` into `if_revision` in the body of `PUT /api/v1/sites/{id}`. A mismatch returns HTTP 409 with code `conflict` and leaves the site unchanged. Changes in worker health or source counts do not invalidate this revision. Legacy requests without `if_revision` update unconditionally.

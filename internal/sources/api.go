@@ -218,6 +218,7 @@ func (s *Service) Register(a *api.API) {
 
 // Site groups sources, workers and gateways of one location.
 type Site struct {
+	Revision  string     `json:"revision" doc:"Configuration revision for if_revision. Worker status and source counts do not affect it."`
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
 	Region    string     `json:"region"`

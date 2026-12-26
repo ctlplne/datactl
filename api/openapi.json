@@ -18203,6 +18203,10 @@
           "region": {
             "type": "string"
           },
+          "revision": {
+            "description": "Configuration revision for if_revision. Worker status and source counts do not affect it.",
+            "type": "string"
+          },
           "sources": {
             "format": "int64",
             "type": "integer"
@@ -18214,6 +18218,7 @@
           }
         },
         "required": [
+          "revision",
           "id",
           "name",
           "region",
@@ -18235,6 +18240,12 @@
               "full",
               "opaque_names"
             ],
+            "type": "string"
+          },
+          "if_revision": {
+            "description": "On update, require the configuration revision returned for the current site. A stale update returns 409 conflict.",
+            "maxLength": 100,
+            "minLength": 1,
             "type": "string"
           },
           "name": {

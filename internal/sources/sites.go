@@ -10,12 +10,19 @@ import (
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/authz"
+	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
 )
 
 const siteColumns = `s.id::text, s.name, s.region, s.read_by, s.detail, s.created_at, (SELECT count(*) FROM sources x WHERE x.site_id = s.id AND x.status <> 'retired'),
 	(SELECT count(*) FROM workers w WHERE w.site_id = s.id AND w.stopped_at IS NULL AND w.seen_at > clock_timestamp() - interval '45 seconds'), (SELECT max(w.seen_at) FROM workers w WHERE w.site_id = s.id)`
+
+// Only administrator-controlled fields belong in the revision. These
+// PostgreSQL text values cannot contain the zero-byte separator.
+func siteRevision(id, name, region, reader, detail string) string {
+	return crypto.Digest([]byte(strings.Join([]string{"site/v1", id, name, region, reader, detail}, "\x00")))
+}
 
 func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	var x Site
@@ -25,15 +32,17 @@ func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	}
 	u, err := ids.ParseUUID(id)
 	x.ID = ids.Format("sit", u)
+	x.Revision = siteRevision(id, x.Name, x.Region, x.ReadBy, x.Detail)
 	return x, err
 }
 
 // SiteInput describes a site.
 type SiteInput struct {
-	Name   string `json:"name" minLength:"1" maxLength:"120"`
-	Region string `json:"region" maxLength:"60"`
-	ReadBy string `json:"read_by,omitempty" enum:"server,workers" default:"server" doc:"Who reads the sources of the site: the server itself, or workers that run at the site and connect to the server"`
-	Detail string `json:"detail,omitempty" enum:"full,opaque_names" default:"full" doc:"What workers tell about names of objects, columns and people: opaque_names seals them with a key that only the site has"`
+	IfRevision *string `json:"if_revision,omitempty" minLength:"1" maxLength:"100" doc:"On update, require the configuration revision returned for the current site. A stale update returns 409 conflict."`
+	Name       string  `json:"name" minLength:"1" maxLength:"120"`
+	Region     string  `json:"region" maxLength:"60"`
+	ReadBy     string  `json:"read_by,omitempty" enum:"server,workers" default:"server" doc:"Who reads the sources of the site: the server itself, or workers that run at the site and connect to the server"`
+	Detail     string  `json:"detail,omitempty" enum:"full,opaque_names" default:"full" doc:"What workers tell about names of objects, columns and people: opaque_names seals them with a key that only the site has"`
 }
 
 func (in *SiteInput) check() error {
@@ -114,18 +123,24 @@ func (s *Service) saveSite(ctx context.Context, p *authn.Principal, id ids.UUID,
 		action := "site.create"
 		detail := map[string]any{"region": in.Region, "read_by": in.ReadBy, "detail": in.Detail}
 		if create {
+			if in.IfRevision != nil {
+				return fmt.Errorf("%w: if_revision only applies to updates", ErrInvalid)
+			}
 			if _, err := tx.Exec(ctx, "INSERT INTO sites (tenant_id, id, name, region, read_by, detail) VALUES ($1,$2,$3,$4,$5,$6)",
 				p.Tenant.String(), id.String(), in.Name, in.Region, in.ReadBy, in.Detail); err != nil {
 				return s.siteError(err, in.Name)
 			}
 		} else {
 			action = "site.update"
-			var readBy, names string
-			if err := tx.QueryRow(ctx, "SELECT read_by, detail FROM sites WHERE id = $1 FOR UPDATE", id.String()).Scan(&readBy, &names); err != nil {
+			var name, region, readBy, names string
+			if err := tx.QueryRow(ctx, "SELECT name, region, read_by, detail FROM sites WHERE id = $1 FOR UPDATE", id.String()).Scan(&name, &region, &readBy, &names); err != nil {
 				if db.IsNoRows(err) {
 					return ErrNotFound
 				}
 				return err
+			}
+			if in.IfRevision != nil && *in.IfRevision != siteRevision(id.String(), name, region, readBy, names) {
+				return fmt.Errorf("%w: the site changed, reload it before saving", ErrConflict)
 			}
 			// The same object would come back under another name, and everything
 			// that is known about it would look deleted.

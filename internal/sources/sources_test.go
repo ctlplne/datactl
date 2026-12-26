@@ -675,3 +675,45 @@ func TestSettingsThatGuardCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestStaleSiteRenameCannotChangeWhoReadsTheSources(t *testing.T) {
+	w := start(t)
+	admin := w.Admin(t)
+	peer := admin.Join("colleague@halden.example", authn.RoleGrant{Role: "tenant_admin", ScopeType: "tenant"})
+	type view struct {
+		ID, Name, Region, Detail, Revision string
+		ReadBy                             string `json:"read_by"`
+	}
+	var before, changed view
+	admin.Must("POST", "/api/v1/sites", map[string]any{"name": "Plant", "region": "se", "read_by": "workers"}, &before)
+	path := "/api/v1/sites/" + before.ID
+	// A legacy client can update without a precondition. Its edit must
+	// still invalidate a newer client's open form.
+	peer.Must("PUT", path, map[string]any{"name": "Plant", "region": "se", "read_by": "server"}, &changed)
+	if before.Revision == "" || before.Revision == changed.Revision {
+		t.Error("the reader changed without a new configuration revision")
+	}
+	body := map[string]any{"name": "Factory", "region": "se", "read_by": "workers"}
+	body["if_revision"] = before.Revision
+	if status, code := admin.Do("PUT", path, body, nil); status != 409 || code != "conflict" {
+		t.Errorf("stale rename: %d %s", status, code)
+	}
+	var page struct{ Items []view }
+	admin.Must("GET", "/api/v1/sites", nil, &page)
+	for _, site := range page.Items {
+		if site.ID != before.ID {
+			continue
+		}
+		if site.ReadBy != "server" || site.Name != before.Name || site.Revision != changed.Revision {
+			t.Fatal("the stale rename changed where the source can be read")
+		}
+		body["read_by"], body["if_revision"] = site.ReadBy, site.Revision
+		var saved view
+		admin.Must("PUT", path, body, &saved)
+		if saved.ReadBy != "server" || saved.Name != "Factory" || saved.Revision == site.Revision {
+			t.Fatal("refreshed rename did not preserve the newer reader")
+		}
+		return
+	}
+	t.Fatal("the updated site disappeared")
+}
