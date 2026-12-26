@@ -21,7 +21,9 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [["list"]],
   outputDir: "test-results",
-  use: { trace: "retain-on-failure", screenshot: "only-on-failure", actionTimeout: 20_000, navigationTimeout: 30_000 },
+  // The real console shows single-use credentials and handles live sessions.
+  // Only capture reviewed screen states, never the network or arbitrary failures.
+  use: { trace: "off", screenshot: "off", video: "off", actionTimeout: 20_000, navigationTimeout: 30_000 },
   projects: [
     // The flows run once, in Chromium. The other engines repeat the screens that differ most between engines.
     { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: /cross-browser/ },

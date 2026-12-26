@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
-    "check": "npm run gen:api:check && npm run typecheck && npm run lint && npm run test",
+    "check": "npm run gen:api:check && npm run typecheck && npm run lint && node --experimental-strip-types --test scripts/evidence.test.mjs && npm run test",
     "build": "npm run gen:api:check && tsc -p tsconfig.json --noEmit && node scripts/clean-dist.mjs && vite build",
     "e2e": "playwright test",
     "e2e:install": "playwright install chromium firefox webkit"
