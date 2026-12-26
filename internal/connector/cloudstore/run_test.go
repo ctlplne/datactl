@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ctlplne/datactl/internal/connector"
 )
 
 func TestRunKeepsTheOrderBoundsTheParallelismAndResumes(t *testing.T) {
@@ -76,5 +78,29 @@ func TestAStoreThatIsUnsureStaysSoAndAnExposedOneStaysExposed(t *testing.T) {
 	s.Tags = map[string]string{"public": "no"}
 	if a := s.Object("aws", "p", "x").Attributes; a[AttrPublic] != "yes" || a[TagPrefix+"public"] != "no" {
 		t.Errorf("attributes: %v", a)
+	}
+}
+
+func TestARefusalWinsOverOff(t *testing.T) {
+	for _, offFirst := range []bool{true, false} {
+		var g Gaps
+		if offFirst {
+			g.Off("a", "off")
+			g.Object("a", "refused")
+		} else {
+			g.Object("a", "refused")
+			g.Off("a", "off")
+		}
+		g.Off("b", "off")
+		var got []string
+		if err := g.Emit(func(f connector.AccessFact) error {
+			got = append(got, fmt.Sprintf("%s %s %v", f.Gap.Object, f.Gap.Reason, f.Gap.Off))
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, []string{"a refused false", "b off true"}) {
+			t.Errorf("off first %v: %q", offFirst, got)
+		}
 	}
 }

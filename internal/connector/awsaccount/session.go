@@ -61,6 +61,7 @@ type account struct {
 
 	once    sync.Once
 	regions []string
+	off     []string // regions that are not enabled
 	err     error
 }
 
@@ -161,8 +162,12 @@ func (e *opError) Unwrap() error { return e.cause }
 
 var deniedCodes = map[string]bool{
 	"AccessDenied": true, "AccessDeniedException": true, "UnauthorizedOperation": true, "AuthorizationError": true,
-	"NotAuthorized": true, "OptInRequired": true, "SubscriptionRequiredException": true, "AllAccessDisabled": true,
+	"NotAuthorized": true, "AllAccessDisabled": true,
 }
+
+// offCodes are the documented codes of a service that the account has not
+// subscribed to.
+var offCodes = map[string]bool{"OptInRequired": true, "SubscriptionRequiredException": true}
 
 var throttleCodes = map[string]bool{
 	"Throttling": true, "ThrottlingException": true, "RequestLimitExceeded": true, "TooManyRequestsException": true,
@@ -219,6 +224,8 @@ func (s *session) failed(action string, err error) error {
 		e.code, e.cause = "the host of this region is not allowed", netx.ErrNotAllowed
 	case errors.As(err, &de):
 		e.code = "the answer could not be read"
+	case offCodes[code]:
+		e.state = connector.StateOff
 	case deniedCodes[code] || code == "" && status == http.StatusForbidden || action == "sts:GetCallerIdentity" && credentialCodes[code]:
 		e.state = connector.StateDenied
 		if e.code == "" {
@@ -245,6 +252,8 @@ func outcome(err error) (connector.ObjectState, string) {
 		switch e.state {
 		case connector.StateDenied:
 			return e.state, "access denied: " + e.action + " (" + e.code + ")"
+		case connector.StateOff:
+			return e.state, "the account has not subscribed to the service: " + e.action
 		case connector.StateThrottled:
 			return e.state, "AWS kept refusing for load: " + e.action + "; the next scan tries again"
 		}

@@ -20,6 +20,7 @@ type GapInfo struct {
 	Type   string    `json:"type" doc:"The kind of the object or principal, such as site, bucket or group"`
 	Since  time.Time `json:"since" doc:"When a permission read first could not look into it"`
 	Reason string    `json:"reason"`
+	State  string    `json:"state" enum:"unread,off" doc:"unread: datactl was not let look. off: the source says the service is turned off and nothing was seen there"`
 	// Objects is how much is affected: for an object, itself and what is
 	// inside; for a group, the objects that are granted to it, directly or
 	// through the groups it is in.
@@ -41,7 +42,7 @@ func (s *Service) Gaps(ctx context.Context, p *authn.Principal, source, after id
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT a.id::text, a.target_type, a.target_id::text, COALESCE(o.path, p.name, ''), COALESCE(o.kind, p.kind, ''), a.first_seen_at, a.reason,
+		rows, err := tx.Query(ctx, `SELECT a.id::text, a.target_type, a.target_id::text, COALESCE(o.path, p.name, ''), COALESCE(o.kind, p.kind, ''), a.first_seen_at, a.reason, CASE WHEN a.off THEN 'off' ELSE 'unread' END,
 				CASE WHEN a.target_type = 'object' THEN (
 					WITH RECURSIVE under AS (
 						SELECT a.target_id AS id
@@ -67,7 +68,7 @@ func (s *Service) Gaps(ctx context.Context, p *authn.Principal, source, after id
 		for rows.Next() {
 			var g GapInfo
 			var id, target string
-			if err := rows.Scan(&id, &g.Kind, &target, &g.Name, &g.Type, &g.Since, &g.Reason, &g.Objects); err != nil {
+			if err := rows.Scan(&id, &g.Kind, &target, &g.Name, &g.Type, &g.Since, &g.Reason, &g.State, &g.Objects); err != nil {
 				return err
 			}
 			gid, err := ids.ParseUUID(id)

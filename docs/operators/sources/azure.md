@@ -36,6 +36,8 @@ datactl reads the role assignments, role definitions and deny assignments of eac
 
 When a part cannot be read (a refused service or region, a policy, the role assignments of one subscription), the collection records a gap there. What was known under it stays, every answer that rests on it says since when it could not be confirmed, and permissions that were removed anywhere else end as usual.
 
+What is turned off at the provider (a resource provider that the subscription has not registered) is kept apart from a refusal: it does not make a scan partial, and the summary of the coverage names it. Stores left behind by a service that was turned off cannot be seen; where datactl saw a store there before, the gap counts like a refusal.
+
 Not read, and named with every answer: the members of Entra groups, the names of users and applications (only their object IDs), Azure Policy, network rules, shared keys and SAS tokens that were given out, Cosmos DB data roles and database users. ABAC conditions are kept as text and keep the answer open.
 
 ## Set it up

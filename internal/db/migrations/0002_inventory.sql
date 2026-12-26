@@ -438,6 +438,7 @@ CREATE TABLE datactl.access_gaps (
   target_type    text NOT NULL CHECK (target_type IN ('object','group')),
   target_id      uuid NOT NULL,   -- an object, or the principal of a group; both go only with their source
   reason         text NOT NULL DEFAULT '',
+  off            boolean NOT NULL DEFAULT false, -- the service is turned off and nothing was seen there
   first_seen_at  timestamptz NOT NULL,
   last_seen_at   timestamptz NOT NULL,
   ended_at       timestamptz,

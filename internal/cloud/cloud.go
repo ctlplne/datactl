@@ -328,7 +328,7 @@ type BlindSpot struct {
 	SourceID string    `json:"source_id"`
 	Source   string    `json:"source"`
 	Part     string    `json:"part" doc:"account/region/service"`
-	State    string    `json:"state" enum:"denied,throttled,unreadable"`
+	State    string    `json:"state" enum:"denied,throttled,unreadable,off"`
 	Note     string    `json:"note"`
 	LastSeen time.Time `json:"looked_at"`
 }
@@ -340,6 +340,8 @@ type Summary struct {
 	Matters    map[string]int `json:"matters" doc:"Stores by reason"`
 	Types      map[string]int `json:"types"`
 	BlindSpots []BlindSpot    `json:"blind_spots" doc:"Parts that were not listed; an empty list of stores there does not mean that there are none"`
+	TurnedOff  []BlindSpot    `json:"turned_off" doc:"Services and regions that the provider says are turned off and where no store was ever seen"`
+	OffNote    string         `json:"off_note,omitempty" doc:"What is off, in one sentence"`
 	NeverRead  []string       `json:"never_looked_for" doc:"Kinds of store that no cloud source finds"`
 	Sources    []SourceState  `json:"sources"`
 }
@@ -362,7 +364,7 @@ var neverRead = []string{
 // Summarise counts.
 func (s *Service) Summarise(ctx context.Context, p *authn.Principal, source ids.UUID) (*Summary, error) {
 	out := &Summary{Coverage: map[string]int{Covered: 0, Partly: 0, NotCovered: 0}, Matters: map[string]int{}, Types: map[string]int{},
-		BlindSpots: []BlindSpot{}, NeverRead: neverRead, Sources: []SourceState{}}
+		BlindSpots: []BlindSpot{}, TurnedOff: []BlindSpot{}, NeverRead: neverRead, Sources: []SourceState{}}
 	var e *estate
 	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) (err error) {
 		if e, err = s.load(ctx, tx, p, source, false); err != nil {
@@ -393,7 +395,15 @@ func (s *Service) Summarise(ctx context.Context, p *authn.Principal, source ids.
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		brows, err := tx.Query(ctx, `SELECT o.source_id::text, s.name, o.path, o.state, o.state_note, o.last_seen_at FROM objects o JOIN sources s ON s.id = o.source_id
+		// A part that is turned off and where a store was seen before is a blind
+		// spot like any other: the store may still be there.
+		brows, err := tx.Query(ctx, `SELECT o.source_id::text, s.name, o.path, o.state, o.state_note, o.last_seen_at, o.state = 'off' AND NOT EXISTS (
+				WITH RECURSIVE below AS (
+					SELECT id, kind FROM objects WHERE source_id = o.source_id AND parent_id = o.id AND removed_at IS NULL
+					UNION
+					SELECT c.id, c.kind FROM objects c JOIN below b ON c.parent_id = b.id WHERE c.source_id = o.source_id AND c.removed_at IS NULL)
+				SELECT 1 FROM below WHERE kind = 'data_store')
+			FROM objects o JOIN sources s ON s.id = o.source_id
 			WHERE o.source_id = ANY($1::uuid[]) AND o.kind IN ('cloud_account','cloud_region','cloud_service') AND o.state <> 'present' AND o.removed_at IS NULL
 			ORDER BY o.source_id, o.path LIMIT 1000`, raw)
 		if err != nil {
@@ -403,7 +413,8 @@ func (s *Service) Summarise(ctx context.Context, p *authn.Principal, source ids.
 		for brows.Next() {
 			var b BlindSpot
 			var id string
-			if err := brows.Scan(&id, &b.Source, &b.Part, &b.State, &b.Note, &b.LastSeen); err != nil {
+			var quiet bool
+			if err := brows.Scan(&id, &b.Source, &b.Part, &b.State, &b.Note, &b.LastSeen, &quiet); err != nil {
 				return err
 			}
 			u, err := ids.ParseUUID(id)
@@ -411,13 +422,18 @@ func (s *Service) Summarise(ctx context.Context, p *authn.Principal, source ids.
 				return err
 			}
 			b.SourceID = ids.Format("src", u)
-			out.BlindSpots = append(out.BlindSpots, b)
+			if quiet {
+				out.TurnedOff = append(out.TurnedOff, b)
+			} else {
+				out.BlindSpots = append(out.BlindSpots, b)
+			}
 		}
 		return brows.Err()
 	})
 	if err != nil {
 		return nil, err
 	}
+	out.OffNote = offNote(out.TurnedOff)
 	now := s.now()
 	for _, x := range e.stores {
 		d := e.describe(x, now)
@@ -429,6 +445,22 @@ func (s *Service) Summarise(ctx context.Context, p *authn.Principal, source ids.
 		}
 	}
 	return out, nil
+}
+
+// offNote says in one sentence what is turned off.
+func offNote(off []BlindSpot) string {
+	if len(off) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, min(len(off), 10))
+	for _, b := range off[:min(len(off), 10)] {
+		parts = append(parts, b.Part)
+	}
+	more := ""
+	if len(off) > len(parts) {
+		more = fmt.Sprintf(" and %d more", len(off)-len(parts))
+	}
+	return "Turned off at the provider: " + strings.Join(parts, ", ") + more + ". Stores left behind by a service that was turned off cannot be seen."
 }
 
 // Changes is what happened since a point in time.

@@ -351,6 +351,7 @@ const (
 	StateThrottled   ObjectState = "throttled"   // provider refused for load; retry later
 	StateExcluded    ObjectState = "excluded"    // outside the configured scope
 	StateUnreadable  ObjectState = "unreadable"  // a container whose contents could not be listed for another reason
+	StateOff         ObjectState = "off"         // the source says that the service is turned off here
 )
 
 // Column describes one field of a structured object.
@@ -407,6 +408,11 @@ type Gap struct {
 	Object string `json:"object,omitempty"` // object ID
 	Group  string `json:"group,omitempty"`  // principal ID, reported before the gap
 	Reason string `json:"reason"`           // safe text without provider messages or values
+	// Off says that the source itself answered that the service is turned off,
+	// by its documented reason, so that nothing is expected there. A refusal is
+	// never Off. Where something was seen there before, the gap counts like any
+	// other.
+	Off bool `json:"off,omitempty"`
 }
 
 // AccessFact is one identity or permission statement. Exactly one field is set.

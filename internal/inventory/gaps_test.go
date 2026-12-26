@@ -149,3 +149,52 @@ func TestReadingSingleObjectsAndGaps(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// TestAServiceThatIsOffIsAGapOnlyWhereSomethingWasSeen: a source that says a
+// service is turned off has nothing there to read, unless datactl saw
+// something there before. Then what it saw is kept and the gap counts.
+func TestAServiceThatIsOffIsAGapOnlyWhereSomethingWasSeen(t *testing.T) {
+	d := newDesk(t)
+	// "used" holds a file. "never" holds nothing, and "shell" only containers.
+	d.listed(0, map[string]string{"used": "", "file": "used", "never": "", "shell": "", "inner": "shell"})
+	d.tx(func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE objects SET kind = 'cloud_service' WHERE provider_id IN ('used','never','shell','inner')")
+		return err
+	})
+	d.listed(0, map[string]string{"file": "used"})
+	off := func(object string) connector.AccessFact {
+		return connector.AccessFact{Gap: &connector.Gap{Object: object, Reason: "turned off", Off: true}}
+	}
+	state := func() []string {
+		var out []string
+		d.tx(func(ctx context.Context, tx db.Tx) error {
+			out = nil
+			rows, err := tx.Query(ctx, `SELECT o.provider_id || ' ' || a.off::text FROM access_gaps a JOIN objects o ON o.id = a.target_id WHERE a.ended_at IS NULL`)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var s string
+				if err := rows.Scan(&s); err != nil {
+					return err
+				}
+				out = append(out, s)
+			}
+			return rows.Err()
+		})
+		slices.Sort(out)
+		return out
+	}
+	for minute := 1; minute <= 2; minute++ {
+		d.read(d.at(minute), person("ann", "user"), off("used"), off("never"), off("shell"))
+		var counted int64
+		d.tx(func(ctx context.Context, tx db.Tx) (err error) {
+			counted, err = inventory.SettleOffGaps(ctx, tx, d.source, []string{"cloud_service"})
+			return err
+		})
+		if want := []string{"never true", "shell true", "used false"}; !slices.Equal(state(), want) || counted != 1 {
+			t.Fatalf("read %d: %q, %d counted", minute, state(), counted)
+		}
+	}
+}

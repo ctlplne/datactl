@@ -39,13 +39,16 @@ type fakeARM struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu       sync.Mutex
-	lists    map[string][]any
-	deny     map[string]bool // path suffix in lower case
-	throttle map[string]int
-	calls    []*http.Request
-	badHosts []string
-	nextHost string // host that next links point to
+	mu    sync.Mutex
+	lists map[string][]any
+	deny  map[string]bool // path suffix in lower case
+	// unregistered are the path suffixes of resource providers that the
+	// subscription has not registered.
+	unregistered []string
+	throttle     map[string]int
+	calls        []*http.Request
+	badHosts     []string
+	nextHost     string // host that next links point to
 }
 
 func newFake(t *testing.T) *fakeARM {
@@ -111,6 +114,12 @@ func (f *fakeARM) serve(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("unexpected request %s %s%s", r.Method, r.Host, r.URL)
 		fail(400, "BadRequest")
 		return
+	}
+	for _, suffix := range f.unregistered {
+		if strings.HasSuffix(path, suffix) {
+			fail(409, "MissingSubscriptionRegistration")
+			return
+		}
 	}
 	for suffix := range f.deny {
 		if strings.HasSuffix(path, suffix) {

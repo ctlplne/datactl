@@ -63,6 +63,7 @@ func always(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Con
 // ruleSets are the rules of each kind of source. A kind without an entry has
 // genericRules.
 var ruleSets = map[string]*rules{
+	"opensearch":         &searchRules,
 	"okta":               &oktaRules,
 	"aws_account":        &awsAccountRules,
 	"azure_subscription": &azureSubscriptionRules,
@@ -826,3 +827,13 @@ var oktaRules = rules{
 	covers:  treeCovers,
 	missing: "Sign-on and authentication policies, network zones and administrator roles' own reach are not evaluated.",
 }
+
+// OpenSearch and Elasticsearch -----------------------------------------------
+
+// Rights add up. The connector has matched the patterns of the roles against
+// the indices, so a grant names what it is on.
+var searchRules = func() rules {
+	r := genericRules
+	r.missing = "Users of LDAP, SAML and other outside realms are not listed, roles kept in files are not read, and rules on the network or at a proxy are not evaluated."
+	return r
+}()

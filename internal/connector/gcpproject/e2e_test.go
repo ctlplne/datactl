@@ -1,16 +1,21 @@
 package gcpproject
 
 import (
+	"encoding/json"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ctlplne/datactl/internal/access"
+	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/cloud"
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/cloudstore/cloudtest"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
+	"github.com/ctlplne/datactl/internal/scan"
+	"github.com/ctlplne/datactl/internal/sources"
 )
 
 func init() {
@@ -33,8 +38,23 @@ func TestFromAProjectToCoverageProposalsChangesAndAccess(t *testing.T) {
 		"audience": "//iam.googleapis.com/projects/1234567/locations/global/workloadIdentityPools/p/providers/q", "subject_token_file": file, "vertex_regions": "europe-west4"}, map[string]string{})
 	p.Activate(t, src.ID)
 	p.Source(t, "gcs", "Private bucket", map[string]string{"buckets": "shop-private", "credential_mode": "service_account_key"}, map[string]string{"service_account_key": "{}"})
-	if sc := p.Scan(t, src.ID); sc.Status != "succeeded" {
+	// Valkey is turned off in this project and nothing of it was ever seen.
+	const valkey = "memorystore.googleapis.com/v1/projects/shop-prod/locations/-/instances"
+	f.mu.Lock()
+	f.deny[valkey] = "SERVICE_DISABLED"
+	f.mu.Unlock()
+	if sc := p.Scan(t, src.ID); sc.Status != "succeeded" || counts(t, sc).AccessOff != 1 || counts(t, sc).AccessGaps != 0 {
 		t.Fatalf("first scan: %+v", sc)
+	}
+	var gaps api.Page[access.GapInfo]
+	p.Admin.Must("GET", "/api/v1/sources/"+src.ID+"/access-gaps", nil, &gaps)
+	if len(gaps.Items) != 1 || gaps.Items[0].State != "off" {
+		t.Errorf("gaps: %+v", gaps.Items)
+	}
+	var sum cloud.Summary
+	p.Admin.Must("GET", "/api/v1/cloud/summary", nil, &sum)
+	if len(sum.TurnedOff) != 1 || len(sum.BlindSpots) != 0 || !strings.Contains(sum.OffNote, "cannot be seen") {
+		t.Errorf("summary: %+v %+v %q", sum.TurnedOff, sum.BlindSpots, sum.OffNote)
 	}
 	if got := p.Store(t, bkt+"shop-private"); got.Coverage != cloud.Partly || got.CoveredBy[0].Name != "Private bucket" {
 		t.Errorf("the bucket that a draft source reads: %+v", got.CoveredBy)
@@ -51,10 +71,23 @@ func TestFromAProjectToCoverageProposalsChangesAndAccess(t *testing.T) {
 	// listed.
 	f.mu.Lock()
 	f.docs[gcsB+"/shop-private/iam"] = policy()
-	f.deny["sqladmin.googleapis.com/v1/projects/shop-prod/instances"] = "IAM_PERMISSION_DENIED"
+	// Cloud SQL, where instances were seen, is turned off as well.
+	f.deny["sqladmin.googleapis.com/v1/projects/shop-prod/instances"] = "SERVICE_DISABLED"
 	f.mu.Unlock()
-	if sc := p.Scan(t, src.ID); sc.Status != "partial" {
+	if sc := p.Scan(t, src.ID); sc.Status != "partial" || counts(t, sc).AccessOff != 1 || counts(t, sc).AccessGaps != 1 {
 		t.Fatalf("second scan: %+v", sc)
+	}
+	p.Admin.Must("GET", "/api/v1/sources/"+src.ID+"/access-gaps", nil, &gaps)
+	states := map[string]string{}
+	for _, g := range gaps.Items {
+		states[g.Name[strings.LastIndexByte(g.Name, '/')+1:]] = g.State
+	}
+	if states["cloudsql"] != "unread" || states["valkey"] != "off" || len(states) != 2 {
+		t.Errorf("gaps: %v", states)
+	}
+	p.Admin.Must("GET", "/api/v1/cloud/summary", nil, &sum)
+	if len(sum.TurnedOff) != 1 || len(sum.BlindSpots) != 1 || sum.BlindSpots[0].State != "off" {
+		t.Errorf("summary: off %+v, blind %+v", sum.TurnedOff, sum.BlindSpots)
 	}
 	if got := p.Access(t, bkt+"shop-private", "read"); strings.Contains(got, ana) || strings.Contains(got, "unconfirmed_since") {
 		t.Errorf("a permission that was removed is still shown: %s", got)
@@ -70,4 +103,13 @@ func TestFromAProjectToCoverageProposalsChangesAndAccess(t *testing.T) {
 	if strings.Contains(p.Log.String(), subject) || strings.Contains(p.Log.String(), marker) {
 		t.Error("the log holds a value that it must not")
 	}
+}
+
+func counts(t *testing.T, sc sources.Scan) scan.Counts {
+	t.Helper()
+	var c scan.Counts
+	if err := json.Unmarshal(sc.Counts, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

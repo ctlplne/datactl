@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -508,5 +509,28 @@ func TestGrantsOnTheSubscriptionDifferInWhatTheInventoryCompares(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAResourceProviderThatIsNotRegisteredIsOffAndARefusalIsNot(t *testing.T) {
+	f := world(t)
+	f.unregistered = []string{"/providers/microsoft.databricks/workspaces"}
+	f.deny["/providers/microsoft.sql/servers"] = true
+	s := openFake(t, f, nil)
+	l := discover(t, s, connector.Scope{}, "")
+	if o := l.objects["azure:"+sub1+":databricks"]; o.State != connector.StateOff {
+		t.Errorf("databricks: %q %q", o.State, o.StateNote)
+	}
+	off := map[string]bool{}
+	if err := s.ReadAccess(context.Background(), connector.Scope{}, func(x connector.AccessFact) error {
+		if g := x.Gap; g != nil {
+			off[g.Object] = g.Off
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(off, map[string]bool{"azure:" + sub1 + ":databricks": true, "azure:" + sub1 + ":sql": false}) {
+		t.Errorf("gaps and whether they are off: %v", off)
 	}
 }

@@ -170,27 +170,34 @@ func (s *session) regionsOf(ctx context.Context, a *account) ([]string, error) {
 		}
 		cfg := s.sdk(a.aws, s.set.home)
 		c := ec2.NewFromConfig(cfg, func(o *ec2.Options) { o.BaseEndpoint = host("ec2", s.set.home) })
-		// Without AllRegions the answer holds the regions that are enabled for
-		// the account.
-		r, err := c.DescribeRegions(ctx, &ec2.DescribeRegionsInput{})
+		// Every region, with whether the account has it enabled.
+		r, err := c.DescribeRegions(ctx, &ec2.DescribeRegionsInput{AllRegions: aws.Bool(true)})
 		if err != nil {
 			a.err = s.failed("ec2:DescribeRegions", err)
 			a.regions = slices.Clone(s.set.regions)
 			return
 		}
-		var enabled []string
+		var enabled, off []string
 		for _, x := range r.Regions {
-			if n := aws.ToString(x.RegionName); regionPattern.MatchString(n) {
+			n := aws.ToString(x.RegionName)
+			switch {
+			case !regionPattern.MatchString(n):
+			case aws.ToString(x.OptInStatus) == "not-opted-in":
+				off = append(off, n)
+			default:
 				enabled = append(enabled, n)
 			}
 		}
-		slices.Sort(enabled)
-		if len(s.set.regions) == 0 {
-			a.regions = enabled
-			return
+		if len(s.set.regions) > 0 {
+			asked := func(r string) bool { return !slices.Contains(s.set.regions, r) }
+			off = slices.DeleteFunc(off, asked)
+			// A named region that the account does not have enabled is off;
+			// one that the answer does not know is tried and reported.
+			enabled = slices.DeleteFunc(slices.Clone(s.set.regions), func(r string) bool { return slices.Contains(off, r) })
 		}
-		a.regions = slices.Clone(s.set.regions)
-		slices.Sort(a.regions)
+		slices.Sort(enabled)
+		slices.Sort(off)
+		a.regions, a.off = enabled, off
 	})
 	return a.regions, a.err
 }
@@ -263,6 +270,19 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		if a.state != "" && a.state != "ACTIVE" {
 			continue
 		}
+		for _, r := range a.off {
+			if !scope.MayContain(a.id + "/" + r) {
+				continue
+			}
+			const note = "the region is not enabled for this account"
+			if err := emit(connector.Object{Ref: connector.Ref{Account: a.id, Region: r, ID: regionNode(a.id, r), Path: a.id + "/" + r, Namespace: a.id}, Parent: accountNode(a.id),
+				Kind: cloudstore.KindRegion, Name: r, State: connector.StateOff, StateNote: note, Attributes: map[string]string{cloudstore.AttrProvider: "aws"}}); err != nil {
+				return err
+			}
+			s.mu.Lock()
+			s.unlisted.Off(regionNode(a.id, r), note)
+			s.mu.Unlock()
+		}
 		for _, r := range append([]string{globalRegion}, regions...) {
 			if !scope.MayContain(a.id + "/" + r) {
 				continue
@@ -303,7 +323,11 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		node := serviceNode(u)
 		if r.Err != nil {
 			s.mu.Lock()
-			s.unlisted.Object(node, note)
+			if state == connector.StateOff {
+				s.unlisted.Off(node, note)
+			} else {
+				s.unlisted.Object(node, note)
+			}
 			s.mu.Unlock()
 		}
 		if err := emit(connector.Object{Ref: connector.Ref{Account: u.Account, Region: u.Region, ID: node, Path: u.Key(), Namespace: u.Account},

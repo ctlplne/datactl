@@ -24,7 +24,7 @@ import (
 
 // ContentKinds are object kinds whose content can be inspected. Containers
 // such as databases and buckets have no content of their own.
-var ContentKinds = []string{"table", "view", "materialized_view", "external_table", "snapshot", "file", "message", "collection", "index", "keyspace", "document", "record_type"}
+var ContentKinds = []string{"table", "view", "materialized_view", "external_table", "snapshot", "file", "message", "collection", "index", "data_stream", "keyspace", "document", "record_type"}
 
 // HasContent reports whether an object kind is inspected.
 func HasContent(kind string) bool { return slices.Contains(ContentKinds, kind) }
@@ -233,7 +233,7 @@ const massMinimum = 20
 // was known. andInSight leaves it out of a statement on objects.
 const (
 	outOfSight = `WITH RECURSIVE shut AS (
-			SELECT id, false AS below FROM objects WHERE source_id = $1 AND removed_at IS NULL AND last_seen_at >= $2 AND state IN ('denied', 'throttled', 'unreadable')
+			SELECT id, false AS below FROM objects WHERE source_id = $1 AND removed_at IS NULL AND last_seen_at >= $2 AND state IN ('denied', 'throttled', 'unreadable', 'off')
 			UNION
 			SELECT o.id, true FROM objects o JOIN shut s ON o.parent_id = s.id WHERE o.source_id = $1 AND o.removed_at IS NULL)
 		`
@@ -657,40 +657,68 @@ const keptByGaps = `WITH RECURSIVE under AS (
 // upsertGaps records what a read could not look into. A gap keeps the time it
 // was first met.
 func upsertGaps(ctx context.Context, tx db.Tx, tenant, source ids.UUID, at time.Time, gaps []connector.Gap) (dangling int64, err error) {
-	objects, groups := map[string]string{}, map[string]string{} // provider ID to reason
+	type gap struct {
+		reason string
+		off    bool
+	}
+	objects, groups := map[string]gap{}, map[string]gap{} // by provider ID
 	for _, g := range gaps {
-		switch {
-		case g.Object != "":
-			objects[clean(g.Object, 2000)] = clean(g.Reason, 500)
-		case g.Group != "":
-			groups[clean(g.Group, 2000)] = clean(g.Reason, 500)
-		default:
+		list, id := objects, g.Object
+		if id == "" {
+			list, id = groups, g.Group
+		}
+		if id == "" {
 			dangling++
+			continue
+		}
+		id = clean(id, 2000)
+		// A refusal is not forgotten because the same thing is also off.
+		if old, ok := list[id]; !ok || old.off {
+			list[id] = gap{clean(g.Reason, 500), g.Off}
 		}
 	}
 	for _, x := range []struct {
 		table, kind string
-		list        map[string]string
+		list        map[string]gap
 	}{{"objects", "object", objects}, {"principals", "group", groups}} {
 		if len(x.list) == 0 {
 			continue
 		}
 		var names, reasons, rows []string
-		for name, reason := range x.list {
-			names, reasons, rows = append(names, name), append(reasons, reason), append(rows, ids.New().String())
+		var off []bool
+		for name, g := range x.list {
+			names, reasons, rows, off = append(names, name), append(reasons, g.reason), append(rows, ids.New().String()), append(off, g.off)
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO access_gaps AS a (tenant_id, id, source_id, target_type, target_id, reason, first_seen_at, last_seen_at)
-			SELECT $1, i.id, $2, $7, t.id, i.reason, $6, $6 FROM unnest($3::text[], $4::text[], $5::uuid[]) AS i(name, reason, id)
+		tag, err := tx.Exec(ctx, `INSERT INTO access_gaps AS a (tenant_id, id, source_id, target_type, target_id, reason, off, first_seen_at, last_seen_at)
+			SELECT $1, i.id, $2, $7, t.id, i.reason, i.off, $6, $6 FROM unnest($3::text[], $4::text[], $5::uuid[], $8::boolean[]) AS i(name, reason, id, off)
 			JOIN `+x.table+` t ON t.source_id = $2 AND t.provider_id = i.name
 			ON CONFLICT (tenant_id, source_id, target_type, target_id) WHERE ended_at IS NULL
-			DO UPDATE SET last_seen_at = GREATEST(a.last_seen_at, EXCLUDED.last_seen_at), reason = EXCLUDED.reason`,
-			tenant.String(), source.String(), names, reasons, rows, at, x.kind)
+			DO UPDATE SET last_seen_at = GREATEST(a.last_seen_at, EXCLUDED.last_seen_at), reason = EXCLUDED.reason, off = EXCLUDED.off`,
+			tenant.String(), source.String(), names, reasons, rows, at, x.kind, off)
 		if err != nil {
 			return dangling, fmt.Errorf("store access gaps: %w", err)
 		}
 		dangling += int64(len(x.list)) - tag.RowsAffected()
 	}
 	return dangling, nil
+}
+
+// SettleOffGaps turns the gap of a service that is off into an ordinary gap
+// where something was seen below it before: then there is something that
+// nobody can see any more. containers are the kinds of object that only hold
+// other objects and so are not something that was seen. It returns how many
+// gaps now count.
+func SettleOffGaps(ctx context.Context, tx db.Tx, source ids.UUID, containers []string) (int64, error) {
+	tag, err := tx.Exec(ctx, `UPDATE access_gaps a SET off = false WHERE a.source_id = $1 AND a.ended_at IS NULL AND a.off AND a.target_type = 'object' AND EXISTS (
+		WITH RECURSIVE below AS (
+			SELECT id, kind FROM objects WHERE source_id = $1 AND parent_id = a.target_id AND removed_at IS NULL
+			UNION
+			SELECT o.id, o.kind FROM objects o JOIN below b ON o.parent_id = b.id WHERE o.source_id = $1 AND o.removed_at IS NULL)
+		SELECT 1 FROM below WHERE NOT kind = ANY($2))`, source.String(), containers)
+	if err != nil {
+		return 0, fmt.Errorf("settle the gaps of services that are off: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // FinishObjectAccess ends the permissions on some objects that a fresh look at

@@ -22,8 +22,8 @@ build: ## Build the product, verifier and lab binaries into bin/
 test: ## Run all Go tests
 	$(GO) test ./...
 
-test-connectors: ## Run the connector tests against real MySQL, MariaDB, MongoDB and Valkey servers (Docker with local images, or DATACTL_TEST_MYSQL_DSN, DATACTL_TEST_MARIADB_DSN)
-	$(GO) test -tags connectors -race -count=1 -timeout 90m -p 1 ./internal/connector/mysql ./internal/connector/mongodb ./internal/connector/redis ./internal/connector/connectortest/...
+test-connectors: ## Run the connector tests against real MySQL, MariaDB, MongoDB, Valkey and OpenSearch servers (Docker with local images, or DATACTL_TEST_MYSQL_DSN, DATACTL_TEST_MARIADB_DSN)
+	$(GO) test -tags connectors -race -count=1 -timeout 90m -p 1 ./internal/connector/mysql ./internal/connector/mongodb ./internal/connector/redis ./internal/connector/opensearch ./internal/connector/connectortest/...
 	$(MAKE) test-object-stores
 
 test-object-stores: ## Run the Azure Blob and Google Cloud Storage tests against Azurite and fake-gcs-server containers, one at a time (images pinned by digest and already pulled)

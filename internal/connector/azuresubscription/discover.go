@@ -98,6 +98,8 @@ func outcome(err error) (connector.ObjectState, string) {
 		return connector.StatePresent, ""
 	case errors.As(err, &e) && e.state == connector.StateDenied:
 		return e.state, "access denied: " + e.action + " (" + e.code + ")"
+	case errors.As(err, &e) && e.state == connector.StateOff:
+		return e.state, "the resource provider is not registered for this subscription: " + e.action
 	case errors.As(err, &e) && e.state == connector.StateThrottled:
 		return e.state, "Azure kept refusing for load: " + e.action + "; the next scan tries again"
 	case errors.As(err, &e):
@@ -165,7 +167,11 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		node := "azure:" + u.Account + ":" + u.Service
 		if r.Err != nil {
 			s.mu.Lock()
-			s.unlisted.Object(node, note)
+			if state == connector.StateOff {
+				s.unlisted.Off(node, note)
+			} else {
+				s.unlisted.Object(node, note)
+			}
 			s.mu.Unlock()
 		}
 		if err := emit(connector.Object{Ref: connector.Ref{Account: u.Account, ID: node, Path: u.Key(), Namespace: u.Account}, Parent: accountNode(u.Account),

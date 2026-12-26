@@ -178,6 +178,9 @@ jobs:
           docker pull mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
           docker pull valkey/valkey@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
           echo "127.0.0.1 node0.dev.localhost node1.dev.localhost" | sudo tee -a /etc/hosts
+      - name: Pull the OpenSearch image
+        # Apache-2.0. The tests start one node with a small heap and never pull.
+        run: docker pull opensearchproject/opensearch@sha256:72fe2fc84be8295906b8efca020b46c58ed45c8da60cd9b8b49e1991e38e89a4
       - name: Emulator images for the object store connectors
         # Pinned by digest. The tests start their own containers, named
         # datactl-azurite-<hex> and datactl-fakegcs-<hex>, and never pull.

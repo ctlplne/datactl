@@ -97,7 +97,7 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 				return rep, err
 			}
 			var e *apiError
-			if errors.As(err, &e) && e.code == "SERVICE_DISABLED" {
+			if errors.As(err, &e) && e.state == connector.StateOff {
 				disabled[svc.name+" in "+p.id] = true
 			}
 		}
@@ -115,7 +115,7 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 	}
 	slices.Sort(rep.Excess)
 	for k := range disabled {
-		rep.Warnings = append(rep.Warnings, "the API of "+k+" is not enabled; what is there is unknown")
+		rep.Warnings = append(rep.Warnings, "the API of "+k+" is turned off; stores left behind there cannot be seen")
 	}
 	slices.Sort(rep.Warnings)
 	rep.ReadProof = "projects.testIamPermissions and the first page of each list in each project tried"

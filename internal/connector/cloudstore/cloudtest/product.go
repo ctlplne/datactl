@@ -15,8 +15,10 @@ import (
 	"github.com/ctlplne/datactl/internal/api"
 	"github.com/ctlplne/datactl/internal/api/apitest"
 	"github.com/ctlplne/datactl/internal/classify"
+	"github.com/ctlplne/datactl/internal/classify/detect"
 	"github.com/ctlplne/datactl/internal/cloud"
 	"github.com/ctlplne/datactl/internal/db"
+	"github.com/ctlplne/datactl/internal/explorer"
 	"github.com/ctlplne/datactl/internal/ids"
 	"github.com/ctlplne/datactl/internal/jobs"
 	"github.com/ctlplne/datactl/internal/parse"
@@ -40,14 +42,14 @@ func Start(t *testing.T, dirs ...string) *Product {
 	var runner *jobs.Runner
 	p.Env = apitest.New(t, func(e *apitest.Env) []api.Extension {
 		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-		eng := classify.NewEngine(classify.Options{})
+		eng := classify.NewEngine(classify.Options{Detectors: detect.Builtin(), Bundle: detect.BundleEvidence})
 		place := secretref.Place{Dirs: dirs}
 		x := &scan.Executor{Secrets: place, DB: e.DB, Keys: e.Keys, Log: quiet, Parse: parse.Parse, Limits: parse.DefaultLimits(), Worker: "test", AfterScan: cloud.AfterScan,
 			Engine: func(context.Context, ids.UUID) (*classify.Engine, error) { return eng, nil }}
 		runner = jobs.NewRunner(e.DB, quiet, jobs.Options{Owner: "test", Queues: []string{"scan"}, Poll: 20 * time.Millisecond})
 		runner.Handle(scan.JobKind, x.Handle)
 		return []api.Extension{&sources.Service{DB: e.DB, Keys: e.Keys, Exec: x, Secrets: place}, &cloud.Service{DB: e.DB},
-			&access.Service{DB: e.DB, Changed: func(context.Context, db.Tx, ids.UUID, ids.UUID) error { return nil }}}
+			&explorer.Service{DB: e.DB}, &access.Service{DB: e.DB, Changed: func(context.Context, db.Tx, ids.UUID, ids.UUID) error { return nil }}}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

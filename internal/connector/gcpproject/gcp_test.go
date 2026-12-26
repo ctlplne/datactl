@@ -185,7 +185,7 @@ func TestARefusedDisabledOrThrottledAPIIsNeverEmpty(t *testing.T) {
 	f.throttle["spanner.googleapis.com/v1/projects/shop-prod/instances"] = 100
 	s := openFake(t, f, nil)
 	l := discover(t, s, "")
-	for node, want := range map[string]connector.ObjectState{"gcp:shop-prod:cloudsql": connector.StateDenied, "gcp:shop-prod:spanner": connector.StateThrottled,
+	for node, want := range map[string]connector.ObjectState{"gcp:shop-prod:cloudsql": connector.StateOff, "gcp:shop-prod:spanner": connector.StateThrottled,
 		"gcp:shop-prod:vertex": connector.StateUnreadable, "gcp:shop-prod:storage": connector.StatePresent} {
 		o := l.objects[node]
 		if o.State != want || strings.Contains(o.StateNote, marker) {

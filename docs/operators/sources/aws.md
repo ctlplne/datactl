@@ -46,6 +46,8 @@ datactl reads the users, groups and roles of each account with their identity po
 
 When a part cannot be read (a refused service or region, a policy, the roles of one account), the collection records a gap there. What was known under it stays, every answer that rests on it says since when it could not be confirmed, and permissions that were removed anywhere else end as usual.
 
+What is turned off at the provider (a service that the account has not subscribed to, or a region that is not enabled) is kept apart from a refusal: it does not make a scan partial, and the summary of the coverage names it. Stores left behind by a service that was turned off cannot be seen; where datactl saw a store there before, the gap counts like a refusal.
+
 Not evaluated, and named with every answer: service control policies, resource control policies, session policies, VPC endpoint policies, KMS key policies, network rules and the users inside a database. A permission boundary is named and keeps the answer open. A condition keeps it open. A denial that takes only some actions of a kind keeps it open.
 
 ## Set it up for one account

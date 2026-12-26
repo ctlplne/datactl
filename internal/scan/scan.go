@@ -15,6 +15,7 @@ import (
 	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/classify"
 	"github.com/ctlplne/datactl/internal/connector"
+	"github.com/ctlplne/datactl/internal/connector/cloudstore"
 	"github.com/ctlplne/datactl/internal/crypto"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/ids"
@@ -120,6 +121,9 @@ type Counts struct {
 	// AccessGaps counts the objects and groups whose permissions could not be
 	// read. What was known under them stays, shown as unconfirmed.
 	AccessGaps int64 `json:"access_gaps,omitempty"`
+	// AccessOff counts the services that the source says are turned off and
+	// where nothing was ever seen. They do not make a scan partial.
+	AccessOff int64 `json:"access_off,omitempty"`
 	// Notes say what the connector left out on purpose or could not know
 	// (connector.Noter).
 	Notes []string `json:"notes,omitempty"`
@@ -531,6 +535,8 @@ func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, erro
 			r.counts.Memberships++
 		case f.Grant != nil:
 			r.counts.Grants++
+		case f.Gap != nil && f.Gap.Off:
+			r.counts.AccessOff++
 		case f.Gap != nil:
 			r.counts.AccessGaps++
 		}
@@ -548,6 +554,11 @@ func (r *run) collect(ctx context.Context, s connector.Session) (time.Time, erro
 	}
 	if err == nil || incomplete {
 		ferr := r.x.DB.InTenant(ctx, r.tenant, func(ctx context.Context, tx db.Tx) error {
+			counted, err := inventory.SettleOffGaps(ctx, tx, r.src.ID, cloudstore.ContainerKinds)
+			if err != nil {
+				return err
+			}
+			r.counts.AccessGaps, r.counts.AccessOff = r.counts.AccessGaps+counted, max(r.counts.AccessOff-counted, 0)
 			// An unread group is not an empty group. What an incomplete read did
 			// not see stays open.
 			if !incomplete {

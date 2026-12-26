@@ -196,8 +196,8 @@ func outcome(err error) (connector.ObjectState, string) {
 	switch {
 	case err == nil:
 		return connector.StatePresent, ""
-	case errors.As(err, &e) && e.state == connector.StateDenied && e.code == "SERVICE_DISABLED":
-		return e.state, "the API is not enabled in this project, so datactl cannot say that there is nothing: " + e.permission
+	case errors.As(err, &e) && e.state == connector.StateOff:
+		return e.state, "the API is turned off in this project: " + e.permission
 	case errors.As(err, &e) && e.state == connector.StateDenied:
 		return e.state, "access denied: " + e.permission + " (" + e.code + ")"
 	case errors.As(err, &e) && e.state == connector.StateThrottled:
@@ -264,7 +264,11 @@ func (s *session) Discover(ctx context.Context, scope connector.Scope, cursor st
 		node := "gcp:" + u.Account + ":" + u.Service
 		if r.Err != nil && !errors.Is(r.Err, errNoRegion) {
 			s.mu.Lock()
-			s.unlisted.Object(node, note)
+			if state == connector.StateOff {
+				s.unlisted.Off(node, note)
+			} else {
+				s.unlisted.Object(node, note)
+			}
 			s.mu.Unlock()
 		}
 		if err := emit(connector.Object{Ref: connector.Ref{Account: u.Account, ID: node, Path: u.Key(), Namespace: u.Account}, Parent: accountNode(u.Account),

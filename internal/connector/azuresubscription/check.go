@@ -65,7 +65,10 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 				return rep, err
 			}
 			var e *apiError
-			if errors.As(err, &e) && e.state != connector.StateDenied {
+			switch {
+			case errors.As(err, &e) && e.state == connector.StateOff:
+				rep.Warnings = append(rep.Warnings, "the resource provider of "+svc.name+" is not registered; stores left behind there cannot be seen")
+			case errors.As(err, &e) && e.state != connector.StateDenied:
 				rep.Warnings = append(rep.Warnings, svc.name+": "+reason(err))
 			}
 		}

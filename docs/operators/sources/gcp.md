@@ -18,7 +18,7 @@ Connector kind: `gcp_project`. It finds the data stores of one Google Cloud proj
 
 Google encrypts all stored customer content, so `encrypted` is `yes`. `backup` is `yes` for a Cloud SQL instance with automated backups, a Firestore database with point-in-time recovery and a disk with a snapshot; it is `no` for an instance without backups and a disk without a snapshot, and `unknown` elsewhere.
 
-An API that is refused or not enabled is kept as `denied`, a throttled one as `throttled`, another failure, or a location that did not answer, as `unreadable`. None of them counts as empty. An API that is not enabled is reported as `denied` because datactl cannot say from that answer that nothing is there.
+An API that is refused is kept as `denied`, one that is not enabled as `off`, a throttled one as `throttled`, another failure, or a location that did not answer, as `unreadable`. None of them counts as empty.
 
 Vertex AI has no list over all regions. Name the regions in `vertex_regions`; without them Vertex AI is shown as not read.
 
@@ -34,6 +34,8 @@ Vertex AI has no list over all regions. Name the regions in `vertex_regions`; wi
 datactl reads the IAM policies of the organisation, the folders above each project and the project, the policies of buckets, topics and snapshots, and the access lists of datasets. It looks up the permissions of each role that they name. A binding on a project or above is recorded on the project for the kinds of store it has.
 
 When a part cannot be read (a refused service or region, a policy, the policy of a project), the collection records a gap there. What was known under it stays, every answer that rests on it says since when it could not be confirmed, and permissions that were removed anywhere else end as usual.
+
+What is turned off at the provider (an API that is not enabled in the project) is kept apart from a refusal: it does not make a scan partial, and the summary of the coverage names it. Stores left behind by a service that was turned off cannot be seen; where datactl saw a store there before, the gap counts like a refusal.
 
 Not evaluated, and named with every answer: the members of groups and domains, organisation policies, VPC Service Controls, bucket and object access control lists, Cloud SQL users, resource policies of Bigtable tables and of disks. IAM conditions are kept as text and keep the answer open. **Deny policies are not evaluated**: where one is attached to a project or above it, every permission under it is kept open.
 

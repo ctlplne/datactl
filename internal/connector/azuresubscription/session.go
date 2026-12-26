@@ -182,6 +182,12 @@ func (s *session) get(ctx context.Context, action, target string) ([]byte, error
 		code = fmt.Sprintf("http status %d", resp.StatusCode)
 	}
 	out := &apiError{action: action, code: code, state: connector.StateUnreadable}
+	// The documented code of a resource provider that the subscription has not
+	// registered. No status is documented for it.
+	if code == "MissingSubscriptionRegistration" {
+		out.state = connector.StateOff
+		return nil, out
+	}
 	switch resp.StatusCode {
 	case http.StatusForbidden, http.StatusUnauthorized:
 		out.state = connector.StateDenied

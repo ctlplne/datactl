@@ -167,16 +167,18 @@ func (s *session) read(ctx context.Context, permission, method, host, path strin
 	out := &apiError{permission: permission, code: code, state: connector.StateUnreadable}
 	quota := strings.Contains(code, "QUOTA") || strings.Contains(code, "RATE_LIMIT") || code == "RESOURCE_EXHAUSTED"
 	switch {
+	case resp.StatusCode == http.StatusForbidden && code == "SERVICE_DISABLED":
+		// The documented reason of an API that is not enabled. Another 403 is
+		// a refusal.
+		out.state = connector.StateOff
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable || quota:
 		// Compute answers 403 for a quota as well.
 		out.state = connector.StateThrottled
 	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized:
 		out.state = connector.StateDenied
-		if code != "SERVICE_DISABLED" {
-			s.mu.Lock()
-			s.denials[permission] = true
-			s.mu.Unlock()
-		}
+		s.mu.Lock()
+		s.denials[permission] = true
+		s.mu.Unlock()
 	}
 	return out
 }

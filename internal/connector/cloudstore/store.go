@@ -18,6 +18,9 @@ const (
 	KindStore   = "data_store"
 )
 
+// ContainerKinds are the kinds that only hold other objects.
+var ContainerKinds = []string{KindAccount, KindRegion, KindService}
+
 // Answer is a fact that may be unknown. Unknown is never taken as the safe
 // answer.
 type Answer string

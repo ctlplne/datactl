@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -109,6 +110,10 @@ type defaults struct {
 	// greet reports whether the final server accepts connections. Nil means
 	// that the server speaks first, as MySQL does.
 	greet func(c net.Conn) bool
+	// user is the administrator of the server; empty means root.
+	user string
+	// password makes a password that the server accepts from a random one.
+	password func(random string) string
 }
 
 var kinds = map[string]defaults{
@@ -134,6 +139,18 @@ var kinds = map[string]defaults{
 			return []string{"valkey-server", "--requirepass", pw, "--save", "", "--appendonly", "no"}
 		},
 		greet: greetRESP,
+	},
+	// The administrator's password has to hold letters of both cases, a digit
+	// and a sign, or the demo setup of the security plugin refuses it.
+	"opensearch": {
+		images: []string{"opensearchproject/opensearch@sha256:72fe2fc84be8295906b8efca020b46c58ed45c8da60cd9b8b49e1991e38e89a4"},
+		port:   9200, data: "/usr/share/opensearch/data", prefix: "datactl-search-", user: "admin",
+		password: func(random string) string { return "Dc1!" + random },
+		env: func(pw string) map[string]string {
+			return map[string]string{"discovery.type": "single-node", "OPENSEARCH_JAVA_OPTS": "-Xms512m -Xmx512m",
+				"OPENSEARCH_INITIAL_ADMIN_PASSWORD": pw, "DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI": "true"}
+		},
+		greet: greetOpenSearch,
 	},
 	"mariadb": {
 		images: []string{"mariadb:11.8", "mariadb:lts", "mariadb@sha256:345fa26d595e8c7fe298e0c4098ed400356f502458769c8902229b3437d6da2b"},
@@ -242,6 +259,9 @@ func start(spec Spec) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if def.password != nil {
+		pw = def.password(pw)
+	}
 	suffix, err := randomHex(4)
 	if err != nil {
 		return nil, err
@@ -296,6 +316,9 @@ func start(spec Spec) (*Server, error) {
 	user := "root"
 	if spec.Kind == "valkey" {
 		user = "default"
+	}
+	if def.user != "" {
+		user = def.user
 	}
 	s := &Server{Kind: spec.Kind, Host: "127.0.0.1", User: user, Password: pw, Container: name, Image: image}
 	s.stop = func() {
@@ -558,4 +581,20 @@ func greetRESP(c net.Conn) bool {
 		return false
 	}
 	return b[0] == '+' || b[0] == '-'
+}
+
+// greetOpenSearch asks for the root over TLS without signing in. The server is
+// ready when its security plugin refuses that; before, it answers 503. The
+// certificate is the demo one of a container on the loopback address, and no
+// credential is sent.
+func greetOpenSearch(c net.Conn) bool {
+	t := tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) //nolint:gosec // see above
+	if _, err := t.Write([]byte("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")); err != nil {
+		return false
+	}
+	b := make([]byte, 12)
+	if _, err := io.ReadFull(t, b); err != nil {
+		return false
+	}
+	return string(b) == "HTTP/1.1 401"
 }

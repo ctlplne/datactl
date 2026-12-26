@@ -2,6 +2,7 @@ package awsaccount
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -300,5 +301,53 @@ func TestVaultsAndImagePermissionsThatCannotBeReadStayUnknown(t *testing.T) {
 	}
 	if got := l.attr(t, arn("ec2", "image/ami-1"), "unread"); !strings.Contains(got, "ec2:DescribeImageAttribute") {
 		t.Errorf("unread = %q", got)
+	}
+}
+
+func TestAServiceThatIsNotSubscribedAndARegionThatIsNotEnabledAreOff(t *testing.T) {
+	f := world(t)
+	f.ops["ec2:DescribeRegions"] = func(c call) reply {
+		if c.form.Get("AllRegions") != "true" {
+			t.Error("the regions that are not enabled were not asked for")
+		}
+		return ec2OK("DescribeRegions", x("regionInfo",
+			x("item", text("regionName", eu), text("optInStatus", "opt-in-not-required")),
+			x("item", text("regionName", "me-south-1"), text("optInStatus", "not-opted-in"))))
+	}
+	f.ops["memorydb:DescribeClusters"] = func(call) reply { return reply{status: 400, code: "SubscriptionRequiredException"} }
+	f.ops["redshift:DescribeClusters"] = func(call) reply { return reply{status: 403, code: "OptInRequired"} }
+	f.deny["*/*/rds:DescribeDBInstances"] = true
+	s, _ := openFake(t, f, acct, map[string]string{"regions": ""})
+	l := discover(t, s, connector.Scope{}, "")
+	for node, want := range map[string]connector.ObjectState{
+		regionNode(acct, "me-south-1"):        connector.StateOff,
+		"aws:" + acct + ":eu-west-1:memorydb": connector.StateOff,
+		"aws:" + acct + ":eu-west-1:redshift": connector.StateOff,
+		"aws:" + acct + ":eu-west-1:rds":      connector.StateDenied,
+	} {
+		if o := l.objects[node]; o.State != want {
+			t.Errorf("%s: %q %q, want %s", node, o.State, o.StateNote, want)
+		}
+	}
+	off := map[string]bool{}
+	facts, err := collect(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range facts {
+		if g := x.Gap; g != nil {
+			off[g.Object] = g.Off
+		}
+	}
+	want := map[string]bool{regionNode(acct, "me-south-1"): true, "aws:" + acct + ":eu-west-1:memorydb": true, "aws:" + acct + ":eu-west-1:redshift": true, "aws:" + acct + ":eu-west-1:rds": false}
+	if !maps.Equal(off, want) {
+		t.Errorf("gaps and whether they are off: %v", off)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		if c.region == "me-south-1" {
+			t.Errorf("%s:%s was sent to a region that is not enabled", c.service, c.op)
+		}
 	}
 }

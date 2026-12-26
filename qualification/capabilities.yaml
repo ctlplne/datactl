@@ -809,6 +809,41 @@ capabilities:
       works: "The S3 path shared with MinIO."
       partial: "Identity simulation, instance roles and block public access are tested against the fake only."
       missing: "A real AWS account."
+  - id: sources.opensearch
+    title: "Discover OpenSearch and Elasticsearch indices and read who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "OpenSearch and Elasticsearch clusters"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/opensearch.md]
+    proof:
+      - test: internal/connector/opensearch.TestBothProductsAreListedAndRead
+        asserts: "indices, data streams, aliases, repositories, columns, samples, full reads and binary values from a stand-in of both products"
+        kind: stand_in
+      - test: internal/connector/opensearch.TestOpenSearchAccessAgreesWithTheRulesOfThePlugin
+        asserts: "random users, mappings and roles: answers equal those of an evaluator written from the documentation"
+        kind: stand_in
+      - test: internal/connector/opensearch.TestElasticsearchAccessAgreesWithItsRules
+        asserts: "random roles and API keys: answers equal those of an evaluator written from the documentation"
+        kind: stand_in
+      - test: internal/connector/opensearch.TestTheReviewedChangesAreConditionalAndCanBeTakenBack
+        asserts: "a change stops after another edit and can be taken back"
+        kind: stand_in
+      - test: internal/connector/opensearch.TestFromAClusterToFindingsAndAccess
+        asserts: "with PostgreSQL: scan, findings in documents and binary values, and access through the API"
+        kind: stand_in
+    unproven: "Never run against a real Elasticsearch or Amazon OpenSearch Service. The OpenSearch test in CI has not run yet."
+    support:
+      group: "source"
+      name: "OpenSearch and Elasticsearch"
+      tried: "A stand-in written from the vendor documentation."
+      works: "Listing, sampled and complete reads, users, roles, role mappings, API keys, anonymous access, one reviewed change for each product."
+      partial: "Users of outside realms are not listed. A full read cannot resume."
+      missing: "A real Elasticsearch cluster. Snapshot contents. Roles kept in files."
   - id: sources.cloud.aws
     title: "Find every data store of an AWS account or organisation, say which are covered and which matter, and read who can reach them"
     section: "6"

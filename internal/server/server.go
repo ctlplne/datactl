@@ -44,6 +44,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
 	"github.com/ctlplne/datactl/internal/connector/okta"
+	"github.com/ctlplne/datactl/internal/connector/opensearch"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/redshift"
@@ -89,6 +90,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	postgres.Register()
 	mongodb.Register()
 	mysql.Register()
+	opensearch.Register()
 	redis.Register()
 	s3.Register()
 	awsaccount.Register()

@@ -89,7 +89,7 @@ var descriptor = connector.Descriptor{
 	Notes: []string{
 		"public means that the IAM policy or access list lets anyone in, or that a Cloud SQL instance with a public address accepts every network.",
 		"Google encrypts all stored customer content, so every store is reported as encrypted.",
-		"An API that is not enabled in a project is reported as denied, never as empty.",
+		"An API that is not enabled in a project is reported as turned off. Stores left behind by a service that was turned off cannot be seen.",
 	},
 }
 
