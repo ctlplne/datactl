@@ -21,6 +21,7 @@ export const common = {
   "nav.locked": "Needs a role you do not have",
 
   "action.save": "Save",
+  "action.discardReload": "Discard edits and reload",
   "action.saving": "Saving",
   "action.cancel": "Cancel",
   "action.close": "Close",

@@ -41,7 +41,7 @@ export const navItems: NavItem[] = [
   { to: "/people", label: t("nav.people"), icon: Users, needs: ["users.read", "services.read"] },
   { to: "/audit", label: t("nav.audit"), icon: ScrollText, needs: ["audit.read"] },
   { to: "/evidence", label: t("nav.evidence"), icon: FileCheck2, needs: ["evidence.export"] },
-  { to: "/settings", label: t("nav.settings"), icon: Settings, needs: ["settings.manage", "platform.health", "platform.settings", "audit.read", "tenant.export"] },
+  { to: "/settings", label: t("nav.settings"), icon: Settings, needs: ["settings.manage", "platform.health", "platform.settings", "audit.read", "tenant.export", "export.manage"] },
 ];
 
 export function allowed(item: NavItem, can: (p: string) => boolean): boolean {

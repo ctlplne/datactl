@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { className, formatBytes, formatUtc, relative } from "./format";
+import { className, endOfLocalDay, formatBytes, formatUtc, localDay, localMinute, relative } from "./format";
 import { t, tn } from "@/i18n";
 
 describe("format", () => {
+  it("keeps dates and replay inputs in the viewer's zone until they go to the API", () => {
+    const d = new Date(2026, 11, 31, 23, 45);
+    expect(localDay(1, d)).toBe("2027-01-01");
+    expect(localMinute(d)).toBe("2026-12-31T23:45");
+    expect(endOfLocalDay("2026-12-31")).toBe(new Date(2026, 11, 31, 23, 59, 59).toISOString());
+  });
   it("shows UTC for any instant", () => {
     expect(formatUtc("2026-12-25T06:30:15.123Z")).toBe("2026-12-25 06:30:15 UTC");
   });

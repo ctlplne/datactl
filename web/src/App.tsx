@@ -48,6 +48,7 @@ const Approvals = page(() => import("@/pages/access/Approvals"), "Approvals");
 const Mail = page(() => import("@/pages/mail/Mail"), "Mail");
 const Ai = page(() => import("@/pages/ai/Ai"), "Ai");
 const Activity = page(() => import("@/pages/activity/Activity"), "Activity");
+const Sites = page(() => import("@/pages/sources/Sites"), "Sites");
 const Account = page(() => import("@/pages/account/Account"), "Account");
 
 function Gate() {
@@ -126,6 +127,7 @@ export function App() {
           <Route path="changes/:id" element={<ChangeDetail />} />
           <Route path="sources" element={<Sources />} />
           <Route path="sources/new" element={<SourceWizard />} />
+          <Route path="sources/sites" element={<Sites />} />
           <Route path="sources/:id/*" element={<SourceDetail />} />
           <Route path="policies" element={<Policies />} />
           <Route path="policies/new" element={<PolicyNew />} />

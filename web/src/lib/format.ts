@@ -12,6 +12,21 @@ export function viewerZone(): string {
   return zone() ?? "UTC";
 }
 
+/** Native date inputs use wall time. Calendar days can have 23 or 25 hours. */
+export function localDay(offset: number, now = new Date()): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() + offset);
+  return localMinute(d).slice(0, 10);
+}
+
+export function localMinute(d: Date): string {
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function endOfLocalDay(day: string): string {
+  return new Date(day + "T23:59:59").toISOString();
+}
+
 export function formatTime(iso: string | undefined | null, opt: { utc?: boolean; seconds?: boolean } = {}): string {
   if (!iso) return t("time.never");
   const d = new Date(iso);
