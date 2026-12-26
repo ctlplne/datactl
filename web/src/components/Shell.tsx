@@ -1,6 +1,6 @@
 
 import { SsoError } from "@/components/SsoError";
-import { Activity as ActivityIcon, Bot, Boxes, ClipboardList, FileCheck2, GitPullRequest, Home, KeyRound, Lock, LogOut, Mail, Menu, Network, ScrollText, Search, Settings, ShieldCheck, Tags, UserCheck, Users, X, UserRound } from "lucide-react";
+import { Activity as ActivityIcon, Flame, ListChecks, Bot, Boxes, ClipboardList, FileCheck2, GitPullRequest, Home, KeyRound, Lock, LogOut, Mail, Menu, Network, ScrollText, Search, Settings, ShieldCheck, Tags, UserCheck, Users, X, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -26,12 +26,14 @@ interface NavItem {
 
 export const navItems: NavItem[] = [
   { to: "/", label: t("nav.home"), icon: Home, needs: [], end: true },
+  { to: "/exposure", label: t("nav.exposure"), icon: Flame, needs: ["access.read"] },
   { to: "/explore", label: t("nav.explore"), icon: Search, needs: ["inventory.read"] },
   { to: "/sources", label: t("nav.sources"), icon: Boxes, needs: ["sources.read"] },
   { to: "/principals", label: t("nav.access"), icon: KeyRound, needs: ["access.read"] },
   { to: "/cases", label: t("nav.cases"), icon: ClipboardList, needs: [] },
   { to: "/ownership", label: t("nav.ownership"), icon: UserCheck, needs: [] },
   { to: "/ai", label: t("nav.ai"), icon: Bot, needs: ["ai.read"] },
+  { to: "/reviews", label: t("nav.reviews"), icon: ListChecks, needs: [] },
   { to: "/activity", label: t("nav.activity"), icon: ActivityIcon, needs: ["activity.read"] },
   { to: "/mail", label: t("nav.mail"), icon: Mail, needs: ["mail.read"] },
   { to: "/changes", label: t("nav.changes"), icon: GitPullRequest, needs: ["changes.read"] },

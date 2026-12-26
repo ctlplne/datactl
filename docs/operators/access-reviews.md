@@ -29,6 +29,8 @@ When nobody may decide, the item shows `no_reviewer` in the counts.
 
 ## What a reviewer sees
 
+Open **Access reviews** (`/reviews`) to work through the requests you can still answer. The personal queue uses `GET /api/v1/review-items?state=open`. When a campaign closes or its deadline passes, unanswered items leave this queue immediately. Campaign managers can still count and inspect them under `/reviews/campaigns`. A missed deadline keeps the original grant in place.
+
 `GET /api/v1/review-items` lists only the reviewer's own items: who, which object, through what, since when, last use when it is known, who approved it. `GET /api/v1/review-items/{id}` adds what a removal takes away, worked out from the permissions as they are now.
 
 ## Decide
