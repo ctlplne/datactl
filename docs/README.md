@@ -26,6 +26,7 @@ Installs and runs datactl.
 | Page | Use it to |
 |---|---|
 | [Cases](operators/cases.md) | Understand what opens a case, who is asked and what closes it |
+| [Privacy requests](operators/privacy.md) | Answer people who ask about their data, with legal holds |
 | [Ownership](operators/ownership.md) | Ask and accept responsibility for data |
 | [Changes](operators/changes.md) | Remove a permission with review, and take it back |
 

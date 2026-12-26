@@ -403,6 +403,9 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		// A provider may have changed its mind about who exists and who may sign in.
 		count(&e.Credentials, "UPDATE datactl.scim_credentials SET revoked_at = $1 WHERE revoked_at IS NULL AND expires_at > $1", now),
 		count(&e.Offers, "DELETE FROM datactl.identity_link_offers"),
+		// A download link or a code that was used since the backup would work again.
+		count(&e.Exports, "UPDATE datactl.privacy_packages SET state = 'expired', content = NULL WHERE state = 'ready'"),
+		count(nil, "UPDATE datactl.privacy_checks SET state = 'expired', code_hash = NULL, code_expires_at = NULL WHERE state = 'pending'"),
 		count(&e.Exports, "UPDATE datactl.evidence_exports SET state = 'expired', chunk_count = 0 WHERE state IN ('queued','building','ready')"),
 		// The message may have left, or the decision may have been made again
 		// since the backup: a gateway gets no old decision.

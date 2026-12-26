@@ -31,6 +31,8 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 | `find_invite` | Resolves an invitation token hash | Tenant and invitation IDs |
 | `find_identity_providers` | Offers the sign-in page the active providers whose verified mail domain matches an address | Tenant, provider, kind and name |
 | `find_identity_provider` | Finds the tenant of a provider that a browser or provider names in a callback address | Tenant, kind and status |
+| `find_privacy_form` | Finds the organisation of the public request form at an address | Tenant ID, only while the form is on |
+| `find_privacy_package` | Resolves the hash of a one-time download link | Tenant and package ID |
 | `find_scim_credential` | Resolves a provisioning bearer credential hash | Tenant and credential IDs |
 | `identity_domain_verify` | A platform administrator confirms that a tenant controls a mail domain | Number of claims confirmed |
 | `throttle_record` | Counts failed sign-ins for a hashed key and computes the lockout | Lock end time |

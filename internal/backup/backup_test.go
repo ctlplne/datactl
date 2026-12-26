@@ -76,6 +76,7 @@ var changed = map[string][]string{
 	"notify_deliveries": {"state", "expired_at", "next_attempt_at", "error_code", "error_text"}, "evidence_exports": {"state", "chunk_count"},
 	"jobs": {"state", "lease_owner", "lease_until", "run_at", "finished_at"}, "gateway_groups": {"sequence"},
 	"scim_credentials": {"revoked_at"}, "mail_holds": {"state", "decided_by", "decided_at", "note", "settled_by"},
+	"privacy_packages": {"state", "content"}, "privacy_checks": {"state", "code_hash", "code_expires_at"},
 	"installation": {"held", "restored_at", "restored_from", "restore_detail", "released_at"},
 }
 

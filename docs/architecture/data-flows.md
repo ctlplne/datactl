@@ -100,6 +100,18 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `redshift` | With the Data API: `redshift-data.<region>.amazonaws.com`, STS with `assume_role`, 169.254.169.254 with `instance_role`. With the PostgreSQL protocol: the configured host. See [the source page](../operators/sources/redshift.md) |
 | `snowflake` | The account host below `snowflakecomputing.com` or `snowflakecomputing.cn`: statements and, with OAuth, the token request. See [the source page](../operators/sources/snowflake.md) |
 
+## Privacy requests (run inside the server)
+
+| | |
+|---|---|
+| Reads | For a request that somebody searches: rows and files of every active source that can hold the identifiers, with the reading account, and again when a record is shown, reviewed, packaged or checked after a deletion or a scan. Also what a stranger types into the public form, when you switched it on. |
+| Works on it | In memory on the server host; files are parsed by the parser child. |
+| Stores | What requesters said, notes, reasons and proofs, sealed; keyed hashes of identifiers and records; where records are; decisions. Not source values, except in a package that waits for its download, sealed with a key that only its link and code give. |
+| Sends | Requests to the sources. A package to whoever has its link and code. It sends no mail. |
+| Retention | Sealed values go `keep_days` after a request ends (30 unless set). Hashes go when the watch for returning data ends (`watch_days`, 180). Packages go after one download or `download_hours` (72). |
+| Default | No request exists, and the public form is off. |
+| Turn off | `intake_enabled: false` closes the form. Nothing is read without a request. |
+
 ## Parser child
 
 | | |

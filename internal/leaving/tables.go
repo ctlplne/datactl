@@ -31,6 +31,8 @@ const (
 	chosen   = "The hash of what a person chose. They choose a new one in the system that takes over."
 	hashed   = "The hash of a token. It is of no use without the token."
 	internal = "datactl uses it to recognise a row. It means nothing elsewhere."
+	personal = "What a requester told you, sealed. Hand out what people need before you leave."
+	keyed    = "A keyed hash of a value about a person. It means nothing without the key."
 	position = "The place where a reader stopped. Only datactl can go on from it."
 )
 
@@ -182,6 +184,31 @@ var tables = []table{
 	{name: "ai_reviews", about: "A change that somebody had to look at, and the decision", key: "id", ids: map[string]string{"id": "air", "asset_id": "ais"}},
 	{name: "ai_distinct", about: "Two entries that somebody found to be different things", key: "first_id,second_id", ids: map[string]string{"first_id": "ais", "second_id": "ais"}},
 	{name: "ai_discovery", about: "A server or files source that discovery reads; credentials are references", key: "id", ids: map[string]string{"id": "aid"}},
+
+	// Privacy requests. What requesters wrote and what reviewers noted is sealed
+	// and stays; take the packages out before you leave.
+	{name: "privacy_settings", about: "Time zone, holidays, retention and the public form of privacy requests", key: "updated_at"},
+	{name: "privacy_rules", about: "The deadline rule of one kind of request", key: "kind"},
+	{name: "privacy_requests", about: "A request of an individual: kind, state and dates, without who asked", key: "id", ids: map[string]string{"id": "prq", "appeals": "prq", "approved_by": "usr", "submitted_by": "usr", "ended_by": "usr"},
+		without: map[string]string{"sealed": personal}},
+	{name: "privacy_identifiers", about: "That a request has an identifier of a kind, without its value", key: "id", ids: map[string]string{"id": "pid", "request_id": "prq"},
+		without: map[string]string{"sealed": personal, "hash": keyed}},
+	{name: "privacy_workers", about: "A person who worked on a request and so cannot approve it", key: "request_id,user_id", ids: map[string]string{"request_id": "prq"}},
+	{name: "privacy_events", about: "One step in the history of a request", key: "id", ids: map[string]string{"id": "", "request_id": "prq"}, without: map[string]string{"note": personal}},
+	{name: "privacy_checks", about: "One identity check of a request", key: "id", ids: map[string]string{"id": "pvk", "request_id": "prq", "record_id": "prr", "checked_by": "usr"},
+		without: map[string]string{"code_hash": "The hash of a one-time code."}},
+	{name: "privacy_searches", about: "What became of the look into one source for a request", key: "request_id,source_id", ids: map[string]string{"request_id": "prq"}},
+	{name: "privacy_records", about: "A record that may be about a requester: where it is and what was decided, never its values", key: "id", ids: map[string]string{"id": "prr", "request_id": "prq"},
+		without: map[string]string{"fingerprint": keyed}},
+	{name: "privacy_redactions", about: "A reviewer's change to what is blacked out in a record", key: "record_id,field,from_byte,to_byte", ids: map[string]string{"record_id": "prr", "by_user": "usr"}},
+	{name: "privacy_tasks", about: "The work of a request in one system", key: "id", ids: map[string]string{"id": "ptk", "request_id": "prq", "done_by": "usr"}, without: map[string]string{"proof": personal}},
+	{name: "privacy_holds", about: "A legal hold, who proposed and approved it", key: "id", ids: map[string]string{"id": "phd", "approved_by": "usr"},
+		without: map[string]string{"title": "Sealed text. Copy the holds that stay in force.", "reason": "Sealed text. Copy the reasons of holds that stay in force."}},
+	{name: "privacy_hold_scopes", about: "What a legal hold covers", key: "id", ids: map[string]string{"id": "", "hold_id": "phd"},
+		by:      map[string]choice{"target_id": {"kind", map[string]string{"source": "src", "object": "obj"}}},
+		without: map[string]string{"hash": keyed}},
+	{name: "privacy_packages", about: "A package that was built for a requester, without its content", key: "id", ids: map[string]string{"id": "pkg", "request_id": "prq"},
+		without: map[string]string{"content": "The sealed package. datactl cannot open it without the link and the code.", "link_hash": hashed, "code_hash": "The hash of a one-time code."}},
 
 	{name: "evidence_exports", about: "An evidence bundle that somebody asked for. The bundles themselves are files you downloaded", key: "id", ids: map[string]string{"id": "evd"}},
 }

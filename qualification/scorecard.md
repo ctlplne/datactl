@@ -26,20 +26,20 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | mcp | 1 | 0 | 0 | 1 |
 | notify | 1 | 5 | 1 | 7 |
 | ops | 4 | 5 | 0 | 9 |
-| ownership | 0 | 0 | 2 | 2 |
+| ownership | 0 | 2 | 0 | 2 |
 | policy | 0 | 1 | 3 | 4 |
-| privacy | 5 | 0 | 0 | 5 |
+| privacy | 4 | 2 | 0 | 6 |
 | risk | 0 | 1 | 0 | 1 |
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 28 | 11 | 48 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 28 | 68 | 40 | 136 |
+| **all** | 27 | 72 | 38 | 137 |
 
 ## Rows by strongest evidence
 
 | Area | real counterpart | emulator | stand-in | none | rows |
 |---|---:|---:|---:|---:|---:|
-| access | 3 | 0 | 1 | 0 | 4 |
+| access | 2 | 0 | 1 | 1 | 4 |
 | activity | 0 | 0 | 3 | 0 | 3 |
 | admin | 12 | 0 | 1 | 0 | 13 |
 | ai | 2 | 0 | 4 | 0 | 6 |
@@ -56,26 +56,26 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | interfaces | 1 | 0 | 0 | 1 | 2 |
 | mcp | 0 | 0 | 0 | 1 | 1 |
 | notify | 1 | 0 | 5 | 1 | 7 |
-| ops | 5 | 0 | 0 | 4 | 9 |
+| ops | 3 | 0 | 0 | 6 | 9 |
 | ownership | 2 | 0 | 0 | 0 | 2 |
 | policy | 4 | 0 | 0 | 0 | 4 |
-| privacy | 0 | 0 | 0 | 5 | 5 |
-| risk | 1 | 0 | 0 | 0 | 1 |
+| privacy | 0 | 0 | 0 | 6 | 6 |
+| risk | 0 | 0 | 0 | 1 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 13 | 2 | 19 | 14 | 48 |
+| sources | 12 | 2 | 17 | 17 | 48 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 61 | 2 | 39 | 34 | 136 |
+| **all** | 56 | 2 | 37 | 42 | 137 |
 
-Rows in total: 136.
+Rows in total: 137.
 
 ## Findings by severity
 
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
-| high | 7 | 0 | 14 | 0 |
+| high | 7 | 1 | 13 | 0 |
 | medium | 0 | 4 | 18 | 0 |
-| low | 1 | 4 | 9 | 0 |
+| low | 1 | 6 | 7 | 0 |
 
 ## Open findings
 
@@ -100,6 +100,5 @@ Rows in total: 136.
 | ci-51839820196 | 766f660 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough failure, channels success |
 | ci-51848666424 | abb9d66 | go success, packaging success, connectors success, directories success, console failure, lint success, supply_chain success, walkthrough success, channels success |
 | ci-51858006516 | 56752b9 | go success, packaging success, connectors failure, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
-| ci-51866384389 | e379edb | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
 | blind-20261226-9943e02 | 9943e02 |  |
 | trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

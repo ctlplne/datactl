@@ -66,6 +66,7 @@ import (
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
 	"github.com/ctlplne/datactl/internal/policies"
+	"github.com/ctlplne/datactl/internal/privacy"
 	"github.com/ctlplne/datactl/internal/reader"
 	"github.com/ctlplne/datactl/internal/remote"
 	"github.com/ctlplne/datactl/internal/reviews"
@@ -115,6 +116,7 @@ type App struct {
 	owners   *stewards.Service
 	identity *identity.Service
 	cases    *cases.Service
+	privacy  *privacy.Service
 	ai       *ai.Service
 	activity *activity.Service
 	access   *access.Service
@@ -180,7 +182,11 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		}
 		return look(ctx, tx, tenant, source)
 	}
+	a.privacy = &privacy.Service{DB: d, Keys: km, Exec: exec, Log: log, PublicURL: cfg.PublicURL}
 	exec.AfterScan = func(ctx context.Context, tx db.Tx, tenant, source ids.UUID) error {
+		if err := a.privacy.Scanned(ctx, tx, tenant, source); err != nil {
+			return err
+		}
 		if err := cloud.AfterScan(ctx, tx, tenant, source); err != nil {
 			return err
 		}
@@ -253,7 +259,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 	exp := &explorer.Service{DB: d, Classifiers: cls, Attention: []explorer.AttentionSource{a.backups.Attention, a.remote.Attention, a.cases.Attention}}
 	mux := http.NewServeMux()
 	a.api = api.New(mux, api.Deps{DB: d, Keys: km, Authn: a.auth, Log: log, SecureCookies: cfg.Secure(), Held: a.backups.Held, KeysChanged: a.gwctl.KeysChanged,
-		Extensions: []api.Extension{a.sources, a.remote, exp, a.access, a.exposure, a.reviews, a.export, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
+		Extensions: []api.Extension{a.sources, a.remote, exp, a.access, a.exposure, a.reviews, a.export, a.changes, a.owners, a.cases, a.ai, a.activity, a.notify, a.privacy, a.evidence, a.backups, a.leaving, cls, &cloud.Service{DB: d}, &policies.Service{DB: d}, a.gwctl, a.identity}})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -264,6 +270,7 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.Handle("/public/privacy/", a.privacy.Public())
 	mux.Handle("/", webui.Handler())
 	a.handler = api.WithRemote(cfg.proxies(), api.Middleware(log, cfg.Secure(), mux))
 	if a.node, err = nodeID(cfg.DataDir); err != nil {
@@ -293,6 +300,9 @@ func New(ctx context.Context, cfg Config, root crypto.Key, log *slog.Logger) (*A
 		a.runner.Handle(kind, h)
 	}
 	for kind, h := range a.activity.Handlers() {
+		a.runner.Handle(kind, h)
+	}
+	for kind, h := range a.privacy.Handlers() {
 		a.runner.Handle(kind, h)
 	}
 	for kind, h := range a.notify.Handlers() {
@@ -569,6 +579,9 @@ func (a *App) housekeeping(ctx context.Context) {
 			}
 			if _, err := a.cases.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Error("cases could not be moved on; deadlines are not being watched", "error", err)
+			}
+			if err := a.privacy.Tick(ctx, tenant); err != nil && ctx.Err() == nil {
+				a.log.Error("privacy requests could not be moved on; retries, holds and retention are not being watched", "error", err)
 			}
 			if _, err := a.notify.Tidy(ctx, tenant); err != nil && ctx.Err() == nil {
 				a.log.Warn("notifications could not be tidied", "error", err)

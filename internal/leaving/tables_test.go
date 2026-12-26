@@ -17,6 +17,8 @@ var doubtful = regexp.MustCompile(`secret|token|password|sealed|hash|private|cre
 // harmless are doubtful names that somebody looked at.
 var harmless = map[string]string{
 	"users.password_changed_at":       "a time",
+	"privacy_checks.code_expires_at":  "a time",
+	"privacy_checks.code_attempts":    "a count",
 	"notify_contacts.code_expires_at": "a time",
 	"notify_contacts.code_attempts":   "a count",
 	"notify_contacts.last_code_at":    "a time",

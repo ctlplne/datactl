@@ -17,11 +17,13 @@ import (
 
 // Memory is a connector over an in-memory store that a test can change.
 type Memory struct {
-	mu       sync.Mutex
-	kind     string
-	Files    map[string]string
-	Denied   map[string]bool
-	Tables   map[string][][]string // the first column is Name, the second Card
+	mu     sync.Mutex
+	kind   string
+	Files  map[string]string
+	Denied map[string]bool
+	Tables map[string][][]string // the first column is Name, the second Card
+	// Columns names the columns of a table that has others than Name and Card.
+	Columns  map[string][]string
 	Broken   error
 	Password string // the password that the last session was opened with
 	// Page makes listings checkpoint after this many objects; 0 checkpoints once
@@ -45,7 +47,7 @@ type Memory struct {
 func (m *Memory) Clear() {
 	m.Files, m.Denied, m.Tables, m.Grants = map[string]string{}, map[string]bool{}, map[string][][]string{}, map[string][]string{}
 	m.Broken, m.Password, m.Page, m.Step = nil, "", 0, nil
-	m.Feed, m.history, m.first, m.Looked = false, nil, 0, nil
+	m.Feed, m.history, m.first, m.Looked, m.Columns = false, nil, 0, nil, nil
 }
 
 // event is one entry of the feed.
@@ -250,8 +252,15 @@ func (s *session) Discover(_ context.Context, scope connector.Scope, cursor stri
 	}
 	for _, name := range slices.Sorted(maps(s.m.Tables)) {
 		rows := s.m.Tables[name]
+		columns := []connector.Column{{Name: "Name"}, {Name: "Card"}}
+		if names := s.m.Columns[name]; names != nil {
+			columns = nil
+			for _, n := range names {
+				columns = append(columns, connector.Column{Name: n})
+			}
+		}
 		if err := emit(connector.Object{Ref: connector.Ref{Namespace: "store", ID: "t:" + name, Path: name, Revision: fmt.Sprint(len(rows))}, Parent: "root", Kind: "table", Name: name,
-			Rows: int64(len(rows)), Columns: []connector.Column{{Name: "Name"}, {Name: "Card"}}}); err != nil {
+			Rows: int64(len(rows)), Columns: columns}); err != nil {
 			return err
 		}
 	}

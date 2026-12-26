@@ -3263,9 +3263,51 @@ capabilities:
     title: "Handle individual requests from intake to verified fulfilment"
     section: "15"
     stage: D5
-    roles: [privacy_officer, privacy_fulfiller]
-    status: planned
+    roles: [privacy_officer, privacy_reviewer, legal_approver, privacy_fulfiller]
+    status: implemented
     evidence: none
+    counterpart: "Customer databases and file stores"
+    surfaces:
+      api: [privacy-settings, privacy-settings-set, privacy-rules, privacy-rule-set, privacy-requests, privacy-request-create, privacy-request, privacy-request-open, privacy-identifier-add, privacy-identifier-remove, privacy-check-add, privacy-check-confirm, privacy-request-pause, privacy-request-resume, privacy-request-extend, privacy-request-search, privacy-records, privacy-record, privacy-record-decide, privacy-record-redact, privacy-request-review, privacy-request-submit, privacy-request-return, privacy-request-approve, privacy-request-end, privacy-package, privacy-tasks, privacy-task-complete]
+      docs: [docs/operators/privacy.md]
+    proof:
+      - test: internal/privacy.TestDeletionOverThreeSources
+        asserts: "two people share a name, one deletion runs over three sources with one unavailable, one held and a derived copy, and a restore is noticed; nothing about either person is stored or logged in clear text"
+        kind: stand_in
+      - test: internal/privacy.TestAccessPackageHoldsOnlyThisPerson
+        asserts: "the package holds the records of one of two namesakes, blacks out third parties, opens once with link and code, and approval fails when a source changed"
+        kind: stand_in
+      - test: internal/privacy.TestThePublicFormAnswersTheSameWhoeverWrites
+        asserts: "the public form answers alike for known and unknown people, searches nothing and is rate limited"
+        kind: stand_in
+      - test: internal/privacy.TestWhoSeesWhatAndWhoMayApprove
+        asserts: "security roles see no requests, the queue does not say who asked, and whoever worked on a request cannot approve it"
+        kind: stand_in
+      - test: internal/privacy.TestDeadlines
+        asserts: "business days, holidays, pause, resume and one extension in the chosen time zone"
+        kind: stand_in
+      - test: internal/privacy.TestWhatARequesterSaidIsDeletedAfterItsTime
+        asserts: "sealed values are deleted after the retention time"
+        kind: stand_in
+    unproven: "Sources are in-memory stand-ins; no run against a real database or file store. No console screen. Codes are not mailed. Recognition of other people in text is incomplete."
+  - id: privacy.holds
+    title: "Keep data under a legal hold from being deleted"
+    section: "15"
+    stage: D5
+    roles: [privacy_officer, legal_approver]
+    status: implemented
+    evidence: none
+    surfaces:
+      api: [privacy-holds, privacy-hold-propose, privacy-hold-approve, privacy-hold-end]
+      docs: [docs/operators/privacy.md]
+    proof:
+      - test: internal/privacy.TestDeletionOverThreeSources
+        asserts: "a hold on a source blocks its deletion task, survives the request and reopens the task when it ends"
+        kind: stand_in
+      - test: internal/privacy.TestAHoldOnAFolderCoversWhatIsInIt
+        asserts: "a hold on a container covers records inside it, only after a second person approved it"
+        kind: stand_in
+    unproven: "A hold acts inside datactl only; it stops no job of a source system. No console screen."
   - id: privacy.consent
     title: "Collect, prove and withdraw consent and verify its effect"
     section: "15"

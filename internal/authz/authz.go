@@ -76,6 +76,7 @@ const (
 	PrivacyWork    Permission = "privacy.work"
 	PrivacyApprove Permission = "privacy.approve"
 	PrivacyFulfil  Permission = "privacy.fulfil"
+	PrivacyManage  Permission = "privacy.manage" // deadline rules, retention of requests and the public form
 
 	ActivityRead   Permission = "activity.read"   // who did what with data, which is monitoring of people
 	ActivityManage Permission = "activity.manage" // detection thresholds, windows and retention
@@ -145,10 +146,13 @@ var roles = []Role{
 		Permissions: with(nil, InventoryRead, SourcesRead, PoliciesRead, AgentsRead, AgentsManage, AIRead, AIManage, GrantsIssue, DecisionsRead)},
 	{ID: "privacy_officer", Name: "Privacy officer", Privileged: true,
 		Description: "Runs privacy requests, processing records and assessments, and approves disclosures.",
-		Permissions: with(readBase, PrivacyRead, PrivacyWork, PrivacyApprove, AuditRead, AssistantUse, ActivityRead)},
+		Permissions: with(readBase, PrivacyRead, PrivacyWork, PrivacyApprove, PrivacyManage, AuditRead, AssistantUse, ActivityRead)},
 	{ID: "privacy_reviewer", Name: "Privacy reviewer", Privileged: true,
 		Description: "Reviews matches and redactions for privacy requests without fulfilling them.",
 		Permissions: with(nil, PrivacyRead, PrivacyWork, InventoryRead, SourcesRead, CasesRead)},
+	{ID: "legal_approver", Name: "Legal approver", Privileged: true,
+		Description: "Approves releases, deletions and legal holds that other people prepared.",
+		Permissions: with(nil, PrivacyRead, PrivacyApprove)},
 	{ID: "privacy_fulfiller", Name: "Privacy fulfilment", Privileged: true,
 		Description: "Carries out approved privacy tasks in the systems that hold the data.",
 		Permissions: with(nil, PrivacyRead, PrivacyFulfil, InventoryRead, SourcesRead, ChangesRead, ChangesExecute)},
