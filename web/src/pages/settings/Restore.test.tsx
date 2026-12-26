@@ -9,8 +9,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const review = (over: Record<string, unknown> = {}) => ({
   held: true, newer_policy: false, restored_at: "2026-12-25T12:00:00Z", restored_from: "2026-12-25T10:00:00Z",
-  ended: { api_tokens: 2, approved_changes: 0, evidence_bundles: 0, invitations: 1, messages: 0, paused_changes: 1, task_grants: 0 },
-  tenants: [{ slug: "halden", active_agents: 2, active_people: 5, administrators: 2, gateways: [{ id: "gw_1", known_sequence: 3, newer: true, sequence: 5 }], last_audit_record: 900, paused_changes: 1, scanned_since: 0, sources: 3 }],
+  ended: { api_tokens: 2, approved_changes: 0, privacy_packages: 3, evidence_bundles: 0, invitations: 1, messages: 0, paused_changes: 1, task_grants: 0 },
+  tenants: [{ slug: "halden", active_agents: 2, active_people: 5, administrators: 2, gateways: [{ id: "gw_1", known_sequence: 3, newer: true, sequence: 5, seen_at: "2026-12-25T12:01:00Z" }], last_audit_record: 900, paused_changes: 1, scanned_since: 0, sources: 3 }],
   ...over,
 });
 
@@ -31,8 +31,21 @@ describe("finishing a restore", () => {
     setup(review());
     expect(await screen.findByText(/Everything after .* is missing/, {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByText("API tokens")).toBeInTheDocument();
+    expect(screen.getByText("Privacy downloads").nextElementSibling).toHaveTextContent("3");
     expect(screen.getByText(/Now 5 people are active, 2 of them administrators/)).toBeInTheDocument();
     expect(screen.getByText("newer than the backup")).toBeInTheDocument();
+  });
+  it("marks a gateway without a post-restore heartbeat as unknown and explains partial scans", async () => {
+    const tenant = { ...review().tenants[0], active_agents: 1, active_people: 1, administrators: 1, sources: 1,
+      gateways: [{ id: "gw_2", known_sequence: 4, newer: false, sequence: 2 }] };
+    setup(review({ tenants: [tenant] }));
+    expect(await screen.findByText(/No report since the restore/, {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.queryByText(/No gateway has a newer policy/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/bundle 2/)).not.toBeInTheDocument();
+    expect(screen.getByText(/1 person is active/)).toBeInTheDocument();
+    expect(screen.getByText(/1 active service identity/)).toBeInTheDocument();
+    expect(screen.getByText(/1 change is paused/)).toBeInTheDocument();
+    expect(screen.getByText(/0 of 1 active sources? .*partial scans count/i)).toBeInTheDocument();
   });
   it("asks for its own yes before releasing over a newer policy, and sends it", async () => {
     const server = setup(review({ newer_policy: true }));

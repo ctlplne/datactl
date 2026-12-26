@@ -1,18 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Time } from "@/components/data";
 import { Banner, ErrorState, PageSkeleton } from "@/components/feedback";
 import { FormDialog } from "@/components/FormDialog";
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, Mono, Textarea, linkButtonClass } from "@/components/ui";
 import { api, type Schemas } from "@/lib/api";
 import { endedTotal, newerGateways } from "@/lib/backup";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, formatTime } from "@/lib/format";
 import { useGet } from "@/lib/query";
-import { t, type MessageKey } from "@/i18n";
+import { t, tn, type MessageKey } from "@/i18n";
 
 type Review = Schemas["Review"];
-const endedKeys = ["api_tokens", "invitations", "link_offers", "provisioning_credentials", "task_grants", "messages", "mail_decisions", "evidence_bundles", "approved_changes", "paused_changes"] as const;
+const endedKeys = ["api_tokens", "invitations", "link_offers", "provisioning_credentials", "task_grants", "messages", "mail_decisions", "privacy_packages", "evidence_bundles", "approved_changes", "paused_changes"] as const;
 
 export function Restore() {
   const qc = useQueryClient();
@@ -41,13 +40,12 @@ export function Restore() {
     <div className="grid gap-5">
       <p className="max-w-3xl text-body text-muted-foreground">{t("rs.intro")}</p>
       <Banner tone="caution">
-        <p className="font-medium">{t("rs.held", { when: r.restored_at ? new Date(r.restored_at).toLocaleString() : "" })}</p>
+        <p className="font-medium">{t("rs.held", { when: formatTime(r.restored_at, { seconds: true }) })}</p>
         <p>{t("rs.heldBody")}</p>
       </Banner>
       {r.restored_from ? (
         <Card>
-          <CardHeader title={t("rs.moment", { when: new Date(r.restored_from).toLocaleString() })} description={t("rs.momentBody")} />
-          <CardBody><p className="text-data text-muted-foreground"><Time value={r.restored_from} /></p></CardBody>
+          <CardHeader title={t("rs.moment", { when: formatTime(r.restored_from, { seconds: true }) })} description={t("rs.momentBody")} />
         </Card>
       ) : null}
       <Card>
@@ -58,7 +56,7 @@ export function Restore() {
               {endedKeys.map((k) => (
                 <div key={k} className="flex justify-between gap-3 border-b border-border py-1.5">
                   <dt className="text-data">{t(`rs.ended.${k}`)}</dt>
-                  <dd className="text-data font-medium tabular-nums">{formatNumber(r.ended[k])}</dd>
+                  <dd className="text-data font-medium tabular-nums">{formatNumber(r.ended[k] ?? 0)}</dd>
                 </div>
               ))}
             </dl>
@@ -75,15 +73,15 @@ export function Restore() {
               <h3 className="text-title font-semibold">{t("rs.tenant", { slug: x.slug })}</h3>
               <ol className="grid gap-3 text-body">
                 {([
-                  ["rs.q1", "rs.q1do", { people: x.active_people, admins: x.administrators }],
-                  ["rs.q2", "rs.q2do", { agents: x.active_agents }],
-                  ["rs.q3", "rs.q3do", {}],
-                  ["rs.q4", "rs.q4do", { paused: x.paused_changes }],
-                  ["rs.q5", "rs.q5do", { scanned: x.scanned_since, sources: x.sources }],
-                ] as [MessageKey, MessageKey, Record<string, number>][]).map(([q1, d1, vars]) => (
+                  ["rs.q1", tn("rs.q1do", x.active_people, { admins: tn("rs.admins", x.administrators) })],
+                  ["rs.q2", tn("rs.q2do", x.active_agents)],
+                  ["rs.q3", t("rs.q3do")],
+                  ["rs.q4", tn("rs.q4do", x.paused_changes)],
+                  ["rs.q5", tn("rs.q5do", x.sources, { scanned: formatNumber(x.scanned_since) })],
+                ] satisfies [MessageKey, string][]).map(([q1, detail]) => (
                   <li key={q1} className="rounded-control border border-border p-3">
                     <p className="font-medium">{t(q1)}</p>
-                    <p className="text-data text-muted-foreground">{t(d1, vars)}</p>
+                    <p className="text-data text-muted-foreground">{detail}</p>
                     {q1 === "rs.q3" ? (
                       <div className="mt-2 grid gap-1 text-data">
                         <p className="font-medium">{t("rs.gateways")}</p>
@@ -91,13 +89,16 @@ export function Restore() {
                           <ul className="grid gap-1">
                             {x.gateways.map((g) => (
                               <li key={g.id} className="flex flex-wrap items-center gap-2">
-                                <Mono>{g.id}</Mono> {t("rs.gw", { seq: g.sequence, known: g.known_sequence })}
+                                <Mono>{g.id}</Mono>
+                                {g.seen_at ? t("rs.gw", { seq: g.sequence, known: g.known_sequence }) : (
+                                  <Badge tone="caution">{t("rs.gwUnknown")}</Badge>
+                                )}
                                 {g.newer ? <Badge tone="caution">{t("rs.gwNewer")}</Badge> : null}
                               </li>
                             ))}
                           </ul>
-                        ) : null}
-                        {!newerGateways(x).length ? <p className="text-muted-foreground">{t("rs.q3none")}</p> : null}
+                        ) : <p>{t("rs.noGateways")}</p>}
+                        {x.gateways.length > 0 && x.gateways.every((g) => g.seen_at) && !newerGateways(x).length ? <p className="text-muted-foreground">{t("rs.q3none")}</p> : null}
                       </div>
                     ) : null}
                   </li>
