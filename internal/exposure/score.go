@@ -105,7 +105,7 @@ type Facts struct {
 // is not in it.
 func (f Facts) inspected() bool {
 	switch f.Content {
-	case "complete", "sampled", "empty":
+	case "complete", "empty":
 		return !f.Stale
 	}
 	return false
@@ -170,12 +170,27 @@ func factors(f Facts) map[string]Factor {
 		state += ", changed since it was read"
 	}
 	tier := f.Tier
-	if tier == "" {
+	volume := fmt.Sprintf("%d occurrences in %d classes", f.Occurrences, len(f.Classes))
+	switch {
+	case !data && tier == "":
 		tier = "no sensitive data found"
+	case data:
+		// A sample or previous read describes observations, never a total.
+		if tier == "" {
+			tier = "sensitivity unknown"
+		} else if tier != "restricted" {
+			tier += " observed, highest sensitivity unknown"
+		}
+		if f.Occurrences == 0 {
+			volume = "number of occurrences unknown"
+		} else {
+			volume += " observed, total unknown"
+		}
+		volume += " (" + state + ")"
 	}
 	// A restricted finding cannot be outranked by anything that was not read.
 	put(Sensitivity, tierValue[f.Tier], data && f.Tier != "restricted", tier+" ("+state+")")
-	put(Volume, some(f.Occurrences, 1_000_000), data, fmt.Sprintf("%d occurrences in %d classes", f.Occurrences, len(f.Classes)))
+	put(Volume, some(f.Occurrences, 1_000_000), data, volume)
 	put(Base, 1, false, "the object exists")
 	why := func(text string) string {
 		switch {
@@ -195,7 +210,7 @@ func factors(f Facts) map[string]Factor {
 	put(Machines, some(int64(f.Machines), 20), who, why(fmt.Sprintf("%d services and applications", f.Machines)))
 	coverage := 0.0
 	switch {
-	case f.Stale || f.Content == "partial":
+	case f.Stale || f.Content == "partial" || f.Content == "sampled":
 		coverage = 0.5
 	case !f.inspected():
 		coverage = 1

@@ -2,6 +2,7 @@ package exposure_test
 
 import (
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/ctlplne/datactl/internal/exposure"
@@ -136,5 +137,35 @@ func TestWeightsAreChecked(t *testing.T) {
 	}
 	if err := exposure.DefaultWeights().Check(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUnknownContentIsNeverExplainedAsClean(t *testing.T) {
+	for _, f := range []exposure.Facts{
+		{Content: "denied"}, {Content: "not_inspected"}, {Content: "partial"},
+		{Content: "complete", Stale: true}, {Content: "sampled"},
+	} {
+		r := exposure.Rank(f, exposure.DefaultWeights(), nil)
+		seen := 0
+		for _, factor := range r.Factors {
+			if factor.Name == exposure.Sensitivity || factor.Name == exposure.Volume {
+				seen++
+				if !factor.Unknown || !strings.Contains(factor.Why, "unknown") || strings.Contains(factor.Why, "0 occurrences") || strings.Contains(factor.Why, "no sensitive data") {
+					t.Errorf("%s stale=%t, %s gave false assurance", f.Content, f.Stale, factor.Name)
+				}
+			}
+		}
+		if seen != 2 || !r.Uncertain {
+			t.Error("incomplete inspection must retain uncertainty")
+		}
+	}
+	observed := exposure.Facts{Content: "sampled", Tier: "restricted", Occurrences: 3, Classes: []exposure.Class{{Class: "personal.email", Tier: "restricted", Count: 3}}}
+	for _, factor := range exposure.Rank(observed, exposure.DefaultWeights(), nil).Factors {
+		if factor.Name == exposure.Sensitivity && (factor.Unknown || !strings.Contains(factor.Why, "restricted")) {
+			t.Error("the sample established the highest sensitivity")
+		}
+		if factor.Name == exposure.Volume && (!factor.Unknown || !strings.Contains(factor.Why, "3 occurrences") || !strings.Contains(factor.Why, "unknown")) {
+			t.Error("observed occurrences do not establish a total")
+		}
 	}
 }

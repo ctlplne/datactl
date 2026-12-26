@@ -33,7 +33,7 @@ A person with accounts counts once. Readers are identities that can read the obj
 datactl never treats unknown as clean.
 
 - A factor that datactl cannot tell shows as **unknown**. It counts as 1 in the rank. The object shows as uncertain. It also shows the rank from known facts alone.
-- Sensitivity and volume are unknown when the content was not read completely or changed since it was read. A finding of restricted data settles the sensitivity.
+- Sensitivity and volume are unknown when the content was not read completely or changed since it was read. A sample can show that restricted data exists, which settles sensitivity at its highest level. Counts from a sample or an earlier read are observations. The total remains unknown and the coverage factor counts the inspection as partial.
 - Who can read is unknown when the permissions were never read, the source cannot be read, the permissions are older than 8 days (31 days for a manual source), the source is too large to evaluate, or a group or role does not reveal its members.
 - Some providers have permissions that datactl does not read, for example IAM policies for S3. The access view of the object names them. The rank does not include them.
 - Use comes from the [activity feeds](activity.md). `unused` is known only when the feeds cover the last 90 days without a break, up to at most 48 hours ago, and every use in that time names an object and an account. A missing feed, lost records, a young feed or an unnamed use make it unknown. It then counts as 1. This does not mark the object as uncertain. New activity changes a rank at the next daily ranking.
