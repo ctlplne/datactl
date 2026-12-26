@@ -299,6 +299,9 @@ func (g *Gateway) serveModel(w http.ResponseWriter, r *http.Request, s *state, r
 		return // the client went away
 	}
 	req := g.request(s, c, rt, decision.ActionModelSubmit, decision.ChannelGatewayModel)
+	// Both halves of an exchange have distinct decisions. Use a gateway
+	// identifier for the join, even when the caller has no session.
+	req.Operation = req.ID
 	if int64(len(raw)) > limit {
 		req.Content = &decision.Content{Bytes: int64(len(raw)), Inspection: "not_inspected", InspectionNote: "larger than the route allows"}
 		o := g.decide(s, req)
@@ -325,6 +328,7 @@ func (g *Gateway) serveModel(w http.ResponseWriter, r *http.Request, s *state, r
 	cl.rest(body)
 	guard := g.guard(c)
 	in := inspect(r.Context(), s.eng, guard.find, g.cfg.Parse, g.cfg.Limits, cl.parts)
+	in.summary.Digest = digest(raw)
 	req.Content = &in.summary
 	o := g.decide(s, req)
 	if !g.permit(w, rt.Protocol, o) {
@@ -337,12 +341,14 @@ func (g *Gateway) serveModel(w http.ResponseWriter, r *http.Request, s *state, r
 		return
 	}
 	out := body.encode()
-	in.summary.Digest = digest(out)
-	if !g.intend(o, digest(out), int64(len(out))) {
+	// Encoding and policy transformations can both change the bytes.
+	// Keep the inspected request immutable after deciding.
+	released := digest(out)
+	if !g.intend(o, released, int64(len(out))) {
 		g.withhold(w, rt.Protocol, o)
 		return
 	}
-	rel := gatewayctl.Release{Digest: digest(out), Bytes: int64(len(out)), Removed: tr.removed, Redacted: tr.redacted, Status: "forwarded"}
+	rel := gatewayctl.Release{Digest: released, Bytes: int64(len(out)), Removed: tr.removed, Redacted: tr.redacted, Status: "forwarded"}
 	if len(tr.removed) > 0 || tr.redacted > 0 {
 		rel.Status = "transformed"
 	}
@@ -360,7 +366,7 @@ func (g *Gateway) serveModel(w http.ResponseWriter, r *http.Request, s *state, r
 	defer resp.Body.Close()
 	rel.Upstream = resp.StatusCode
 	g.finish(o, rel)
-	g.answer(w, r, s, rt, c, ep, resp, stream)
+	g.answer(w, r, s, rt, c, ep, resp, stream, req.Operation)
 }
 
 // permit answers the client when the decision does not allow the operation.
@@ -473,8 +479,9 @@ func (g *Gateway) forwardList(w http.ResponseWriter, r *http.Request, rt *route,
 }
 
 // answer inspects the model's answer before the application receives it.
-func (g *Gateway) answer(w http.ResponseWriter, r *http.Request, s *state, rt *route, c *caller, ep endpoint, resp *http.Response, stream bool) {
+func (g *Gateway) answer(w http.ResponseWriter, r *http.Request, s *state, rt *route, c *caller, ep endpoint, resp *http.Response, stream bool, operation string) {
 	req := g.request(s, c, rt, decision.ActionModelResponse, decision.ChannelGatewayModel)
+	req.Operation = operation
 	req.Destination = decision.Destination{ID: c.agentID, Kind: "application", Trust: "approved", Locality: "local"}
 	req.Resources = []decision.Resource{{Ref: rt.DestinationID, Kind: "model"}}
 	req.Context.Streaming = stream
@@ -508,6 +515,7 @@ func (g *Gateway) answer(w http.ResponseWriter, r *http.Request, s *state, rt *r
 		parts = cl.parts
 	}
 	in := inspect(r.Context(), s.eng, nil, g.cfg.Parse, g.cfg.Limits, parts)
+	in.summary.Digest = digest(raw)
 	req.Content = &in.summary
 	o := g.decide(s, req)
 	if !g.permit(w, rt.Protocol, o) {
@@ -520,23 +528,40 @@ func (g *Gateway) answer(w http.ResponseWriter, r *http.Request, s *state, rt *r
 		return
 	}
 	out := raw
+	rel := gatewayctl.Release{Status: "forwarded", Digest: in.summary.Digest, Removed: tr.removed, Redacted: tr.redacted, Upstream: resp.StatusCode}
 	if len(tr.removed) > 0 || tr.redacted > 0 {
 		if err != nil {
 			out = []byte(body.text)
 		} else {
 			out = body.encode()
 		}
+		rel.Status, rel.Digest = "transformed", digest(out)
 	}
-	rel := gatewayctl.Release{Status: "forwarded", Digest: digest(out), Bytes: int64(len(out)), Removed: tr.removed, Redacted: tr.redacted, Upstream: resp.StatusCode}
-	if len(tr.removed) > 0 || tr.redacted > 0 {
-		rel.Status = "transformed"
+	rel.Bytes = int64(len(out))
+	// The submission intent covers the model, not the application. Reserve
+	// and durably record the proposed reply before even its headers leave.
+	if !g.intend(o, rel.Digest, rel.Bytes) {
+		g.withhold(w, rt.Protocol, o)
+		return
 	}
 	o.added = time.Since(o.started)
+	if r.Context().Err() != nil {
+		g.finish(o, gatewayctl.Release{Status: "interrupted", Upstream: resp.StatusCode, Note: "the application canceled before release"})
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Datactl-Decision", o.dec.ID)
 	w.WriteHeader(resp.StatusCode)
-	if _, err := w.Write(out); err != nil {
-		rel.Status, rel.Note = "interrupted", "the application closed the connection"
+	if n, err := w.Write(out); err != nil || n != len(out) {
+		// Report only the prefix accepted by the writer. Even a complete
+		// successful flush cannot prove receipt by the remote application.
+		n = max(0, min(n, len(out)))
+		rel.Bytes, rel.Digest = int64(n), digest(out[:n])
+		rel.Status, rel.Note = "interrupted", "the application response write was incomplete"
+	} else if err := http.NewResponseController(w).Flush(); errors.Is(err, http.ErrNotSupported) {
+		rel.Status, rel.Note = "unknown", "the application response flush could not be observed"
+	} else if err != nil || r.Context().Err() != nil {
+		rel.Status, rel.Note = "interrupted", "the application connection ended during release"
 	}
 	g.finish(o, rel)
 }
