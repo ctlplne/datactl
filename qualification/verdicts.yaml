@@ -1,0 +1,5 @@
+# What people decided about a need of gates.yaml: who, in which role, how, about
+# which build, until when, and where the evidence is. A program can check these
+# facts. It cannot decide in their place, and neither can whoever built datactl.
+version: 1
+verdicts: []

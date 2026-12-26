@@ -1,0 +1,231 @@
+# What has to be shown before anybody may call datactl ready for an enterprise,
+# and for which build. `datactl-qual gates` decides; gates.md shows the result.
+# Nothing here is a status: a status that somebody writes proves nothing.
+version: 1
+
+# The one build that the decision is about. Empty until one is frozen: then every
+# proof has to come from that commit.
+candidate:
+  version: ""
+  epoch: 0
+  trust_root: ""
+  commit: ""
+  frozen: ""
+  packages: {}
+
+# Evidence older than this on the day of the decision needs another run.
+fresh_days: 30
+
+# No independent verdict comes from these.
+implementers: [imfeelingtheagi]
+
+gates:
+  - id: E01
+    title: "Everything that is promised exists and works"
+    needs:
+      - id: E01.capabilities
+        what: "Every capability is verified against its real counterpart on the candidate"
+        capabilities: [all]
+      - id: E01.suites
+        what: "Every suite is green on the candidate"
+        suites: [go, console, connectors, directories, channels, lint, supply_chain, packaging, chart, walkthrough]
+      - id: E01.defects
+        what: "No critical or high finding is open and fixed defects have passing candidate regressions"
+        defects: [critical, high]
+      - id: E01.coverage
+        what: "An independent assessor confirms documentation, operator roles, supported platforms, error cases and regression coverage for every mandatory capability"
+        verdict: coverage_reviewer
+  - id: E02
+    title: "It installs, runs alone and leaves cleanly"
+    needs:
+      - id: E02.capabilities
+        what: "Binary, packages, Compose, Helm, offline installation, upgrade, exit, and the optional products of the studio"
+        capabilities: [install., ops.upgrade, ops.upgrade.migrate, ops.exit, integrations.]
+      - id: E02.steps
+        what: "One installation from its first start to its removal, cut off from the internet in between"
+        steps: [walkthrough/install, walkthrough/claim, walkthrough/offline, walkthrough/leave]
+      - id: E02.first_hour
+        what: "Somebody who did not build datactl reaches the first protected workflow from the published instructions, within an hour"
+        verdict: blind_evaluator
+      - id: E02.routes
+        what: "Separate clean binary and Compose trials each have five new evaluators and at least four find data in 15 minutes and demonstrate both allowed and blocked work within an hour. Native, cluster, offline, upgrade, exit and studio trials retain separate evidence"
+        verdict: deployment_reviewer
+  - id: E03
+    title: "People, organisations and private data stay apart"
+    needs:
+      - id: E03.capabilities
+        what: "Tenancy, identities, roles, delegation, access reviews and privacy work"
+        capabilities: [tenancy., admin., identity., access., ownership., privacy.]
+      - id: E03.review
+        what: "Somebody independent reviewed separation, privileges, recovery, holds and deletion"
+        verdict: security_reviewer
+      - id: E03.disclosures
+        what: "Unauthorized disclosures, unauthorized operations and lost controls across the full security suite"
+        measured: security.violations
+        at_most: 0
+  - id: E04
+    title: "It finds what is there and stops what must not leave"
+    needs:
+      - id: E04.capabilities
+        what: "Sources, classification, exposure, AI and every channel that is offered for prevention"
+        capabilities: [sources., scan., classify., activity., risk., ai., mcp., dlp., policy., change.]
+      - id: E04.precision
+        what: "The lower 95% confidence bound for precision in each blocking class on previously unseen documents"
+        measured: blocking.precision_low
+        at_least: 0.99
+      - id: E04.recall
+        what: "The lower 95% confidence bound for recall in each blocking class on previously unseen documents"
+        measured: blocking.recall_low
+        at_least: 0.95
+      - id: E04.protection
+        what: "Independent ground truth establishes bounds for every blocking class, false interruption budgets and real receiver outcomes on every required route, including continuity of legitimate work"
+        verdict: protection_reviewer
+  - id: E05
+    title: "People can do their work with it, without us"
+    needs:
+      - id: E05.administrator
+        what: "Set up people, roles, sign-on, sources and backups"
+        verdict: blind_administrator
+      - id: E05.analyst
+        what: "Find, explain and rank exposure, propose a repair"
+        verdict: blind_analyst
+      - id: E05.owner
+        what: "A data owner accepts data, reviews access and answers a case"
+        verdict: blind_data_owner
+      - id: E05.responder
+        what: "Work an incident across a shift change to a verified end"
+        verdict: blind_responder
+      - id: E05.privacy
+        what: "Answer a request of a person among namesakes"
+        verdict: blind_privacy_officer
+      - id: E05.auditor
+        what: "Reconstruct an incident from a bundle without access to the system"
+        verdict: blind_auditor
+      - id: E05.handover
+        what: "A new operator takes over a degraded installation with what is shipped"
+        verdict: blind_operator
+  - id: E06
+    title: "It carries the load it is sold for"
+    needs:
+      - id: E06.capabilities
+        what: "Endurance is shown and not assumed"
+        capabilities: [ops.endurance]
+      - id: E06.console
+        what: "Small-site common view latency in milliseconds at the 95th percentile under concurrent use"
+        measured: small_site.api.p95_ms
+        below: 2000
+      - id: E06.gateway
+        what: "Small-site added request latency in milliseconds at the 99th percentile"
+        measured: small_site.gateway.added_p99_ms
+        below: 50
+      - id: E06.truth
+        what: "Share of seeded values found in the small-site fixture"
+        measured: small_site.recall
+        at_least: 0.98
+      - id: E06.enterprise
+        what: "Objects in the declared enterprise workload, on machines like those of a customer"
+        measured: enterprise_site.objects
+        at_least: 10000000
+      - id: E06.endurance
+        what: "Hours of the complete workload without a missing interval"
+        measured: endurance.hours
+        at_least: 168
+      - id: E06.access
+        what: "Access edges in the enterprise fleet"
+        measured: enterprise_site.edges
+        at_least: 1000000
+      - id: E06.content
+        what: "Actual content in GiB on the enterprise fleet"
+        measured: enterprise_site.content_gib
+        at_least: 100
+      - id: E06.stability
+        what: "Hours of the integrated workload before the separate endurance exercise"
+        measured: stability.hours
+        at_least: 24
+      - id: E06.windows
+        what: "Missing measurement windows or failed service objectives during qualifying endurance"
+        measured: endurance.missing_or_failed_windows
+        at_most: 0
+      - id: E06.workload
+        what: "An assessor checks predeclared profiles, source mix, concurrent work, failure windows, service objectives, resource and cost accounting against the sustained trials"
+        verdict: capacity_reviewer
+  - id: E07
+    title: "It survives losing a host and being upgraded"
+    needs:
+      - id: E07.capabilities
+        what: "Redundant control plane, backup and restore, upgrades, evidence that outlives the installation"
+        capabilities: [ops.ha, ops.upgrade, admin.backup., ops.exit]
+      - id: E07.hosts
+        what: "Independent hosts in the failover that was shown"
+        measured: failover.hosts
+        at_least: 2
+      - id: E07.failover
+        what: "Seconds until work goes on after a host is lost"
+        measured: failover.seconds
+        at_most: 120
+      - id: E07.lost
+        what: "Confirmed work that was lost in the failover"
+        measured: failover.lost_records
+        at_most: 0
+      - id: E07.restore
+        what: "A restore on another host, and what happens after it"
+        steps: [walkthrough/backup, walkthrough/restore, walkthrough/other-host]
+      - id: E07.versions
+        what: "Versions that ran side by side during a rolling upgrade"
+        measured: upgrade.mixed_versions
+        at_least: 2
+      - id: E07.rto
+        what: "Minutes to restore the reference backup in a clean environment"
+        measured: restore.minutes
+        at_most: 60
+      - id: E07.rpo
+        what: "Recovery point in minutes for the restored backup"
+        measured: restore.recovery_point_minutes
+        at_most: 5
+      - id: E07.recovery
+        what: "Independent observation of failback, rollback, interrupted upgrade, policy continuity, fleet update, gap reconciliation and exit"
+        verdict: recovery_reviewer
+  - id: E08
+    title: "Somebody notices, answers and can prove it"
+    needs:
+      - id: E08.capabilities
+        what: "Cases, escalation, messages, audit, evidence, health and reports"
+        capabilities: [cases., notify., audit., evidence., ops.health, ops.metrics, ops.export]
+      - id: E08.steps
+        what: "An incident that nobody answers reaches the deputy, is repaired and closed by a fresh look, and the proof holds without the system"
+        steps: [walkthrough/incident, walkthrough/repair, walkthrough/final-repair, walkthrough/proof]
+      - id: E08.receivers
+        what: "Real services for mail, chat and paging that a message reached"
+        measured: notify.real_services
+        at_least: 3
+      - id: E08.operations
+        what: "Operators demonstrate visibility loss, acknowledgment, handover, selective repair, independently observed recovery and offline verification"
+        verdict: operations_reviewer
+  - id: E09
+    title: "The release is what it says it is"
+    needs:
+      - id: E09.suites
+        what: "Packages, their contents, dependencies and secrets are checked"
+        suites: [packaging, supply_chain, lint, chart]
+      - id: E09.rehearsal
+        what: "Public instructions replayed from staged downloads on every promised platform"
+        measured: release.platforms_replayed
+        at_least: 4
+      - id: E09.interfaces
+        what: "The API, the assistant and what automates datactl keep their contracts"
+        capabilities: [interfaces., assistant., ops.trials]
+      - id: E09.licence
+        what: "Licence terms, signing identity and the place of publication are decided"
+        verdict: owner
+      - id: E09.checks
+        what: "Compare signed reports to original local and hosted jobs, verify compatibility, staged instructions, signatures, supply chain and native package replays. Publication requires a separate authorization"
+        verdict: release_reviewer
+  - id: E10
+    title: "Somebody else comes to the same result"
+    needs:
+      - id: E10.acceptance
+        what: "A reviewer who did not build it repeats critical decisions of every gate and checks this list"
+        verdict: independent_reviewer
+      - id: E10.defects
+        what: "All blocking defects are closed and low severity residuals have documented impact, mitigation and passing regressions"
+        defects: [critical, high, medium]

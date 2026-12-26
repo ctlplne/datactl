@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -166,8 +167,9 @@ type Run struct {
 	Kind   string            `yaml:"kind"` // ci, trial or measurement
 	Commit string            `yaml:"commit"`
 	Date   string            `yaml:"date"`
-	Source string            `yaml:"source"` // where the result can be read
-	Suites map[string]string `yaml:"suites"` // ci: job to conclusion
+	Report string            `yaml:"report,omitempty"` // signed report for an enterprise gate
+	Source string            `yaml:"source"`           // where the result can be read
+	Suites map[string]string `yaml:"suites"`           // ci: job to conclusion
 	// A failed job can stop before some packages run. Only explicit package
 	// results from its test log count, never the complement of Failed.
 	Failed         []string          `yaml:"failed"`
@@ -186,6 +188,8 @@ type Findings struct {
 
 // Finding records one defect from first failure to replay.
 type Finding struct {
+	Blocking     *bool    `yaml:"blocking,omitempty"`
+	Mitigation   string   `yaml:"mitigation,omitempty"`
 	ID           string   `yaml:"id"`
 	Title        string   `yaml:"title"`
 	Severity     string   `yaml:"severity"`
@@ -228,6 +232,11 @@ var (
 
 // CheckDir validates every ledger below dir and returns all problems.
 func CheckDir(dir string) ([]Problem, error) {
+	return checkDir(dir, nil)
+}
+
+// Judge consumes the checked values directly, without reloading mutable ledgers.
+func checkDir(dir string, snapshot *judge) ([]Problem, error) {
 	var problems []Problem
 	var base Baseline
 	basePath := filepath.Join(dir, "baseline.yaml")
@@ -264,6 +273,22 @@ func CheckDir(dir string) ([]Problem, error) {
 	}
 	if l.findingsOK && l.runsOK {
 		problems = append(problems, checkFindings(filepath.Join(dir, "findings.yaml"), l.findings, l, repo)...)
+	}
+	// A signed report can also be used directly by a gate. Validate that
+	// reference below before accepting it in place of a proof or finding.
+	// A historical checkout can predate the gates. Judge always requires both files.
+	_, gatesErr := os.Stat(filepath.Join(dir, "gates.yaml"))
+	_, verdictsErr := os.Stat(filepath.Join(dir, "verdicts.yaml"))
+	if snapshot != nil || !errors.Is(gatesErr, os.ErrNotExist) || !errors.Is(verdictsErr, os.ErrNotExist) || slices.ContainsFunc(l.runs.Runs, func(r Run) bool { return r.Report != "" }) {
+		g, v, err := loadGates(dir)
+		if err != nil {
+			problems = append(problems, Problem{File: dir, Text: err.Error()})
+		} else {
+			problems = append(problems, checkGates(dir, g, v, l, repo)...)
+			if snapshot != nil {
+				snapshot.g, snapshot.v, snapshot.l = g, v, l
+			}
+		}
 	}
 	// The measured detectors are optional, but a file that is there must hold.
 	detPath := filepath.Join(dir, "detectors.yaml")
@@ -310,10 +335,17 @@ func load(path string, out any) error {
 		}
 		return err
 	}
+	return decodeLedger(data, out)
+}
+
+func decodeLedger(data []byte, out any) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(out); err != nil {
 		return fmt.Errorf("does not parse: %w", err)
+	}
+	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return errors.New("expected exactly one YAML document")
 	}
 	return nil
 }
@@ -496,7 +528,7 @@ func checkRuns(file string, r Runs, l ledgers) []Problem {
 				c.add(x.ID, "a measurement needs a name and a finite value")
 			}
 		}
-		if !used[x.ID] {
+		if !used[x.ID] && x.Report == "" {
 			c.add(x.ID, "no proof or finding refers to this run")
 		}
 	}

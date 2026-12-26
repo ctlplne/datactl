@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -31,6 +32,7 @@ const usage = `usage:
   datactl-qual check [qualification-dir]
   datactl-qual matrix [qualification-dir]
   datactl-qual scorecard [qualification-dir]
+  datactl-qual gates [-v] [--trust FILE] [--page] [qualification-dir]
   datactl-qual cite RUN [qualification-dir]
   datactl-qual accuracy --corpus FILE [--mode inline|inspection] [--json]
   datactl-qual documents --files DIR --labels FILE [--json]
@@ -51,6 +53,8 @@ func main() {
 		err = generate(os.Args[2:], qual.SupportMatrixPage, qual.SupportMatrix)
 	case "scorecard":
 		err = generate(os.Args[2:], qual.ScorecardPage, qual.Scorecard)
+	case "gates":
+		err = gates(os.Args[2:])
 	case "cite":
 		err = cite(ctx, os.Args[2:])
 	case "accuracy":
@@ -90,6 +94,54 @@ func check(ctx context.Context, args []string) error {
 		return fmt.Errorf("%d problem(s) in %s", len(problems), dir)
 	}
 	fmt.Println("qualification ledgers are consistent")
+	return nil
+}
+
+// gates decides about the ten gates today and fails unless all of them pass.
+func gates(args []string) error {
+	fs := flag.NewFlagSet("gates", flag.ContinueOnError)
+	page := fs.Bool("page", false, "write "+qual.GatesPage+" instead of deciding")
+	trust := fs.String("trust", "", "independently obtained trust file for the frozen candidate")
+	verbose := fs.Bool("v", false, "print everything that is missing")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 1 || *page && (*trust != "" || *verbose) {
+		return errors.New("use either gates [--trust FILE] [-v] or gates --page with one optional directory")
+	}
+	dir := "qualification"
+	if fs.NArg() > 0 {
+		dir = fs.Arg(0)
+	}
+	if *page {
+		return generate([]string{dir}, qual.GatesPage, qual.GatesText)
+	}
+	results, err := qual.Judge(dir, *trust, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	open := 0
+	for _, r := range results {
+		state := "passed"
+		if !r.Passed() {
+			state, open = "OPEN", open+1
+		}
+		fmt.Printf("%s %-6s %4d of %-4d %s\n", r.Gate.ID, state, r.Met, r.Total, r.Gate.Title)
+		most := len(r.Open)
+		if !*verbose {
+			most = min(most, 3)
+		}
+		for _, o := range r.Open[:most] {
+			fmt.Println("      " + o)
+		}
+		if n := len(r.Open) - most; n > 0 {
+			fmt.Printf("      and %d more (-v prints them)\n", n)
+		}
+	}
+	if open > 0 {
+		return fmt.Errorf("%d of %d gates are open: datactl is not ready for an enterprise", open, len(results))
+	}
+	fmt.Println("all gates pass for the candidate")
 	return nil
 }
 

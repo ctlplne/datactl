@@ -311,7 +311,7 @@ func TestGeneratedPagesAreCurrent(t *testing.T) {
 	for _, page := range []struct {
 		path, command string
 		render        func(string) (string, error)
-	}{{SupportMatrixPage, "matrix", SupportMatrix}, {ScorecardPage, "scorecard", Scorecard}} {
+	}{{SupportMatrixPage, "matrix", SupportMatrix}, {ScorecardPage, "scorecard", Scorecard}, {GatesPage, "gates --page", GatesText}} {
 		want, err := page.render(filepath.Join("..", "..", "qualification"))
 		if err != nil {
 			t.Fatal(err)
