@@ -1374,3 +1374,29 @@ findings:
     fix: "7daf5d7"
     regression: [internal/gateway.TestBufferedModelEvidenceBindsInputAndOutput]
     capabilities: [ai.gateway.model]
+  - id: F-0103
+    title: "Independent receipt counts could match replies to the wrong gateway operation"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, load receiver and PostgreSQL evidence replay"
+    reproduction: "Swap the reply records of two valid operations while preserving the sets of release digests and application decisions."
+    expected: "Each measured exchange must match one submission and its own later reply at both receivers."
+    observed: "Independent lookups could succeed for crossed operations, absent observations and mismatched byte counts."
+    impact: "The load report could count unrelated deliveries as verified."
+    fix: "f240eb7"
+    regression: [lab/load.TestLoadJoinedReceipts, lab/load.TestLoadPersistedOperationReceipts]
+    capabilities: [ai.gateway.model, ops.endurance]
+  - id: F-0104
+    title: "Installer rehearsal could leave the archive unchanged during its corruption check"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, installer gate and deterministic midpoint replay"
+    reproduction: "Run the corruption step on a fixture whose middle byte is already X."
+    expected: "Change exactly one byte without changing the signed size, then require refusal and an untouched destination."
+    observed: "A constant replacement could leave the original archive intact. The rehearsal then reported a failure when installation succeeded."
+    impact: "The installer test gave an unreliable signal about checksum enforcement."
+    fix: "2333a2a"
+    regression: [packaging.TestInstallScript]
+    capabilities: [install.binary.one_command, install.release.verify]
