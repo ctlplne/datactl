@@ -10,7 +10,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 |---|---:|---:|---:|---:|
 | access | 0 | 3 | 1 | 4 |
 | activity | 0 | 3 | 0 | 3 |
-| admin | 0 | 5 | 8 | 13 |
+| admin | 0 | 6 | 7 | 13 |
 | ai | 0 | 5 | 1 | 6 |
 | assistant | 1 | 0 | 0 | 1 |
 | audit | 0 | 0 | 1 | 1 |
@@ -33,7 +33,7 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | scan | 0 | 1 | 0 | 1 |
 | sources | 9 | 39 | 11 | 59 |
 | tenancy | 0 | 0 | 1 | 1 |
-| **all** | 27 | 81 | 40 | 148 |
+| **all** | 27 | 82 | 39 | 148 |
 
 ## Rows by strongest evidence
 
@@ -72,7 +72,7 @@ Rows in total: 148.
 
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
-| critical | 0 | 0 | 0 | 0 |
+| critical | 0 | 1 | 0 | 0 |
 | high | 7 | 18 | 15 | 0 |
 | medium | 0 | 14 | 21 | 0 |
 | low | 1 | 4 | 10 | 0 |

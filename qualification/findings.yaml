@@ -1218,3 +1218,16 @@ findings:
     fix: "70a39ae"
     regression: [web/e2e/22-concurrent-edits.spec.ts]
     capabilities: [admin.account.sessions, risk.exposure]
+  - id: F-0091
+    title: "First-start output included the one-time administrator code"
+    severity: critical
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, 50bdb51 during the disposable operator server rehearsal"
+    reproduction: "Start an unclaimed installation while capturing the service output, then compare it to the host file without displaying the value."
+    expected: "Only the private host file receives the one-time code. Replacing it resets its permissions."
+    observed: "The service wrote the code to standard error. The file retained an older group-readable mode. Eight distribution paths relied on logs."
+    impact: "Log readers could see a credential intended solely for the person setting up the installation."
+    fix: "a3cf23c"
+    regression: [internal/server.TestSetupDeliveryStaysOnHost, internal/cli.TestSetupCodeOnlyReadsAPrivateClaim, packaging.TestSetupInstructionsUsePrivateChannels, web/e2e/01-first-run.spec.ts]
+    capabilities: [admin.bootstrap.claim, install.binary.one_command, install.helm, install.compose.one_command]

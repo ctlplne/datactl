@@ -25,6 +25,9 @@ capabilities:
       cli: ["datactl start", "datactl version"]
       docs: [docs/operators/install.md]
     proof:
+      - test: packaging.TestSetupInstructionsUsePrivateChannels
+        asserts: "Package scripts and the host, Compose and chart instructions use private delivery instead of service logs."
+        kind: stand_in
       - test: packaging.TestInstallScript
         asserts: "runs the shell test of install.sh against a release built by the test, for the platform of the test: tampered and damaged downloads are refused"
         kind: real
@@ -73,7 +76,7 @@ capabilities:
         asserts: "the compose file and the chart name the same pinned PostgreSQL image"
         kind: stand_in
         run: ci-51813436319
-    unproven: "No test starts the Compose file."
+    unproven: "The release rehearsal includes a Compose journey. The new private setup path needs a recorded run with a packaged image."
   - id: install.helm
     title: "Install on Kubernetes with the Helm chart, with a bundled or external database"
     section: "21"
@@ -97,7 +100,7 @@ capabilities:
         asserts: "the chart renders without its own database"
         kind: stand_in
         run: ci-51813436319
-    unproven: "The tests render the chart and do not run it. The workflow that installs it on a kind cluster failed at its gateway step (commit b0c7505). No managed Kubernetes, no external database in a cluster, no upgrade from an earlier chart."
+    unproven: "The earlier kind rehearsal passed on a1fc5da. The private setup command needs a new cluster run. Managed Kubernetes, external databases in a cluster and an upgrade from an earlier chart remain open."
   - id: install.offline
     title: "Install from locally supplied files with external networking denied"
     section: "16"
@@ -213,7 +216,7 @@ capabilities:
         asserts: "a restored installation refuses old tokens, holds jobs and gateway policy until an administrator releases it"
         kind: real
         run: ci-51813436319
-    unproven: "The console pages for backups and for finishing a restore have no test with a restored installation. No restore on a second physical host, no point in time recovery, no recorded recovery time."
+    unproven: "Confirm the release of a restored installation through the console on the integrated build. No second physical host, point-in-time recovery or measured recovery time has been qualified."
   - id: ops.exit
     title: "Export everything, see what datactl leaves behind at each system, and leave"
     section: "21"
@@ -304,7 +307,7 @@ capabilities:
         asserts: "the console shows every signing key with its purpose, fingerprint and file"
         kind: real
         run: ci-51858006516
-    unproven: "The console shows the keys and cannot replace them yet. Gateways with keys that were given by hand were not rehearsed."
+    unproven: "The console can replace keys. Gateways with manually distributed trust and the full retirement procedure still need rehearsal."
 
   # Identity, tenancy and administration
   - id: admin.bootstrap.claim
@@ -312,14 +315,21 @@ capabilities:
     section: "16"
     stage: D0
     roles: [platform_admin]
-    status: verified
+    status: implemented
     evidence: real
     counterpart: "datactl with PostgreSQL 16 and a browser"
     surfaces:
+      cli: ["datactl setup-code"]
       console: [/setup]
       api: [get-installation, claim-installation]
       docs: [docs/operators/install.md]
     proof:
+      - test: internal/cli.TestSetupCodeOnlyReadsAPrivateClaim
+        asserts: "The command reads only a bounded private host file with the expected setup code format."
+        kind: real
+      - test: internal/server.TestSetupDeliveryStaysOnHost
+        asserts: "Replacing a prior code creates a private file and keeps the value out of service output."
+        kind: real
       - test: internal/authn.TestFirstAdministratorAndSecondFactor
         asserts: "a claim without an open code fails and a claimed installation does not reopen"
         kind: real
@@ -338,7 +348,7 @@ capabilities:
         asserts: "the first administrator claims the installation with the setup code and a second factor"
         kind: real
         run: trial-20261225T173232Z-walkthrough
-    unproven: "No person who did not build it has done this."
+    unproven: "The private host command needs fresh evidence on each packaged installation path and an independent first-time operator trial."
   - id: admin.mfa.totp
     title: "Enrol, use and recover a time-based one-time password"
     section: "19"
@@ -2736,7 +2746,7 @@ capabilities:
         asserts: "an interrupted build finds everything once; a scope beyond the bound fails"
         kind: real
         run: ci-51866384389
-    unproven: "No console screen. Changes exist only for providers that datactl can change. Tested with a source in memory."
+    unproven: "Provider changes require a supported connector. Complete the review and verify resulting permissions at each real provider."
   - id: ownership.accept
     title: "Assign an owner and deputy who accept in person"
     section: "8"
@@ -2868,7 +2878,7 @@ capabilities:
         asserts: "cases and a proposed change come from the list; nothing changes at the source"
         kind: real
         run: ci-51866384389
-    unproven: "No console screen. Unused access is known only where activity feeds cover 90 days without a break; no test ran a real feed into a rank. Tested with a source in memory; no run against a real provider."
+    unproven: "Usage needs 90 days of complete activity. Real-provider activity and ranking at enterprise scale still need end-to-end verification."
   - id: change.contract
     title: "Propose, simulate, approve, execute, observe and reconcile a permission change"
     section: "9"
@@ -3991,7 +4001,7 @@ capabilities:
         asserts: "the required attributes, from a list copied by hand from schema 1.10.0"
         kind: stand_in
         run: ci-51866384389
-    unproven: "Never run against Splunk, Microsoft Sentinel or a syslog product. OCSF output was not validated with the schema or a tool. No console screen."
+    unproven: "Splunk, Microsoft Sentinel and a live syslog product remain unverified. OCSF output still needs schema validation."
   - id: ops.metrics
     title: "Give operators metrics, alert rules and a dashboard"
     section: "20"
