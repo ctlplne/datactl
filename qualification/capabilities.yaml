@@ -196,6 +196,15 @@ capabilities:
       cli: ["datactl backup", "datactl restore", "datactl backup new-key", "datactl backup drill"]
       docs: [docs/operators/backup.md, docs/reference/backup-format.md]
     proof:
+      - test: internal/backup.TestWhatARestoreEnds
+        asserts: "Expired privacy downloads and evidence bundles have independent counts in the serialized recovery report."
+        kind: real
+      - test: internal/backup.TestRestoreOfEarlierExportQueue
+        asserts: "A step 18 snapshot preserves retained events and gives the restore audit its own identity even for a drained stream."
+        kind: real
+      - test: internal/backup.TestRestoreBeforeNewerHoldActions
+        asserts: "A restored database from steps 8, 9, 10 and 17 upgrades completely with its hold intact."
+        kind: real
       - spec: "web/e2e/21-backup-restore.spec.ts"
         title: "a backup is restored into a second installation, which a platform administrator releases"
         asserts: "a restored server stays held for release by the platform administrator on an independent local installation"
@@ -3077,6 +3086,18 @@ capabilities:
       api: [gateway-bundle, gateway-heartbeat, gateway-records, list-decisions, get-decision]
       cli: ["datactl gateway"]
     proof:
+      - test: internal/gateway.TestBufferedModelEvidenceBindsInputAndOutput
+        asserts: "The linked decisions still cover the original inputs after transforming the released bytes."
+        kind: stand_in
+      - test: internal/gateway.TestBufferedModelEvidenceClientFailure
+        asserts: "A short write records the delivered prefix and a failed or unobservable flush cannot count as a confirmed release."
+        kind: stand_in
+      - test: internal/gateway.TestBufferedModelEvidenceRefusals
+        asserts: "No model answer reaches the application when the durable record fails or policy denies delivery."
+        kind: stand_in
+      - test: internal/gateway.TestBufferedModelEvidenceBeforeRelease
+        asserts: "Reopening the queue at the first response header recovers the intent for both unmodified and redacted replies."
+        kind: stand_in
       - test: internal/gateway.TestRestartAtCapacityKeepsConfirmedIntent
         asserts: "an interrupted operation at capacity recovers as an unknown outcome"
         kind: real
@@ -3949,6 +3970,12 @@ capabilities:
       api: [list-export-streams, get-export-stream, create-export-stream, update-export-stream, delete-export-stream, replay-export-stream]
       docs: [docs/operators/siem.md]
     proof:
+      - test: internal/export.TestRetainedLegacyEventKeepsItsReceiverID
+        asserts: "The receiver can still deduplicate an event queued before the upgrade."
+        kind: real
+      - test: internal/export.TestAnEventAfterRestoreDoesNotReuseADrainedReceipt
+        asserts: "The same queue position in two timelines yields distinct receipts at the receiver."
+        kind: real
       - test: internal/backup.TestRestoreIsExact
         asserts: "Loading historical findings does not create extra queue entries."
         kind: real

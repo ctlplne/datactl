@@ -1231,3 +1231,146 @@ findings:
     fix: "a3cf23c"
     regression: [internal/server.TestSetupDeliveryStaysOnHost, internal/cli.TestSetupCodeOnlyReadsAPrivateClaim, packaging.TestSetupInstructionsUsePrivateChannels, web/e2e/01-first-run.spec.ts]
     capabilities: [admin.bootstrap.claim, install.binary.one_command, install.helm, install.compose.one_command]
+  - id: F-0092
+    title: "The keyboard campaign could lose its reviewer picker while the directory loaded"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, second console run and delayed directory replay"
+    reproduction: "Open a campaign with a delayed or unavailable directory and select a reviewer by keyboard."
+    expected: "Keep the picker and distinguish loading from a directory that needs a retry."
+    observed: "A raw identifier field replaced the expected list."
+    impact: "A reviewer assignment could stall or be made using an unverified identifier."
+    fix: "85601c7"
+    regression: ["job:console", web/e2e/19-exposure-reviews.spec.ts]
+    capabilities: [access.review]
+  - id: F-0093
+    title: "Dialog opening motion reduced provider form contrast"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, second console run, provider draft"
+    reproduction: "Run the accessibility check as the provider form opens."
+    expected: "Maintain at least 4.5 to 1 for normal text throughout entry."
+    observed: "The text temporarily reached only 4.29 to 1."
+    impact: "Low-vision operators could miss required setup information."
+    fix: "77d1e3d"
+    regression: [web/e2e/17-single-sign-on.spec.ts]
+    capabilities: [admin.sso.oidc]
+  - id: F-0094
+    title: "New events after a restore could reuse receiver IDs of drained events"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, receiver replay across a drained backup"
+    reproduction: "Drain an event, restore with no queued copy and send a different event to the same receiver."
+    expected: "Preserve retained IDs and give new events an identity independent of the saved position."
+    observed: "The fresh event reused a receiver ID from before recovery."
+    impact: "Deduplication could hide new audit events."
+    fix: "304f9a1"
+    regression: [internal/export.TestAnEventAfterRestoreDoesNotReuseADrainedReceipt, internal/export.TestRetainedLegacyEventKeepsItsReceiverID, internal/backup.TestRestoreOfEarlierExportQueue]
+    capabilities: [ops.export, admin.backup.restore]
+  - id: F-0095
+    title: "Recovery assumed every historical schema had every hold action"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, isolated restore of historical schemas"
+    reproduction: "Back up databases at steps 8, 9, 10 and 17. Restore and upgrade each into a clean database."
+    expected: "Revoke what exists in the snapshot and upgrade while held."
+    observed: "All four stopped on a missing provisioning or privacy relation."
+    impact: "Operators could not recover older supported backups."
+    fix: "304f9a1"
+    regression: [internal/backup.TestRestoreBeforeNewerHoldActions]
+    capabilities: [admin.backup.restore, ops.upgrade]
+  - id: F-0096
+    title: "Evidence counts replaced the number of expired privacy downloads"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, populated recovery drill"
+    reproduction: "Restore distinct numbers of ready privacy downloads and evidence bundles."
+    expected: "Report separate counts for each expired category."
+    observed: "Nine active downloads were reported as zero."
+    impact: "Operators could miss affected requesters during recovery."
+    fix: "304f9a1"
+    regression: [internal/backup.TestWhatARestoreEnds, "job:console"]
+    capabilities: [admin.backup.restore]
+  - id: F-0097
+    title: "The load driver accepted valid replies from a different request"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, small-site measurement fixture"
+    reproduction: "Exchange two answers, reuse receipts or modify a prompt before the model sees it."
+    expected: "Match the exact prompt, answer and unique decisions for each delivery."
+    observed: "A different request could supply a valid answer or decision."
+    impact: "A broken gateway could receive a successful timing result."
+    fix: "3cdb8b1"
+    regression: [lab/load.TestLoadRejectsSwappedCompletion, lab/load.TestLoadPromptMustReachTheModelIntact, lab/load.TestLoadDecisionAndReceiptBelongToOnlyOneRequest, lab/load.TestLoadDecisionRecordsMatchWhatTheApplicationReceived]
+    capabilities: [ai.gateway.model, ops.endurance]
+  - id: F-0098
+    title: "The mixed load measure could count scan work outside traffic"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, small-site measurement fixture"
+    reproduction: "Queue a scan that starts after requests finish and let decisions drain before the worker completes."
+    expected: "Count only overlapping worker time and observe decision drain from the final response."
+    observed: "Work entirely outside traffic could show full overlap. Joining the worker hid the actual drain interval."
+    impact: "An idle gateway could be presented as busy with concurrent scanning."
+    fix: "3cdb8b1"
+    regression: [lab/load.TestLoadScanOverlapExcludesQueueAndTail, lab/load.TestLoadObserveRecordDrainBeforeJoiningScan, lab/load.TestLoadMeasuresDrainFromLastCompletionNotLastScheduledRequest]
+    capabilities: [ops.endurance]
+  - id: F-0099
+    title: "Incomplete workload measurements could support a passing verdict"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, small-site evidence replay"
+    reproduction: "Omit resource and scan measurements, fail a delivery and supply recall just below the target."
+    expected: "Distinguish successful execution from meeting every objective and withhold unsupported cost estimates."
+    observed: "A rounded value hid a miss and resource estimates used unverified deliveries."
+    impact: "Comparative claims could rely on incomplete evidence."
+    fix: "3cdb8b1"
+    regression: [lab/load.TestLoadMissingEvidenceCannotMeetAnObjective, lab/load.TestLoadKeepsObjectivePrecision, lab/load.TestLoadNoCostEstimateForFailedDeliveries, lab/load.TestLoadAuditScanReproduction, lab/load.TestLoadMissedTargetIsVisibleEvenWhenChecksPass]
+    capabilities: [ops.endurance]
+  - id: F-0100
+    title: "A silent gateway appeared to have a known policy after recovery"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, restore screen review with a missing post-restore heartbeat"
+    reproduction: "Open the held review with an active gateway whose last contact predates recovery."
+    expected: "Mark that gateway unknown and distinguish partially scanned sources."
+    observed: "The page presented the old bundle as current and declared that no gateway was newer."
+    impact: "An administrator could release without checking a disconnected gateway."
+    fix: "720456a"
+    regression: ["job:console", web/e2e/21-backup-restore.spec.ts]
+    capabilities: [admin.backup.restore]
+  - id: F-0101
+    title: "Buffered model answers could leave before a durable release intent"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, synthetic model, real on-disk decision queue"
+    reproduction: "Capture the queue when reply headers leave and reopen it. Repeat with exhausted capacity and an interrupted client."
+    expected: "Recover a durable intent before any answer leaves, withhold on storage failure and record incomplete writes."
+    observed: "Only the submission survived restart. Both capacity exhaustion and a failed sync still delivered a successful answer."
+    impact: "Reviewers could not account for an answer after a crash."
+    fix: "7daf5d7"
+    regression: [internal/gateway.TestBufferedModelEvidenceBeforeRelease, internal/gateway.TestBufferedModelEvidenceRefusals, internal/gateway.TestBufferedModelEvidenceClientFailure]
+    capabilities: [ai.gateway.model]
+  - id: F-0102
+    title: "Model policy decisions lost the inspected content digest and exchange link"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, synthetic buffered exchange"
+    reproduction: "Compare stored decision inputs to the inspected request and response, then check the transformed bytes received."
+    expected: "Keep the two decisions linked with distinct input and output digests."
+    observed: "Post-decision mutation changed the submission digest and the response lacked an inspected digest."
+    impact: "Reviewers could not reliably reproduce both decisions for an exchange."
+    fix: "7daf5d7"
+    regression: [internal/gateway.TestBufferedModelEvidenceBindsInputAndOutput]
+    capabilities: [ai.gateway.model]
