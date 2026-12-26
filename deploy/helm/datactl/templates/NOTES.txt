@@ -6,8 +6,8 @@ The worker asks {{ include "datactl.workerServerUrl" . }} for work. Until the se
 {{- end }}
 {{- if .Values.server.enabled }}
 
-Setup code for the first administrator (printed once by the server, valid for 24 hours):
-  kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ include "datactl.name" . }}-server | grep -A2 "Set up datactl"
+Read the first administrator code from a private terminal. It expires after 24 hours.
+  kubectl --namespace {{ .Release.Namespace }} exec deploy/{{ include "datactl.name" . }}-server -c server -- /usr/local/bin/datactl setup-code --data /var/lib/datactl
 Then open {{ .Values.publicUrl }}/setup.
 
 Reach it without an ingress, for a first look:

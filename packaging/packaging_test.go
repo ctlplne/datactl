@@ -25,6 +25,24 @@ import (
 
 var epoch = time.Unix(1_700_000_000, 0).UTC()
 
+func TestSetupInstructionsUsePrivateChannels(t *testing.T) {
+	for _, file := range []string{
+		"../.github/workflows/kind-chart.yml", "../.github/workflows/release-rehearsal.yml",
+		"../deploy/helm/datactl/templates/NOTES.txt", "../deploy/compose/README.txt",
+		"files/scripts/deb/postinst", "files/scripts/rpm/post", "files/systemd/datactl.service",
+		"tests/rehearse-host.sh",
+	} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(b)
+		if strings.Contains(body, "Setup code:") || strings.Contains(body, "grep -A2 \"Set up datactl\"") || !strings.Contains(body, "setup-code") {
+			t.Errorf("%s must retrieve the setup code privately", file)
+		}
+	}
+}
+
 const testCommit = "0123456789abcdef0123456789abcdef01234567"
 
 var (

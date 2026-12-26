@@ -23,7 +23,7 @@ datactl is installed. Nothing has been started and nothing has been sent anywher
 
 Your data will live in /var/lib/datactl and your settings in /etc/datactl.
 Removing the package keeps both. Setup code after the first start:
-  journalctl -u datactl | grep -A2 "Set up datactl"
+  sudo -u datactl /usr/bin/datactl setup-code --data /var/lib/datactl
 
 EOF
 	fi

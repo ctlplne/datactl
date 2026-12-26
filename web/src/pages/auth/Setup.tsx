@@ -90,7 +90,7 @@ export function Setup() {
       {stage === "account" ? (
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <Field label={t("setup.code")} hint={t("setup.codeHint")} error={msg(errors.code?.message)}>
-            {(p) => <Input {...p} {...register("code")} autoComplete="off" spellCheck={false} className="ui-input font-mono" />}
+            {(p) => <Input {...p} {...register("code")} type="password" autoComplete="off" spellCheck={false} className="ui-input font-mono" />}
           </Field>
           <Field label={t("auth.company")} hint={t("auth.companyHint")} error={msg(errors.company?.message)}>
             {(p) => <Input {...p} {...register("company")} autoComplete="organization" />}

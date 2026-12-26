@@ -6447,7 +6447,7 @@ export interface components {
             report?: components["schemas"]["CheckReport"];
         };
         ClaimInstallationRequest: {
-            /** @description One-time setup code printed on the host */
+            /** @description One-time setup code read privately on the server host */
             code: string;
             company: string;
             /** Format: email */

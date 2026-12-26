@@ -160,6 +160,44 @@ func freeAddr(t *testing.T) string {
 	return l.Addr().String()
 }
 
+func TestSetupDeliveryStaysOnHost(t *testing.T) {
+	a := newApp(t, nil)
+	// Replacing an old file must also replace its permissions.
+	if err := os.WriteFile(a.codeFile(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(a.codeFile(), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	capture, err := os.CreateTemp(t.TempDir(), "startup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer capture.Close()
+	func() {
+		out, stderr := os.Stdout, os.Stderr
+		os.Stdout, os.Stderr = capture, capture
+		defer func() { os.Stdout, os.Stderr = out, stderr }()
+		if err := a.announceClaim(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	code, err := os.ReadFile(a.codeFile())
+	if err != nil || len(code) == 0 {
+		t.Fatal("no setup code on the host")
+	}
+	if info, err := os.Stat(a.codeFile()); err != nil || info.Mode().Perm() != 0o600 {
+		t.Error("setup code is not private")
+	}
+	output, err := os.ReadFile(capture.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(output), strings.TrimSpace(string(code))) {
+		t.Error("a setup code reached the server output")
+	}
+}
+
 // TestSingleHostStart runs the whole server: the setup code reaches the host,
 // claiming it brings up the built-in gateway, and stopping is clean.
 func TestSingleHostStart(t *testing.T) {

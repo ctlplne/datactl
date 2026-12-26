@@ -79,7 +79,7 @@ Start it as a normal user, not as root (the bundled PostgreSQL refuses to run as
 datactl start
 ```
 
-The first start takes about half a minute: it unpacks PostgreSQL, creates the database and applies the schema. It prints the address and a one-time setup code (see [First sign-in](#first-sign-in)). Your data goes to `$XDG_DATA_HOME/datactl` or `~/.local/share/datactl`; `--data` changes it. Stop it with Ctrl-C.
+The first start takes about half a minute: it unpacks PostgreSQL, creates the database and applies the schema. It prints the address. Run `datactl setup-code` in a second, private terminal as the same user (see [First sign-in](#first-sign-in)). Your data goes to `$XDG_DATA_HOME/datactl` or `~/.local/share/datactl`; `--data` changes it. Stop it with Ctrl-C.
 
 ## Route 2: Debian, Ubuntu, Fedora, Rocky and AlmaLinux packages
 
@@ -94,7 +94,7 @@ The packages are not signed with a package key; their checksums are in the signe
 
 ```sh
 sudo systemctl enable --now datactl
-sudo journalctl -u datactl | grep -A2 "Set up datactl"
+sudo -u datactl /usr/bin/datactl setup-code --data /var/lib/datactl
 ```
 
 `datactl.service` runs everything on this host with the bundled PostgreSQL, as the user `datactl`, with the sandbox settings systemd offers (read-only system, private `/tmp`, no capabilities, no new privileges). Check it with `sudo systemd-analyze security datactl.service`.
@@ -126,7 +126,7 @@ docker load -i datactl_0.1.0-rehearsal.2_image_oci.tar     # once; multi-archite
 tar -xzf datactl_0.1.0-rehearsal.2_compose.tar.gz
 cd datactl_0.1.0-rehearsal.2_compose
 docker compose up -d --wait
-docker compose logs datactl | grep -A2 "Set up datactl"
+docker compose exec -T datactl /usr/local/bin/datactl setup-code --data /var/lib/datactl
 ```
 
 Nothing to edit. The first start creates, in volumes: the database passwords, the root key and a private TLS certificate (a private authority and a server certificate for `localhost`). No password is in the compose file or the image. Containers: `init` (writes the secrets and exits), `postgres`, `migrate` (applies the schema, then exits), `datactl` (read-only root file system, user 65532, all capabilities dropped, no new privileges, health check). The console is at `https://localhost:8470`, bound to this host only. The browser warns about the certificate; either accept it for this first look or save the authority and trust it:
@@ -166,7 +166,7 @@ Move `keys/recovery.key` and `keys/signer.pub` off this host. The `backup` servi
 ```sh
 helm install datactl ./datactl-0.1.0-rehearsal.2.tgz --namespace datactl --create-namespace \
   --set publicUrl=https://datactl.example.com
-kubectl --namespace datactl logs deploy/datactl-server | grep -A2 "Set up datactl"
+kubectl --namespace datactl exec deploy/datactl-server -c server -- /usr/local/bin/datactl setup-code --data /var/lib/datactl
 ```
 
 What it creates: a server Deployment, a bundled PostgreSQL StatefulSet with a volume (`database.mode=bundled`; use `--set database.mode=external --set database.external.existingSecret=NAME` for your own, with a Secret that has `url`, and `owner-url` and `app-password` when the chart should apply schema steps), Services, a Secret with a generated root key and generated passwords (kept when you remove the release), a service account without rights and without a mounted token, and network policies that close every pod and open only what each needs. Pods follow the restricted pod security profile. No Role, ClusterRole or webhook exists in the chart. A gateway is its own Deployment, off until you give it a token Secret (`--set gateway.enabled=true --set gateway.tokenSecret=NAME`). The server speaks plain HTTP inside the cluster unless you set `server.tls.secretName` (a Secret with `tls.crt`, `tls.key` and `ca.crt`); then probes use HTTPS, the gateway checks the certificate against `ca.crt`, and the ingress is told to use HTTPS to the backend. A gateway without it sends its token and fetches policy unencrypted across the cluster network, and the notes of the release say so; use a service mesh or this setting on purpose. The gateway keeps unsent decision records in its state directory: with `gateway.persistence.enabled` it runs as a StatefulSet with a claim per replica, otherwise those records are lost when a pod moves. `gateway.extraEnv` and `gateway.secrets.secretName` exist like for the server. The pods set `fsGroup`, so that Secret files are root-owned with mode 0440, which the program accepts for its key files.
@@ -177,15 +177,9 @@ The chart is tested with `helm lint` and `helm template` (`go test ./packaging`)
 
 ## First sign-in
 
-The first start prints a box like this (to the terminal, the journal or the container log):
+The first server writes the one-time code to `setup-code` in its data directory. Treat it like an administrator password. Use the command above for your installation from a private terminal. If you used `datactl start --data DIR`, use the same `--data DIR` with `datactl setup-code`. The service account needs read access. Containers and pods require permission to execute a command in the server container. Anyone who can read the code can set up the first administrator. Keep the terminal and its output out of tickets and logs.
 
-```
-  Set up datactl: open https://localhost:8470/setup
-  Setup code:     dctl_clm_…
-  The code works once and expires in 24 hours. Restart datactl for a new one.
-```
-
-Open the address, enter the code, your company name, your name, email and a password of at least 12 characters, and the console asks you to set up an authenticator (second factor) before you can do anything. The code is also in the file `setup-code` in the data directory, readable by the service user only, until it is used. After it is used it does not work again. An installation that nobody has claimed stays closed to everything else.
+Open `/setup` at the server address and enter the code, company name, your name, email and a password of at least 12 characters. Enrol an authenticator when prompted. The server removes the file after setup. The code works once and expires after 24 hours. To replace an expired code, restart the unclaimed server and read its new file. When starting multiple replicas, claim one server before scaling out. Each restart of an unclaimed server replaces the code in PostgreSQL.
 
 To do the same over the API (this is what the rehearsal does): `GET /api/v1/installation` shows `claim_open`; `POST /api/v1/installation/claim` with `code`, `company`, `name`, `email`, `password`.
 

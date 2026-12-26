@@ -310,9 +310,10 @@ jobs:
           cd "compose/datactl_${V}_compose"
           export DATACTL_PORT=18470 DATACTL_GATEWAY_PORT=18480
           docker compose -p datactl-rehearsal up -d --wait
-          docker compose -p datactl-rehearsal logs datactl | grep -A2 "Set up datactl"
           docker compose -p datactl-rehearsal cp datactl:/config/tls/ca.pem "$RUNNER_TEMP/ca.pem"
-          docker compose -p datactl-rehearsal logs datactl | sed -n 's/.*Setup code: *//p' | tail -1 > "$RUNNER_TEMP/code"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/code"' EXIT
+          docker compose -p datactl-rehearsal exec -T datactl /usr/local/bin/datactl setup-code --data /var/lib/datactl > "$RUNNER_TEMP/code"
           # The lab database is on the host; the compose network reaches it through the gateway address.
           GW=$(docker network inspect datactl-rehearsal_default --format '{{(index .IPAM.Config 0).Gateway}}')
           docker exec datactl-rehearsal-lab sh -c "echo 'host all all all scram-sha-256' >> /var/lib/postgresql/data/pg_hba.conf"

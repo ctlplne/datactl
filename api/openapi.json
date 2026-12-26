@@ -5060,7 +5060,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "One-time setup code printed on the host",
+            "description": "One-time setup code read privately on the server host",
             "type": "string"
           },
           "company": {

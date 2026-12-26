@@ -102,7 +102,7 @@ func (a *API) registerInstallation() {
 	type claimIn struct {
 		Agent
 		Body struct {
-			Code     string `json:"code" doc:"One-time setup code printed on the host"`
+			Code     string `json:"code" doc:"One-time setup code read privately on the server host"`
 			Company  string `json:"company" minLength:"1" maxLength:"200"`
 			Slug     string `json:"slug,omitempty" pattern:"^[a-z0-9][a-z0-9-]{1,62}$" doc:"Short tenant name used in links; derived from the company name when empty"`
 			Name     string `json:"name" minLength:"1" maxLength:"200"`

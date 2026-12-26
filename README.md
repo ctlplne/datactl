@@ -60,7 +60,7 @@ It prints the classes, counts and places found, and no values.
 
 With the server running:
 
-1. Open `http://127.0.0.1:8470/setup` and enter the setup code that `datactl start` printed.
+1. Run `./bin/datactl setup-code --data "$HOME/datactl-trial"` in a second, private terminal as the same user. Open `http://127.0.0.1:8470/setup` and enter that code.
 2. Create the first administrator and add the code of an authenticator app.
 3. Under **Sources**, add a PostgreSQL database with a read-only role ([how](docs/operators/sources/postgresql.md)), check it, activate it and start a scan.
 4. Open **Explorer** to see the findings and why each was made.

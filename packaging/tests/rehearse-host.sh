@@ -56,8 +56,7 @@ mkdir -p "$KEYS"
 START=$(date +%s)
 start
 echo "ready after $(($(date +%s) - START)) s"
-sed -n 's/.*Setup code: *//p' "$KEYS/start.log" | tail -1 >"$KEYS/code"
-"$SMOKE" --url "$URL" --code-file "$KEYS/code" --state "$KEYS/state.json" --lab-host "$LAB"
+"$SMOKE" --url "$URL" --code-file "$DATA/setup-code" --state "$KEYS/state.json" --lab-host "$LAB"
 
 # The root key exists after the first start; make the keys now.
 as mkdir -p "$KEYS/keys" "$KEYS/backups"

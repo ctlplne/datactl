@@ -54,7 +54,7 @@ export const auth = {
   "enroll.recoveryList": "Recovery codes",
 
   "setup.title": "Set up datactl",
-  "setup.intro": "This is the first start. Create the first administrator. The setup code was printed in the terminal where datactl started, and is also in the file setup-code inside the data folder.",
+  "setup.intro": "This is the first start. Create the first administrator. On the server, run datactl setup-code in a private terminal as the service user. Use the same data directory as the server.",
   "setup.code": "Setup code",
   "setup.codeHint": "Starts with dctl_clm_. It works once and expires after 24 hours. Restart datactl to get a new one.",
   "setup.claimed": "This installation is already set up",
@@ -62,7 +62,7 @@ export const auth = {
   "setup.claimClosed": "Setting up is closed",
   "setup.claimClosedBody": "This installation cannot be claimed any more. Restart datactl to get a new setup code, or sign in.",
   "setup.submit": "Create the administrator",
-  "setup.codeInvalid": "The setup code is not valid. Copy it again from the terminal or from the setup-code file. It works once and expires after 24 hours.",
+  "setup.codeInvalid": "The setup code is not valid. Read it again with datactl setup-code. It works once and expires after 24 hours.",
   "setup.step.account": "Create the administrator",
   "setup.step.factor": "Set up the authenticator",
   "setup.step.recovery": "Save recovery codes",

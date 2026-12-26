@@ -1,5 +1,21 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { axeScan, expect, freshCode, noteUsed, setTheme, test, totpAt } from "./helpers";
 import { readState, setPerson } from "./state";
+
+// Exercise the operator command on demand. Do not copy the one-time code
+// into the saved fixture or include its contents in a failed assertion.
+function hostCode() {
+  const { estate, work } = readState();
+  const result = spawnSync(path.join(estate.bin, "datactl"), ["setup-code", "--data", path.join(work, "data")], {
+    encoding: "utf8", timeout: 20_000, maxBuffer: 4096,
+  });
+  if (result.status !== 0 || !result.stdout.trim()) throw new Error("Could not read the private setup code");
+  const code = result.stdout.trim();
+  if (readFileSync(path.join(work, "server.log"), "utf8").includes(code)) throw new Error("Setup code reached service logs");
+  return code;
+}
 
 test.describe.serial("first run", () => {
   test("an unclaimed installation sends a stranger to sign in, and offers setup", async ({ page }) => {
@@ -27,7 +43,8 @@ test.describe.serial("first run", () => {
 
   test("short and mismatched passwords are explained before anything is sent", async ({ page }) => {
     await page.goto("/setup");
-    await page.getByLabel("Setup code").fill(readState().setupCode);
+    await expect(page.getByLabel("Setup code")).toHaveAttribute("type", "password");
+    await page.getByLabel("Setup code").fill(hostCode());
     await page.getByLabel("Organisation name").fill("Halden Outfitters");
     await page.getByLabel("Your name").fill("Ada Okafor");
     await page.getByLabel("Email address").fill("ada@halden.example");
@@ -42,7 +59,8 @@ test.describe.serial("first run", () => {
     const password = "correct horse battery staple";
     await page.goto("/setup");
     await axeScan(page, "setup, step 1");
-    await page.getByLabel("Setup code").fill(readState().setupCode);
+    await expect(page.getByLabel("Setup code")).toHaveAttribute("type", "password");
+    await page.getByLabel("Setup code").fill(hostCode());
     await page.getByLabel("Organisation name").fill("Halden Outfitters");
     await page.getByLabel("Your name").fill("Ada Okafor");
     await page.getByLabel("Email address").fill("ada@halden.example");

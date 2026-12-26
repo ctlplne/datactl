@@ -41,6 +41,7 @@ type command struct {
 func commands() []command {
 	return []command{
 		{name: "start", summary: "Run everything on this host with a private database", run: start},
+		{name: "setup-code", summary: "Read the one-time administrator setup code on this host", run: setupCode},
 		{name: "server", summary: "Run the control plane against your own PostgreSQL", run: serve},
 		{name: "gateway", summary: "Run an enforcement point next to your applications", run: runGateway},
 		{name: "worker", summary: "Read the sources of another site from there", run: runWorker},

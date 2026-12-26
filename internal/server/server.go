@@ -513,24 +513,34 @@ func (a *App) awaitClaim(ctx context.Context) {
 
 func (a *App) codeFile() string { return filepath.Join(a.cfg.DataDir, "setup-code") }
 
-// announceClaim prints the setup code while the installation has no
-// administrator. The code goes to a file that only the host can read and to
-// the terminal of the person who started datactl.
+// The service manager may record both output streams. Only the private host
+// file receives the code, including when an operator restarts during setup.
 func (a *App) announceClaim(ctx context.Context) error {
 	in, err := a.auth.Installation(ctx)
 	if err != nil || in.Claimed {
 		return err
 	}
-	code, err := a.auth.OpenClaim(ctx)
+	if a.cfg.DataDir == "" {
+		return errors.New("first setup requires a private data directory")
+	}
+	// Replace the old path atomically. Truncation would keep its previous
+	// permissions and let a concurrent reader see a partially written code.
+	f, err := os.CreateTemp(a.cfg.DataDir, ".setup-*")
 	if err != nil {
 		return err
 	}
-	if a.cfg.DataDir != "" {
-		if err := os.WriteFile(a.codeFile(), []byte(code+"\n"), 0o600); err != nil {
-			return err
-		}
+	defer os.Remove(f.Name())
+	code, err := a.auth.OpenClaim(ctx)
+	if err == nil {
+		_, err = f.WriteString(code + "\n")
 	}
-	fmt.Fprintf(os.Stderr, "\n  Set up datactl: open %s/setup\n  Setup code:     %s\n  The code works once and expires in 24 hours. Restart datactl for a new one.\n\n", a.cfg.PublicURL, code)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), a.codeFile()); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "\n  Set up datactl at %s/setup\n  In a private terminal, run datactl setup-code with the server's data directory.\n\n", a.cfg.PublicURL)
 	return nil
 }
 

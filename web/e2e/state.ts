@@ -10,7 +10,6 @@ export interface State {
   work: string;
   url: string;
   gatewayUrl: string;
-  setupCode: string;
   pids: { server: number };
   estate: { out: string; state: string; basePort: number; pgPort: number; dbUser: string; dbPassword: string; dbName: string; bin: string; adminDsn: string; psql: string };
   people: Record<string, Person>;

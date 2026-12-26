@@ -89,7 +89,7 @@ export default async function globalSetup(): Promise<void> {
   const port = await freePort();
   const gw = await freePort();
   const data = path.join(work, "data");
-  const log = openSync(path.join(work, "server.log"), "a");
+  const log = openSync(path.join(work, "server.log"), "a", 0o600);
   const server = spawn(path.join(bin, "datactl"), ["start", "--data", data, "--listen", `127.0.0.1:${port}`, "--gateway-listen", `127.0.0.1:${gw}`, "--postgres-bin", pg], { env, stdio: ["ignore", log, log], detached: true });
   server.unref();
   const url = `http://127.0.0.1:${port}`;
@@ -97,19 +97,17 @@ export default async function globalSetup(): Promise<void> {
     work,
     url,
     gatewayUrl: `http://127.0.0.1:${gw}`,
-    setupCode: "",
     pids: { server: server.pid ?? 0 },
     estate: { out, state: estateState, basePort, pgPort: basePort + 20, dbUser: a.role, dbPassword: a.password, dbName: a.database, bin, adminDsn: endpoints.tenants["tenant-a"].postgres.admin_dsn, psql: path.join(pg, "psql") },
     people: {},
   };
   const statePath = path.join(work, "state.json");
-  writeFileSync(statePath, JSON.stringify(state, null, 2));
+  writeFileSync(statePath, JSON.stringify(state, null, 2), { mode: 0o600 });
   process.env.E2E_STATE = statePath;
   console.log(`e2e: waiting for datactl at ${url}`);
   await waitFor(`${url}/api/v1/installation`, 120_000);
   const codeFile = path.join(data, "setup-code");
   for (let i = 0; i < 50 && !existsSync(codeFile); i++) await new Promise((r) => setTimeout(r, 200));
-  state.setupCode = readFileSync(codeFile, "utf8").trim();
-  writeFileSync(statePath, JSON.stringify(state, null, 2));
+  if (!existsSync(codeFile)) throw new Error("The server did not create the private setup file");
   console.log(`e2e: ready, work directory ${work}`);
 }

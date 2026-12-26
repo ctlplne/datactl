@@ -97,8 +97,10 @@ jobs:
       - name: Claim the first administrator and scan the lab database
         run: |
           kubectl -n "$NS" port-forward svc/datactl-server 8470:8470 &
-          sleep 5
-          kubectl -n "$NS" logs deploy/datactl-server | sed -n 's/.*Setup code: *//p' | tail -1 > "$RUNNER_TEMP/code"
+          curl --silent --show-error --fail --cacert "$RUNNER_TEMP/ca.crt" --retry 25 --retry-delay 1 --retry-connrefused --max-time 5 https://localhost:8470/readyz >/dev/null
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/code"' EXIT
+          kubectl -n "$NS" exec deploy/datactl-server -c server -- /usr/local/bin/datactl setup-code --data /var/lib/datactl > "$RUNNER_TEMP/code"
           "$RUNNER_TEMP/smoke" --url https://localhost:8470 --cacert "$RUNNER_TEMP/ca.crt" --code-file "$RUNNER_TEMP/code" \
             --state "$RUNNER_TEMP/state.json" --lab-host "lab.$NS.svc:5432" --gateway-token-file "$RUNNER_TEMP/gw.token"
       - name: Network policies are enforced

@@ -28,7 +28,10 @@ describe("first run form", () => {
     vi.stubGlobal("fetch", vi.fn(server.fn));
     renderApp(<Setup />);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText("Setup code"), "dctl_clm_oops");
+    const claim = await screen.findByLabelText("Setup code");
+    expect(claim).toHaveAttribute("type", "password");
+    expect(screen.getByText(/datactl setup-code/)).toBeInTheDocument();
+    await user.type(claim, "dctl_clm_oops");
     await user.type(screen.getByLabelText("Organisation name"), "Halden Outfitters");
     await user.type(screen.getByLabelText("Your name"), "Ada Okafor");
     await user.type(screen.getByLabelText("Email address"), "ada@halden.example");

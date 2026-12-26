@@ -20,7 +20,7 @@ Each entry is a `SECURITY DEFINER` function with `SET search_path = pg_catalog, 
 |---|---|---|
 | `installation_state` | Tells the sign-in page whether the first administrator still has to be created, and the server whether it was restored from a backup | Instance ID, flags and what the restore recorded |
 | `installation_release` | Ends the hold after a restore, once an administrator has confirmed what the backup does not know | Whether there was a hold |
-| `installation_open_claim` | Stores the hash of the one-time setup code printed by the installer | Whether it was stored |
+| `installation_open_claim` | Stores the hash of the one-time setup code stored in the private host file | Whether it was stored |
 | `installation_claim` | Creates the first tenant when the setup code is right and unused | True or false |
 | `tenant_create` | Creates a tenant for a platform administrator; the caller is authorised first | Nothing |
 | `tenant_list` | Platform administration and schedulers list tenants | Platform metadata only |

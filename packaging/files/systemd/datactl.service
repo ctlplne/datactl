@@ -18,8 +18,8 @@ Group=datactl
 Environment=HOME=/var/lib/datactl
 EnvironmentFile=-/etc/datactl/datactl.env
 ExecStart=/usr/bin/datactl start --data /var/lib/datactl
-# The first start prints a one-time setup code to the journal:
-#   journalctl -u datactl | grep -A2 "Set up datactl"
+# Read the one-time code on a private terminal after the first start.
+#   sudo -u datactl /usr/bin/datactl setup-code --data /var/lib/datactl
 Restart=on-failure
 RestartSec=5
 # PostgreSQL is given up to 30 seconds to stop cleanly.
