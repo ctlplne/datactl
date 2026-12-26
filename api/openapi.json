@@ -7041,6 +7041,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "privacy_packages": {
+            "format": "int64",
+            "type": "integer"
+          },
           "provisioning_credentials": {
             "format": "int64",
             "type": "integer"

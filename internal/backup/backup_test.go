@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -242,6 +243,14 @@ func TestWhatARestoreEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := pre.Exec(t.Context(), `WITH r AS (
+   INSERT INTO datactl.privacy_requests (tenant_id,id,number,kind,state,channel,received_at)
+    SELECT id, datactl.new_id(), 900001, 'export','completed','staff',now() FROM datactl.tenants LIMIT 1 RETURNING tenant_id,id
+  )
+  INSERT INTO datactl.privacy_packages (tenant_id,id,request_id,state,content_digest,size_bytes,link_hash,code_hash,expires_at,created_by,created_at)
+   SELECT tenant_id,datactl.new_id(),id,'ready','',0,uuid_send(datactl.new_id()),uuid_send(datactl.new_id()),now()+interval '1 hour',datactl.new_id(),now() FROM r`); err != nil {
+		t.Fatal(err)
+	}
 	_ = pre.Close(context.Background())
 	res, file := h.create(t)
 	target := testpg.NewDatabase(t)
@@ -268,6 +277,15 @@ func TestWhatARestoreEnds(t *testing.T) {
 		}
 		return n
 	}
+	// The CLI and restore review consume these counts separately.
+	summary, err := json.Marshal(got.Ended)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var totals map[string]int64
+	if err := json.Unmarshal(summary, &totals); err != nil {
+		t.Fatal(err)
+	}
 	for _, x := range []struct {
 		what, active string
 		ended        int64
@@ -278,6 +296,7 @@ func TestWhatARestoreEnds(t *testing.T) {
 		{"approved changes", "changes WHERE state = 'approved'", got.Ended.Approvals},
 		{"changes under way", "changes WHERE state = 'executing'", got.Ended.Paused},
 		{"messages", "notify_deliveries WHERE state = 'queued'", got.Ended.Deliveries},
+		{"privacy packages", "privacy_packages WHERE state = 'ready'", totals["privacy_packages"]},
 		{"evidence bundles", "evidence_exports WHERE state IN ('queued','building','ready')", got.Ended.Exports},
 		{"decisions about held mail", "mail_holds WHERE state IN ('released','refused') AND applied_at IS NULL", got.Ended.MailDecisions},
 	} {
@@ -526,5 +545,101 @@ func TestCopyText(t *testing.T) {
 		if _, err := fields([]byte(bad)); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+}
+
+// Exercise the actual pre-identity schema. A restore writes an audit event
+// before normal migrations, even when the archived queue is completely empty.
+func TestRestoreOfEarlierExportQueue(t *testing.T) {
+	ctx := t.Context()
+	owner := testpg.NewDatabase(t)
+	if _, err := db.MigrateTo(ctx, owner, 18, nil); err != nil {
+		t.Fatal(err)
+	}
+	app, err := db.Open(ctx, testpg.AsUser(t, owner, db.AppRole), db.Options{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	h := &home{Env: dbtest.Env{DB: app, OwnerDSN: owner}, recovery: crypto.NewRecoveryKey(), dir: t.TempDir()}
+	h.root, h.text = crypto.GenerateKey()
+	kept := h.NewTenant(t, "retained")
+	drained := h.NewTenant(t, "drained")
+	for _, tenant := range []ids.UUID{kept, drained} {
+		if err := app.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO export_streams (tenant_id,id,name,format,address,classes,pos_xid,state,created_by,created_at,updated_at)
+      VALUES ($1,$2,'previous','https','https://127.0.0.1:1','{audit}','0','paused',$3,now(),now())`,
+				tenant.String(), ids.New().String(), ids.New().String()); err != nil {
+				return err
+			}
+			if err := audit.Append(ctx, tx, tenant, audit.Event{Actor: audit.System, Action: "test.before", Outcome: audit.Success, Target: audit.Target{Type: "installation", ID: "test"}}); err != nil {
+				return err
+			}
+			if tenant == drained {
+				_, err := tx.Exec(ctx, "DELETE FROM outbox")
+				return err
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, archive := h.create(t)
+	target := testpg.NewDatabase(t)
+	if _, err := Restore(ctx, RestoreOptions{Database: target, Open: from(archive), Key: h.recovery, Signers: []crypto.PublicKey{h.signer(t)}}); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := db.Open(ctx, testpg.AsUser(t, target, db.AppRole), db.Options{MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	for tenant, want := range map[ids.UUID]int{kept: 1, drained: 0} {
+		if err := restored.ReadTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
+			var legacy, fresh, total int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE event_id IS NULL AND payload->>'action'='test.before'),
+    count(*) FILTER (WHERE event_id IS NOT NULL AND payload->>'action'='installation.restore'), count(*) FROM outbox`).Scan(&legacy, &fresh, &total); err != nil {
+				return err
+			}
+			if legacy != want || fresh != 1 || total != want+1 {
+				t.Errorf("queued events before %d, after %d, total %d, wanted %d old and one fresh", legacy, fresh, total, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Each snapshot is loaded at its own schema before the current migrations
+// run. Exercise both sides of the boundaries where the hold gained work.
+func TestRestoreBeforeNewerHoldActions(t *testing.T) {
+	for _, step := range []int{8, 9, 10, 17} {
+		t.Run(fmt.Sprintf("step-%d", step), func(t *testing.T) {
+			ctx := t.Context()
+			owner := testpg.NewDatabase(t)
+			if _, err := db.MigrateTo(ctx, owner, step, nil); err != nil {
+				t.Fatal(err)
+			}
+			h := &home{Env: dbtest.Env{OwnerDSN: owner}, recovery: crypto.NewRecoveryKey(), dir: t.TempDir()}
+			h.root, h.text = crypto.GenerateKey()
+			_, archive := h.create(t)
+			target := testpg.NewDatabase(t)
+			if _, err := Restore(ctx, RestoreOptions{Database: target, Open: from(archive), Key: h.recovery, Signers: []crypto.PublicKey{h.signer(t)}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, pending, err := db.Status(ctx, target); err != nil || len(pending) != 0 {
+				t.Fatalf("restored installation has %d steps pending: %v", len(pending), err)
+			}
+			c, err := pgx.Connect(ctx, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close(ctx)
+			var held bool
+			if err := c.QueryRow(ctx, "SELECT held FROM datactl.installation").Scan(&held); err != nil || !held {
+				t.Fatalf("restore did not preserve the hold: %v", err)
+			}
+		})
 	}
 }

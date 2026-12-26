@@ -6980,6 +6980,8 @@ export interface components {
             /** Format: int64 */
             paused_changes: number;
             /** Format: int64 */
+            privacy_packages?: number;
+            /** Format: int64 */
             provisioning_credentials: number;
             /** Format: int64 */
             task_grants: number;

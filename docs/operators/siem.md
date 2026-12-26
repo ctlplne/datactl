@@ -69,6 +69,8 @@ Events that no stream takes are not stored. A broken stream does not grow the da
 
 After a [restore](backup.md), the installation stays on hold for review. Loading historical findings does not create new alerts. When you release the installation, active streams replay the events kept in the backup with their original IDs. Paused streams keep waiting until you resume them.
 
+Treat the whole event ID as an opaque deduplication key. Step 19 gives new events a UUID independent of database position. Older queued events retain their original installation and sequence IDs. Stop older exporters before migrating so that all senders use the same identity for each new event.
+
 Compare the receiver's timeline with the backup time before you resume exports. Events written on the original installation after that time may be missing locally. Keep those receiver records for reconciliation. Stop the old writer before releasing the replacement.
 
 ## Not tested

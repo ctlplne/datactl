@@ -191,7 +191,7 @@ func (s *Service) claim(ctx context.Context, tenant, id, owner ids.UUID) (*job, 
 				return s.fail(ctx, tx, j, owner, "token_unreadable")
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT xid::text, seq, at, class, payload FROM outbox WHERE class = ANY($1) AND (xid, seq) > ($2::xid8, $3) AND xid < pg_snapshot_xmin(pg_current_snapshot())
+		rows, err := tx.Query(ctx, `SELECT xid::text, seq, at, class, payload, event_id::text FROM outbox WHERE class = ANY($1) AND (xid, seq) > ($2::xid8, $3) AND xid < pg_snapshot_xmin(pg_current_snapshot())
 			ORDER BY xid, seq LIMIT $4`, j.classes, j.xid, j.seq, or(s.Batch, defaultBatch))
 		if err != nil {
 			return err
@@ -200,13 +200,24 @@ func (s *Service) claim(ctx context.Context, tenant, id, owner ids.UUID) (*job, 
 		for rows.Next() {
 			var e positioned
 			var payload []byte
-			if err := rows.Scan(&e.xid, &e.seq, &e.At, &e.Class, &payload); err != nil {
+			var eventID *string
+			if err := rows.Scan(&e.xid, &e.seq, &e.At, &e.Class, &payload, &eventID); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(payload, &e.Data); err != nil {
 				return err
 			}
-			e.ID, e.At = "evt_"+s.Instance+"_"+strconv.FormatInt(e.seq, 10), e.At.UTC()
+			e.At = e.At.UTC()
+			if eventID == nil {
+				// Before step 19 a receiver might already have seen this key.
+				e.ID = "evt_" + s.Instance + "_" + strconv.FormatInt(e.seq, 10)
+			} else {
+				id, err := ids.ParseUUID(*eventID)
+				if err != nil {
+					return err
+				}
+				e.ID = ids.Format("evt", id)
+			}
 			events = append(events, e)
 		}
 		if err := rows.Err(); err != nil {

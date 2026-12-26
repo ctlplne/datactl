@@ -54,15 +54,16 @@ type Lost struct {
 // Ended counts what a restore ended because the backup cannot know whether it
 // was still valid.
 type Ended struct {
-	Tokens      int64 `json:"api_tokens"`
-	Invites     int64 `json:"invitations"`
-	Grants      int64 `json:"task_grants"`
-	Approvals   int64 `json:"approved_changes"`
-	Paused      int64 `json:"paused_changes"`
-	Deliveries  int64 `json:"messages"`
-	Exports     int64 `json:"evidence_bundles"`
-	Credentials int64 `json:"provisioning_credentials"`
-	Offers      int64 `json:"link_offers"`
+	Tokens          int64 `json:"api_tokens"`
+	Invites         int64 `json:"invitations"`
+	Grants          int64 `json:"task_grants"`
+	Approvals       int64 `json:"approved_changes"`
+	Paused          int64 `json:"paused_changes"`
+	Deliveries      int64 `json:"messages"`
+	Exports         int64 `json:"evidence_bundles"`
+	Credentials     int64 `json:"provisioning_credentials"`
+	Offers          int64 `json:"link_offers"`
+	PrivacyPackages int64 `json:"privacy_packages,omitempty"`
 	// MailDecisions are releases and refusals of held mail that no gateway had
 	// confirmed: the mail is held again and needs a new decision.
 	MailDecisions int64 `json:"mail_decisions"`
@@ -385,6 +386,14 @@ func (l *loader) restoreExports() error {
 		}
 	}
 	if l.streams {
+		// With a pre-19 archive, hold writes new audit events before the
+		// remaining migrations run. Only those new rows get fresh IDs.
+		if !slices.Contains(l.cols["outbox"], "event_id") {
+			if _, err := l.tx.Exec(l.ctx, `ALTER TABLE datactl.outbox ADD COLUMN event_id uuid;
+				ALTER TABLE datactl.outbox ALTER COLUMN event_id SET DEFAULT datactl.new_id()`); err != nil {
+				return err
+			}
+		}
 		tag, err := l.tx.Exec(l.ctx, "INSERT INTO datactl.export_streams SELECT * FROM pg_temp.restored_streams")
 		if err != nil {
 			return err
@@ -459,22 +468,29 @@ func hold(ctx context.Context, tx pgx.Tx, out *Restored, now time.Time, keepToke
 		count(&e.Approvals, "UPDATE datactl.changes SET state = 'expired', closed_at = $1, outcome = 'The approval ended because the installation was restored from a backup. Propose the change again.' WHERE state = 'approved'", now),
 		count(&e.Paused, "UPDATE datactl.changes SET state = 'paused', outcome = 'It was under way when the backup was made. Look at the provider before you continue.' WHERE state = 'executing'"),
 		count(&e.Deliveries, "UPDATE datactl.notify_deliveries SET state = 'expired', expired_at = $1, next_attempt_at = NULL, error_code = 'restored', error_text = 'Not sent, because the installation was restored from a backup.' WHERE state = 'queued'", now),
-		// A provider may have changed its mind about who exists and who may sign in.
-		count(&e.Credentials, "UPDATE datactl.scim_credentials SET revoked_at = $1 WHERE revoked_at IS NULL AND expires_at > $1", now),
-		count(&e.Offers, "DELETE FROM datactl.identity_link_offers"),
-		// A download link or a code that was used since the backup would work again.
-		count(&e.Exports, "UPDATE datactl.privacy_packages SET state = 'expired', content = NULL WHERE state = 'ready'"),
-		count(nil, "UPDATE datactl.privacy_checks SET state = 'expired', code_hash = NULL, code_expires_at = NULL WHERE state = 'pending'"),
 		count(&e.Exports, "UPDATE datactl.evidence_exports SET state = 'expired', chunk_count = 0 WHERE state IN ('queued','building','ready')"),
-		// The message may have left, or the decision may have been made again
-		// since the backup: a gateway gets no old decision.
-		count(&e.MailDecisions, "UPDATE datactl.mail_holds SET state = 'held', decided_by = NULL, decided_at = NULL, note = '', settled_by = NULL WHERE state IN ('released','refused') AND applied_at IS NULL"),
 		count(nil, "UPDATE datactl.jobs SET state = 'queued', lease_owner = NULL, lease_until = NULL, run_at = $1 WHERE state = 'leased'", now),
 		count(nil, "UPDATE datactl.jobs SET state = 'cancelled', finished_at = $1 WHERE state = 'queued' AND kind IN ('notify.deliver','evidence.build','change.execute')", now),
 		count(nil, "UPDATE datactl.gateway_groups SET sequence = sequence + $1", sequenceJump),
 		// The backup was not finished when it looked at this table.
 		count(nil, "UPDATE datactl.backup_runs SET state = 'done', finished_at = $1, snapshot_at = $2, row_count = $3 WHERE state = 'running' AND backup_id = $4", out.Manifest.CreatedAt, cut, out.Manifest.Rows(), id.String()),
 	)
+	// The snapshot's schema is still in use. End every action available
+	// at that step before applying migrations for newer kinds of work.
+	step := out.Manifest.Steps[len(out.Manifest.Steps)-1].Version
+	if step >= 9 {
+		errs = append(errs, count(&e.Credentials, "UPDATE datactl.scim_credentials SET revoked_at = $1 WHERE revoked_at IS NULL AND expires_at > $1", now),
+			count(&e.Offers, "DELETE FROM datactl.identity_link_offers"))
+	}
+	if step >= 10 {
+		// A gateway may have acted on an old decision after the snapshot.
+		errs = append(errs, count(&e.MailDecisions, "UPDATE datactl.mail_holds SET state = 'held', decided_by = NULL, decided_at = NULL, note = '', settled_by = NULL WHERE state IN ('released','refused') AND applied_at IS NULL"))
+	}
+	if step >= 18 {
+		errs = append(errs,
+			count(&e.PrivacyPackages, "UPDATE datactl.privacy_packages SET state = 'expired', content = NULL WHERE state = 'ready'"),
+			count(nil, "UPDATE datactl.privacy_checks SET state = 'expired', code_hash = NULL, code_expires_at = NULL WHERE state = 'pending'"))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("end what the backup cannot vouch for: %w", err)
 	}

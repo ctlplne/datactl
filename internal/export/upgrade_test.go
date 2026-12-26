@@ -87,3 +87,60 @@ func TestARestoredInstallationSendsTheKeptEventsAgain(t *testing.T) {
 		t.Fatalf("got %d events after restore, want %d kept and one new", len(after), len(before))
 	}
 }
+
+// A recovery may start with no retained queue. Another writer might also have
+// committed after the snapshot. Its receipt is still present at the receiver.
+func TestAnEventAfterRestoreDoesNotReuseADrainedReceipt(t *testing.T) {
+	w := newWorld(t)
+	s := newSIEM(t)
+	id := w.stream(w.tenant, export.Input{Format: "https", Address: s.URL, CAPEM: s.ca()})
+	// The same database sequence position can occur in two timelines.
+	insert := func(n string) {
+		w.exec(`INSERT INTO outbox (tenant_id, seq, class, payload) OVERRIDING SYSTEM VALUE
+			VALUES ($1, 700, 'audit', jsonb_build_object('action','test.happened','target_id',$2::text))`, w.tenant.String(), n)
+		w.drain(w.svc, id)
+	}
+	insert("n1")
+	w.exec("DELETE FROM outbox")
+	if err := w.DB.InTenant(t.Context(), w.tenant, func(ctx context.Context, tx db.Tx) error { return w.svc.Restored(ctx, tx) }); err != nil {
+		t.Fatal(err)
+	}
+	insert("n2")
+	deliveries := s.events(t)
+	if targets(deliveries) != "n1 n2" {
+		t.Fatal("the receiver did not get both observations")
+	}
+	seen := make(map[string]bool)
+	for _, event := range deliveries {
+		if seen[event.ID] || event.ID == "" {
+			t.Fatal("a new event reused a receipt held by the receiver before recovery")
+		}
+		seen[event.ID] = true
+	}
+}
+
+func TestRetainedLegacyEventKeepsItsReceiverID(t *testing.T) {
+	w := newWorld(t)
+	s := newSIEM(t)
+	id := w.stream(w.tenant, export.Input{Format: "https", Address: s.URL, CAPEM: s.ca()})
+	w.exec(`INSERT INTO outbox (tenant_id,seq,class,payload,event_id) OVERRIDING SYSTEM VALUE
+  VALUES ($1,701,'audit','{"action":"test.happened","target_id":"n1"}',NULL)`, w.tenant.String())
+	w.happen(w.tenant, 2)
+	w.drain(w.svc, id)
+	events := s.events(t)
+	if targets(events) != "n1 n2" {
+		t.Fatal("missing observations from the upgraded queue")
+	}
+	for _, event := range events {
+		switch event.Data["target_id"] {
+		case "n1":
+			if event.ID != "evt_"+w.svc.Instance+"_701" {
+				t.Fatal("a receiver cannot reconcile its pre-upgrade receipt")
+			}
+		case "n2":
+			if _, err := ids.Parse("evt", event.ID); err != nil {
+				t.Fatal("new event has no persistent independent identity")
+			}
+		}
+	}
+}

@@ -131,6 +131,8 @@ Everything after the moment of the backup is missing. The installation therefore
 - No change, message or scheduled scan starts, and no deadline passes.
 - Sessions, API tokens, invitations, task grants, open approvals and queued messages have ended. Changes that were under way are paused.
 
+Ready privacy downloads and open verification codes expire on restore. The review lists expired privacy downloads separately from evidence bundles. Confirm the requester’s identity again before issuing a replacement.
+
 Sign in with your password and authenticator as before, open **Finish the restore** on the home page, and go through this list:
 
 | Ask yourself | What to do |
