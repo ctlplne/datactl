@@ -736,6 +736,48 @@ func TestApprovalIsCheckedWhenItIsUsed(t *testing.T) {
 
 // TestGoalDecides asks for a removal that would not end the access, and has a
 // new way appear while a good one runs.
+// Whoever approves an effect that could not be confirmed has to say so, in the
+// API as well as in the console, also when the source closed itself only after
+// the plan was made. A refusal needs nothing.
+func TestAnUnconfirmedEffectIsAcceptedInWords(t *testing.T) {
+	w := newWorld(t, company...)
+	var c changes.Change
+	w.analyst.Must("POST", "/api/v1/changes", w.proposal(0, "support in finance"), &c)
+	w.work()
+	c = w.expect(c.ID, "proposed")
+	if c.Plan.Impact == nil || c.Plan.Impact.Unconfirmed || len(c.Plan.Impact.Losses) == 0 {
+		t.Fatalf("the plan says %+v", c.Plan.Impact)
+	}
+	object, err := ids.Parse("obj", c.Plan.Impact.Losses[0].Object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.tx(func(ctx context.Context, tx db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO access_gaps (tenant_id, id, source_id, target_type, target_id, reason, first_seen_at, last_seen_at)
+			SELECT tenant_id, gen_random_uuid(), source_id, 'object', id, 'the source refused', now(), now() FROM objects WHERE id = $1`, object.String())
+		return err
+	})
+	decide := func(body map[string]any) (int, string) {
+		body["digest"], body["note"] = c.Digest, ""
+		return w.approver.Do("POST", "/api/v1/changes/"+c.ID+"/decision", body, nil)
+	}
+	if status, code := decide(map[string]any{"approve": true}); status != http.StatusConflict || code != "unconfirmed_impact" {
+		t.Fatalf("approved without a word about what is not known: %d %s", status, code)
+	}
+	w.expect(c.ID, "proposed")
+	if status, code := decide(map[string]any{"approve": true, "accept_unconfirmed": true}); status != http.StatusOK {
+		t.Fatalf("%d %s", status, code)
+	}
+	w.expect(c.ID, "approved")
+	var said string
+	w.tx(func(ctx context.Context, tx db.Tx) error {
+		return tx.QueryRow(ctx, "SELECT detail->>'accept_unconfirmed' FROM audit_events WHERE action = 'change.approve' ORDER BY seq DESC LIMIT 1").Scan(&said)
+	})
+	if said != "true" {
+		t.Errorf("the audit trail does not say what was accepted: %q", said)
+	}
+}
+
 func TestGoalDecides(t *testing.T) {
 	w := newWorld(t, append(company, "agent on payroll.csv")...)
 	goal := map[string]any{"principal_id": w.id("principals", "prn", "agent"), "object_id": w.id("objects", "obj", "payroll.csv"), "action": "read"}

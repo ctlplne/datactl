@@ -39,7 +39,10 @@ var (
 	ErrState    = errors.New("changes: not possible in this state")
 	ErrOwnWork  = errors.New("changes: someone other than the person who proposed it must decide")
 	ErrStale    = errors.New("changes: the plan is not up to date")
-	ErrGone     = errors.New("changes: the permission is not there any more")
+	// ErrUnconfirmed means that an approver has to say that they know what could
+	// not be looked at.
+	ErrUnconfirmed = errors.New("changes: some of the permissions that this plan rests on could not be read again, so more or fewer people may lose access; approve it with accept_unconfirmed if that is acceptable")
+	ErrGone        = errors.New("changes: the permission is not there any more")
 )
 
 func init() {
@@ -48,6 +51,7 @@ func init() {
 	api.MapError(ErrState, http.StatusConflict, "wrong_state")
 	api.MapError(ErrOwnWork, http.StatusForbidden, "own_work")
 	api.MapError(ErrStale, http.StatusConflict, "plan_changed")
+	api.MapError(ErrUnconfirmed, http.StatusConflict, "unconfirmed_impact")
 	api.MapError(ErrGone, http.StatusConflict, "permission_gone")
 }
 
@@ -573,6 +577,8 @@ type Decision struct {
 	Approve bool   `json:"approve"`
 	Digest  string `json:"digest" minLength:"10" maxLength:"100" doc:"The digest of the plan you read"`
 	Note    string `json:"note" maxLength:"2000"`
+	// Whoever approves an effect that nobody could confirm has to say so.
+	AcceptUnconfirmed bool `json:"accept_unconfirmed,omitempty" doc:"Needed to approve while some of the permissions that the impact rests on could not be read again"`
 }
 
 // Decide approves or refuses a proposed change.
@@ -591,9 +597,17 @@ func (s *Service) Decide(ctx context.Context, p *authn.Principal, id ids.UUID, i
 		}
 		state, name := "refused", "change.refuse"
 		var until, closed *time.Time
+		detail := map[string]any{"digest": r.digest}
 		if at := s.now(); in.Approve {
-			if err := s.sameEffect(ctx, tx, r); err != nil {
+			unconfirmed, err := s.sameEffect(ctx, tx, r)
+			if err != nil {
 				return err
+			}
+			if unconfirmed {
+				if !in.AcceptUnconfirmed {
+					return ErrUnconfirmed
+				}
+				detail["accept_unconfirmed"] = true
 			}
 			end := at.Add(approvalLife)
 			state, name, until = "approved", "change.approve", &end
@@ -607,20 +621,21 @@ func (s *Service) Decide(ctx context.Context, p *authn.Principal, id ids.UUID, i
 		if err := event(ctx, tx, p.Tenant, id, p.ID, state, in.Note); err != nil {
 			return err
 		}
-		return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: name, Outcome: audit.Success, Target: target(id), Detail: map[string]any{"digest": r.digest}})
+		return audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: name, Outcome: audit.Success, Target: target(id), Detail: detail})
 	})
 }
 
 // sameEffect works out the effect of the open steps on the permissions known
 // now. Somebody may have joined a group since the plan was made. A plan may
-// turn out to end less than it says, and never more.
-func (s *Service) sameEffect(ctx context.Context, tx db.Tx, r *row) error {
+// turn out to end less than it says, and never more. It reports whether some of
+// these permissions could not be confirmed, when the plan was made or now.
+func (s *Service) sameEffect(ctx context.Context, tx db.Tx, r *row) (unconfirmed bool, err error) {
 	if r.kind != RemoveAccess || r.plan.Impact == nil {
-		return nil
+		return false, nil
 	}
 	items, err := loadItems(ctx, tx, r.id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var open []fact
 	for _, it := range items {
@@ -630,11 +645,11 @@ func (s *Service) sameEffect(ctx context.Context, tx db.Tx, r *row) error {
 	}
 	g, err := access.LoadGraph(ctx, tx, r.source, time.Time{})
 	if err != nil {
-		return err
+		return false, err
 	}
 	now, err := access.ImpactOf(ctx, tx, g, r.plan.action(), removal(open))
 	if err != nil {
-		return err
+		return false, err
 	}
 	planned := map[string]bool{}
 	for _, l := range r.plan.Impact.Losses {
@@ -652,9 +667,9 @@ func (s *Service) sameEffect(ctx context.Context, tx db.Tx, r *row) error {
 		more = max(more, now.Total-r.plan.Impact.Total) // beyond the listed ones
 	}
 	if more > 0 {
-		return fmt.Errorf("%w: permissions have changed since it was made, and it would now end %d more accesses than it says, for example %s. Propose it again", ErrStale, more, example)
+		return false, fmt.Errorf("%w: permissions have changed since it was made, and it would now end %d more accesses than it says, for example %s. Propose it again", ErrStale, more, example)
 	}
-	return nil
+	return now.Unconfirmed || r.plan.Impact.Unconfirmed, nil
 }
 
 // Execute starts an approved change or continues a paused one.
@@ -667,7 +682,7 @@ func (s *Service) Execute(ctx context.Context, p *authn.Principal, id ids.UUID) 
 		if err := s.stillApproved(ctx, tx, r); err != nil {
 			return err
 		}
-		if err := s.sameEffect(ctx, tx, r); err != nil {
+		if _, err := s.sameEffect(ctx, tx, r); err != nil {
 			return err
 		}
 		name := "started"
