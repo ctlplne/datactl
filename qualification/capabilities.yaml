@@ -1931,6 +1931,59 @@ capabilities:
         asserts: "a drifted permission and an unconfirmed write are refused or not called done"
         kind: stand_in
     unproven: "Never run against a GitLab instance."
+  - id: sources.okta
+    title: "Discover Okta applications and who is assigned to them, and feed people into identity linking"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "an Okta organisation"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/okta.md]
+    proof:
+      - test: internal/connector/okta.TestEffectiveAccessMatchesTheDocumentation
+        asserts: "in 60 made-up organisations who reaches each application equals an evaluator written separately, before and after a removal"
+        kind: stand_in
+      - test: internal/connector/okta.TestPeopleAreFedForLinkingWithTheirStates
+        asserts: "people carry their state and e-mail address, and tokens and clients are machines"
+        kind: stand_in
+      - test: internal/connector/okta.TestWhatCannotBeReadIsAGapNotNobody
+        asserts: "assignments and members that cannot be listed are gaps"
+        kind: stand_in
+      - test: internal/connector/okta.TestAMissingFieldThatReadersDependOnIsNeverSilent
+        asserts: "an answer without a field that readers depend on ends in an error or a gap"
+        kind: stand_in
+      - test: internal/connector/okta.TestCheckActivityThrottlingAndRequests
+        asserts: "the check names missing scopes, rate limits are waited out and reading sends reads only"
+        kind: stand_in
+    unproven: "Never run against an Okta organisation. The connector's documentation lists what was not confirmed."
+    support:
+      group: "source"
+      name: "Okta"
+      tried: "A stand-in written here. Never an organisation."
+      works: "People, groups, rules, applications, assignments, API tokens, OAuth clients and the system log against the stand-in."
+      partial: "Every scan is complete. Sign-on policies are not evaluated."
+      missing: "A real organisation. Group assignments of applications cannot be removed."
+  - id: sources.okta.changes
+    title: "Remove an Okta group membership or application assignment after review"
+    section: "9"
+    stage: D2
+    roles: [data_engineer, approver]
+    status: implemented
+    evidence: none
+    counterpart: "an Okta organisation"
+    surfaces:
+      docs: [docs/operators/sources/okta.md]
+    proof:
+      - test: internal/connector/okta.TestFromScanToVerifiedChanges
+        asserts: "through the product: scan, link people, propose, approve, remove a membership, observe and give it back"
+        kind: stand_in
+      - test: internal/connector/okta.TestChangesAreReviewedOnesAlone
+        asserts: "a membership that a rule fills, a drifted target and an unconfirmed write are refused or not called done"
+        kind: stand_in
+    unproven: "Never run against an Okta organisation."
   - id: sources.catalog.collaboration
     title: "Discover Box and Dropbox content and sharing"
     section: "6"

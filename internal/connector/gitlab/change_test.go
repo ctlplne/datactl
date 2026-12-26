@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/ctlplne/datactl/internal/connector"
@@ -89,5 +90,27 @@ func TestChangesNeedAnAccountOfTheirOwn(t *testing.T) {
 		}
 		_, err = c.Identity(ctx)
 		is(t, err, connector.ErrDenied)
+	}
+}
+
+func TestEndingAGroupMembershipEndsThatOneAlone(t *testing.T) {
+	ctx := context.Background()
+	f := world(t)
+	f.Group(11).Members = append(f.Group(11).Members, FMember{User: 1, Level: 30})
+	f.Project(100).Members = append(f.Project(100).Members, FMember{User: 1, Level: 20})
+	c := changerFor(t, f)
+	ref := changeRef{Op: "member", Group: 10, User: 1}.String()
+	was, err := c.Inspect(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Apply(ctx, ref, was); err != nil {
+		t.Fatal(err)
+	}
+	has := func(list []FMember) bool {
+		return slices.ContainsFunc(list, func(m FMember) bool { return m.User == 1 })
+	}
+	if has(f.Group(10).Members) || !has(f.Group(11).Members) || !has(f.Project(100).Members) {
+		t.Errorf("memberships below were ended too: %v %v", f.Group(11).Members, f.Project(100).Members)
 	}
 }

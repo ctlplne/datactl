@@ -22,9 +22,9 @@
 //     and which role reads wikis, snippets, packages and job artifacts.
 //   - Whether the author and assignees of a confidential issue read it below
 //     the Planner role (they are not shown).
-//   - DELETE /projects/:id/share/:group_id, DELETE /groups/:id/share/:group_id,
-//     their POST forms, and visibility in PUT /projects/:id (read only as a
-//     summary).
+//   - The answers of some writes (removing a member, changing visibility,
+//     sharing a project): each write is read back. The request lines and
+//     required attributes of every write were read on the pages.
 //   - expires_at of a project's shared_with_groups.
 //   - The fields of audit event details, and the names of events.
 //   - That a token's user_id is the bot member that carries its rights.

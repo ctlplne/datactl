@@ -147,7 +147,7 @@ func (c *changer) Inspect(ctx context.Context, ref string) (connector.Target, er
 	switch r.Op {
 	case "member":
 		t.Text = "membership of user " + pid(r.User) + " in the " + r.where()
-		t.Statement = "DELETE " + r.of() + "/members/" + pid(r.User)
+		t.Statement = "DELETE " + r.of() + "/members/" + pid(r.User) + "?skip_subresources=true"
 		people, err := c.s.members(ctx, r.of(), false)
 		if err != nil {
 			return gone(err)
@@ -257,7 +257,11 @@ func (c *changer) Inspect(ctx context.Context, ref string) (connector.Target, er
 }
 
 func (c *changer) write(ctx context.Context, method, path string, form url.Values) error {
-	resp, err := c.s.send(ctx, method, c.s.address(path, nil), form) //nolint:bodyclose // drained below
+	var query url.Values
+	if method == http.MethodDelete {
+		query, form = form, nil
+	}
+	resp, err := c.s.send(ctx, method, c.s.address(path, query), form) //nolint:bodyclose // drained below
 	if err != nil {
 		return err
 	}
@@ -280,7 +284,9 @@ func (c *changer) Apply(ctx context.Context, ref string, expect connector.Target
 	}
 	switch r.Op {
 	case "member":
-		err = c.write(ctx, http.MethodDelete, r.of()+"/members/"+pid(r.User), nil)
+		// Without it GitLab would also end the person's memberships in every
+		// subgroup and project below, which nobody reviewed.
+		err = c.write(ctx, http.MethodDelete, r.of()+"/members/"+pid(r.User), url.Values{"skip_subresources": {"true"}})
 	case "share":
 		err = c.write(ctx, http.MethodDelete, r.of()+"/share/"+pid(r.Invited), nil)
 	case "private":

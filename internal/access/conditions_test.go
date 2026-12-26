@@ -32,6 +32,7 @@ type shape struct {
 }
 
 var shapes = map[string]shape{
+	"okta":            {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"redis":           {down: map[string]string{}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
 	"s3":              {down: map[string]string{}, denies: true, memberConditions: true, objectGrantConditions: true},
 	"gcs":             {down: map[string]string{}, denies: true, memberConditions: true, objectGrantConditions: true},

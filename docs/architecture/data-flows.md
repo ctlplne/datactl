@@ -96,6 +96,7 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `confluence`, `jira` | `api.atlassian.com`; `auth.atlassian.com` for OAuth client credentials; `api.media.atlassian.com` for Confluence attachments; the site itself (`NAME.atlassian.net`) without any credential when `site_url` is set. See [the source page](../operators/sources/atlassian.md) |
 | `github` | The API of the configured GitHub (`api.github.com`, `api.NAME.ghe.com` or the server itself), and for release assets of github.com and ghe.com `release-assets.githubusercontent.com` and `objects.githubusercontent.com`. See [the source page](../operators/sources/github.md) |
 | `gitlab` | The configured GitLab only. See [the source page](../operators/sources/gitlab.md) |
+| `okta` | The organisation's own address, for tokens and the management API. See [the source page](../operators/sources/okta.md) |
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
 | `googleworkspace` | `oauth2.googleapis.com`, `www.googleapis.com`, `admin.googleapis.com`, `gmail.googleapis.com` when mail is read, `drivelabels.googleapis.com` with labels, the STS and IAM Credentials hosts with federation. See [the source page](../operators/sources/googleworkspace.md) |
 | `bigquery` | `bigquery.googleapis.com`, `cloudresourcemanager.googleapis.com`, `iam.googleapis.com`, `analyticshub.googleapis.com` when listings are read, and Google's token hosts or the metadata server. See [the source page](../operators/sources/bigquery.md) |
@@ -235,6 +236,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/atlassian` | Source reads, attachment downloads, token requests and reviewed changes |
 | `internal/connector/github` | Source reads, asset downloads, installation token requests and reviewed changes |
 | `internal/connector/gitlab` | Source reads and reviewed changes |
+| `internal/connector/okta` | Source reads, token requests and reviewed changes |
 | `internal/connector/mongodb` | Source reads and DNS lookups |
 | `internal/connector/mysql` | Source reads |
 | `internal/connector/postgres` | Source reads and reviewed changes |

@@ -63,6 +63,7 @@ func always(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Con
 // ruleSets are the rules of each kind of source. A kind without an entry has
 // genericRules.
 var ruleSets = map[string]*rules{
+	"okta":               &oktaRules,
 	"aws_account":        &awsAccountRules,
 	"azure_subscription": &azureSubscriptionRules,
 	"azureblob":          &azureRules,
@@ -814,4 +815,14 @@ var databricksRules = rules{
 		return out
 	},
 	missing: "IAM and cloud storage permissions, path access to the files of external tables, the functions of row filters, column masks and attribute-based policies, and what recipients of a share pass on are not evaluated.",
+}
+
+// Okta ------------------------------------------------------------------------
+
+// An application is reached by those assigned to it, directly or through a
+// group. Sign-on policies can still refuse, which is said.
+var oktaRules = rules{
+	edge:    always,
+	covers:  treeCovers,
+	missing: "Sign-on and authentication policies, network zones and administrator roles' own reach are not evaluated.",
 }

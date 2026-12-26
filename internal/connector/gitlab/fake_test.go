@@ -431,6 +431,9 @@ func (f *Fake) group(w http.ResponseWriter, r *http.Request, g *FGroup, seg []st
 	case "members":
 		if r.Method != http.MethodGet {
 			f.writes(r, &g.Members, &g.Shares, "members", at(1))
+			if r.Method == http.MethodDelete && r.URL.Query().Get("skip_subresources") != "true" && !f.Ignore {
+				f.below(g, at(1))
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -645,5 +648,32 @@ func (f *Fake) project(w http.ResponseWriter, r *http.Request, p *FProject, seg 
 		f.listing(w, r, out)
 	default:
 		notFound()
+	}
+}
+
+// below ends a user's direct memberships in the subgroups and projects of a
+// group, as GitLab does unless it is told not to.
+func (f *Fake) below(g *FGroup, user string) {
+	n, _ := strconv.Atoi(user)
+	out := func(list *[]FMember) {
+		*list = slices.DeleteFunc(*list, func(m FMember) bool { return m.User == n })
+	}
+	inside := func(id int) bool {
+		for x := f.Group(id); x != nil; x = f.Group(x.Parent) {
+			if x == g {
+				return true
+			}
+		}
+		return false
+	}
+	for _, x := range f.Groups {
+		if x != g && inside(x.ID) {
+			out(&x.Members)
+		}
+	}
+	for _, p := range f.Projects {
+		if inside(p.Group) {
+			out(&p.Members)
+		}
 	}
 }

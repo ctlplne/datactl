@@ -43,6 +43,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/microsoft365"
 	"github.com/ctlplne/datactl/internal/connector/mongodb"
 	"github.com/ctlplne/datactl/internal/connector/mysql"
+	"github.com/ctlplne/datactl/internal/connector/okta"
 	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/connector/redis"
 	"github.com/ctlplne/datactl/internal/connector/redshift"
@@ -100,6 +101,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	atlassian.Register()
 	github.Register()
 	gitlab.Register()
+	okta.Register()
 	googleworkspace.Register()
 	snowflake.Register()
 	bigquery.Register()
