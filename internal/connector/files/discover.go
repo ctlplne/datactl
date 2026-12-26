@@ -126,7 +126,7 @@ func (s *session) object(w *walker, n *node, fr *frame) connector.Object {
 		Parent: parentID, Kind: n.kind, Name: n.name, Size: st.size, Modified: st.mtime, Created: st.btime,
 		State: n.state, StateNote: n.note, Owner: s.ownerName(st.uid),
 		Protection: map[string]string{"mode": fmt.Sprintf("%04o", st.perm()), "permissions": modeString(st)},
-		Attributes: map[string]string{"uid": strconv.FormatUint(uint64(st.uid), 10), "gid": strconv.FormatUint(uint64(st.gid), 10)},
+		Attributes: map[string]string{"uid": strconv.FormatUint(uint64(st.uid), 10), "gid": strconv.FormatUint(uint64(st.gid), 10), "owner_id": uidID(st.uid), "group_id": gidID(st.gid)},
 	}
 	if n.kind == "folder" {
 		o.Size = 0

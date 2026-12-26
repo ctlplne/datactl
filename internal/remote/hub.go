@@ -1,13 +1,17 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
+	"github.com/ctlplne/datactl/internal/api"
+	"github.com/ctlplne/datactl/internal/audit"
 	"github.com/ctlplne/datactl/internal/authn"
 	"github.com/ctlplne/datactl/internal/classifiers"
 	"github.com/ctlplne/datactl/internal/connector"
@@ -96,17 +100,25 @@ func (h *Hub) begin(ctx context.Context, tenant ids.UUID, src reader.Source, met
 	err = h.DB.InTenant(ctx, tenant, func(ctx context.Context, tx db.Tx) error {
 		var heard *time.Time
 		var here, knows, changer bool
-		if err := tx.QueryRow(ctx, `SELECT s.name, max(w.seen_at), COALESCE(bool_or(w.up), false), COALESCE(bool_or(w.up AND $3 = ANY(w.kinds)), false),
-				COALESCE(bool_or(w.up AND $3 = ANY(w.kinds) AND w.changes), false)
-			FROM sites s LEFT JOIN (SELECT *, stopped_at IS NULL AND seen_at > clock_timestamp() - $2::interval AS up FROM workers) w ON w.site_id = s.id
-			WHERE s.id = $1 GROUP BY s.name`, src.Site.String(), h.gone(), src.Kind).Scan(&c.site, &heard, &here, &knows, &changer); err != nil {
+		var fits bool
+		if err := tx.QueryRow(ctx, `SELECT s.name, max(w.seen_at), COALESCE(bool_or(w.up), false), COALESCE(bool_or(w.up AND w.fits), false), COALESCE(bool_or(w.up AND w.fits AND $3 = ANY(w.kinds)), false),
+				COALESCE(bool_or(w.up AND w.fits AND $3 = ANY(w.kinds) AND w.changes), false)
+			FROM sites s LEFT JOIN (SELECT x.*, x.stopped_at IS NULL AND x.seen_at > clock_timestamp() - $2::interval AS up,
+					x.opaque = (y.detail = 'opaque_names') AND (NOT x.opaque OR x.names_key = y.names_key) AS fits FROM workers x JOIN sites y ON y.id = x.site_id) w ON w.site_id = s.id
+			WHERE s.id = $1 GROUP BY s.name`, src.Site.String(), h.gone(), src.Kind).Scan(&c.site, &heard, &here, &fits, &knows, &changer); err != nil {
 			return err
 		}
 		switch {
+		case src.Opaque && !reader.Sealable[src.Kind]:
+			return jobs.Permanent(problem("names_stay", "Sources of the kind %s cannot be read at the site %s, whose names stay there.", src.Kind, c.site))
+		case src.Opaque && changes(method):
+			return jobs.Permanent(problem("names_stay", "Nothing is changed at the site %s, whose names stay there: nobody here could read what they approve.", c.site))
 		case !here && heard == nil:
 			return problem("no_worker", "No worker of the site %s has ever connected. Start one there.", c.site)
 		case !here:
 			return problem("no_worker", "No worker of the site %s is connected. One was last heard on %s UTC.", c.site, heard.UTC().Format("2006-01-02 at 15:04"))
+		case !fits:
+			return problem("names_stay", "The workers of the site %s and its settings disagree about whether names leave it. What each worker says about it is in its log and in the list of workers.", c.site)
 		case !knows:
 			return problem("worker_cannot", "The workers of the site %s cannot read sources of the kind %s. They may be older than this server.", c.site, src.Kind)
 		case changes(method) && !changer:
@@ -265,14 +277,19 @@ func (h *Hub) ask(ctx context.Context, tenant ids.UUID, src reader.Source, metho
 // once. If the worker never gets the answer, the call counts as lost.
 func (h *Hub) take(ctx context.Context, p *authn.Principal, in Hello, worker ids.UUID) (*Call, error) {
 	var out *Call
+	var no error
 	err := h.DB.InTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
-		out = nil
+		out, no = nil, nil
 		if err := h.seen(ctx, tx, p, in, worker); err != nil || in.Stopping {
 			return err
 		}
+		var err error
+		if no, err = agree(ctx, tx, p, in); err != nil || no != nil {
+			return err // the worker is on the list, and is told why it gets nothing
+		}
 		var id, source, method string
 		var args []byte
-		err := tx.QueryRow(ctx, `UPDATE worker_calls c SET worker_id = $1, service_id = $2, seen_at = clock_timestamp()
+		err = tx.QueryRow(ctx, `UPDATE worker_calls c SET worker_id = $1, service_id = $2, seen_at = clock_timestamp()
 			FROM (SELECT w.id FROM worker_calls w JOIN sites s ON s.id = w.site_id WHERE w.site_id = $3 AND w.worker_id IS NULL AND w.take_by > clock_timestamp() AND s.read_by = 'workers'
 				AND w.kind = ANY($4) AND ($5 OR NOT w.changes) ORDER BY w.created_at, w.id LIMIT 1 FOR UPDATE OF w SKIP LOCKED) n
 			WHERE c.id = n.id RETURNING c.id::text, c.source_id::text, c.method, c.args`,
@@ -293,15 +310,45 @@ func (h *Hub) take(ctx context.Context, p *authn.Principal, in Hello, worker ids
 		out = c
 		return nil
 	})
-	return out, err
+	return out, cmp.Or(err, no)
+}
+
+// agree says why a worker gets no work when it and the settings of its site do
+// not say the same about names. A worker that sends names never gets to a site
+// that keeps them, and one that keeps them never mixes seals into an inventory
+// of names.
+func agree(ctx context.Context, tx db.Tx, p *authn.Principal, in Hello) (no, err error) {
+	var detail, key string
+	if err := tx.QueryRow(ctx, "SELECT detail, names_key FROM sites WHERE id = $1", p.Site.String()).Scan(&detail, &key); err != nil {
+		return nil, err
+	}
+	keeps := detail == "opaque_names"
+	switch {
+	case keeps && !in.Opaque:
+		return api.Fail(http.StatusConflict, "names_stay", "The names of this site stay there. Start this worker with --names-key."), nil
+	case !keeps && in.Opaque:
+		return api.Fail(http.StatusConflict, "names_stay", "This worker keeps names at its site, and the site is set to send them. Change the site before its sources are listed, or start the worker without --names-key."), nil
+	case !keeps || in.NamesKey == key:
+		return nil, nil
+	}
+	if key == "" {
+		// The first worker decides. Of two that come at once, one does.
+		if err := tx.QueryRow(ctx, "UPDATE sites SET names_key = CASE WHEN names_key = '' THEN $2 ELSE names_key END WHERE id = $1 RETURNING names_key", p.Site.String(), in.NamesKey).Scan(&key); err != nil {
+			return nil, err
+		}
+		if key == in.NamesKey {
+			return nil, audit.Append(ctx, tx, p.Tenant, audit.Event{Actor: p.Actor(), Action: "site.names_key", Outcome: audit.Success, Target: audit.Target{Type: "site", ID: ids.Format("sit", p.Site)}, Detail: map[string]any{"names_key": key}})
+		}
+	}
+	return api.Fail(http.StatusConflict, "names_key", "This worker has another key for names than the first worker of its site. Give it a copy of the same key: with another one, everything at the site would get a second name."), nil
 }
 
 func (h *Hub) seen(ctx context.Context, tx db.Tx, p *authn.Principal, in Hello, worker ids.UUID) error {
-	tag, err := tx.Exec(ctx, `INSERT INTO workers AS w (tenant_id, id, service_id, site_id, host, version, kinds, changes, opaque, slots, busy, stopped_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $12 THEN clock_timestamp() END)
-		ON CONFLICT (tenant_id, id) DO UPDATE SET site_id = EXCLUDED.site_id, host = EXCLUDED.host, version = EXCLUDED.version, kinds = EXCLUDED.kinds, changes = EXCLUDED.changes, opaque = EXCLUDED.opaque,
+	tag, err := tx.Exec(ctx, `INSERT INTO workers AS w (tenant_id, id, service_id, site_id, host, version, kinds, changes, opaque, slots, busy, stopped_at, names_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $12 THEN clock_timestamp() END, $13)
+		ON CONFLICT (tenant_id, id) DO UPDATE SET site_id = EXCLUDED.site_id, host = EXCLUDED.host, version = EXCLUDED.version, kinds = EXCLUDED.kinds, changes = EXCLUDED.changes, opaque = EXCLUDED.opaque, names_key = EXCLUDED.names_key,
 			slots = EXCLUDED.slots, busy = EXCLUDED.busy, seen_at = clock_timestamp(), stopped_at = EXCLUDED.stopped_at WHERE w.service_id = EXCLUDED.service_id`,
-		p.Tenant.String(), worker.String(), p.ID.String(), p.Site.String(), reader.Clip(in.Host, 200), reader.Clip(in.Version, 100), in.Kinds, in.Changes, in.Opaque, min(max(in.Slots, 1), 256), max(in.Busy, 0), in.Stopping)
+		p.Tenant.String(), worker.String(), p.ID.String(), p.Site.String(), reader.Clip(in.Host, 200), reader.Clip(in.Version, 100), in.Kinds, in.Changes, in.Opaque, min(max(in.Slots, 1), 256), max(in.Busy, 0), in.Stopping, in.NamesKey)
 	if err != nil {
 		return err
 	}

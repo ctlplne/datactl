@@ -13,18 +13,19 @@ import (
 // repeated after 45 seconds at the latest.
 const quiet = 2 * time.Minute
 
-// heard notes what became of a request to the server. A refusal of one step is
-// an answer like any other; a token that is not accepted is not.
-func (w *Worker) heard(err error) {
+// heard notes what became of a request to the server. A refusal of a part of a
+// step is an answer like any other. A refusal to give work, or a token that is
+// not accepted, is not.
+func (w *Worker) heard(err error, take bool) {
 	now := time.Now()
 	var no *refusal
 	switch {
 	case err == nil:
-	case errors.As(err, &no) && no.status != http.StatusUnauthorized && no.status != http.StatusForbidden && no.status != http.StatusUpgradeRequired && no.status < 500:
+	case errors.As(err, &no) && !take && no.status != http.StatusUnauthorized && no.status != http.StatusForbidden && no.status < 500:
 	default:
 		w.state.Lock()
 		w.trouble = err.Error()
-		if no != nil {
+		if no != nil && no.status < 500 {
 			w.answered = time.Time{} // it answers and gives this worker nothing
 		}
 		w.state.Unlock()

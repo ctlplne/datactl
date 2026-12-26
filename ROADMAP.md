@@ -22,7 +22,7 @@ Open work, in order. An item leaves this list only when its rows in [the capabil
 
 | Stage | Work |
 |---|---|
-| D2 | SQL Server, Oracle, Elasticsearch, DynamoDB, Kafka, Databricks, Jira, Confluence, GitHub, Salesforce, ServiceNow, Okta, writing labels; names that stay at the site of a worker |
+| D2 | SQL Server, Oracle, Elasticsearch, DynamoDB, Kafka, Databricks, Jira, Confluence, GitHub, Salesforce, ServiceNow, Okta, writing labels; more kinds of sources at sites whose names stay there |
 | D3 | Retrieval and vector stores, more agent platforms in the inventory, the datactl MCP server |
 | D4 | Browser, endpoint and file exchange controls; ticketing; exchange with existing controls |
 | D5 | Privacy requests, records, assessments, consent, retention, reports, the optional assistant |

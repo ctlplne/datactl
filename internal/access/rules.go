@@ -501,14 +501,15 @@ var filesRules = rules{
 	},
 	applies: func(gr *Graph, g *Grant, p *Principal, held map[ids.UUID]hold, o *Object) bool {
 		class := g.Attributes["class"]
-		if strings.HasSuffix(p.ProviderID, ":uid:"+o.Attributes["uid"]) {
+		if owner := o.Attributes["owner_id"]; owner != "" && p.ProviderID == owner {
 			return class == "owner"
 		}
 		if class != "other" {
 			return true
 		}
+		group := o.Attributes["group_id"]
 		for id := range held {
-			if h := gr.principals[id]; h != nil && strings.HasSuffix(h.ProviderID, ":gid:"+o.Attributes["gid"]) {
+			if h := gr.principals[id]; h != nil && group != "" && h.ProviderID == group {
 				return false
 			}
 		}

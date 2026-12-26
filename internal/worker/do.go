@@ -28,7 +28,7 @@ func (w *Worker) do(ctx context.Context, c *remote.Call) {
 	started := time.Now()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	out := &answer{w: w, call: c.ID, cancel: cancel}
+	out := &answer{w: w, call: c, cancel: cancel}
 	out.heard.Store(time.Now().UnixNano())
 	beats, quiet := context.WithCancel(ctx)
 	go out.beat(beats)
@@ -86,6 +86,14 @@ func (w *Worker) configured(s remote.Source, c connector.Connector, purpose stri
 // carryOut does what a step asks for. Everything that the server can ask of a
 // source is in this function.
 func (w *Worker) carryOut(ctx context.Context, c *remote.Call, out *answer) (*remote.End, error) {
+	switch v := w.cfg.Names; {
+	case v != nil:
+		if err := v.Open(c); err != nil {
+			return nil, err
+		}
+	case c.Source.Opaque:
+		return nil, jobs.Permanent(&jobs.Coded{Code: "names_stay", Text: "this worker would send the names of a site that keeps them"})
+	}
 	switch c.Method {
 	case remote.MethodChangeInspect, remote.MethodChangeApply, remote.MethodChangeRevert, remote.MethodChangeWho:
 		return w.change(ctx, c)
@@ -231,7 +239,7 @@ func (w *Worker) change(ctx context.Context, c *remote.Call) (*remote.End, error
 // answer collects what a step finds and sends it in parts.
 type answer struct {
 	w      *Worker
-	call   string
+	call   *remote.Call
 	cancel context.CancelCauseFunc
 	seq    int64
 	part   remote.Frame
@@ -285,6 +293,15 @@ func (a *answer) send(ctx context.Context, f *remote.Frame) error {
 		whole.End, f = f.End, &whole
 		a.part, a.n = remote.Frame{}, 0
 	}
+	if v := a.w.cfg.Names; v != nil {
+		if err := v.Frame(f, a.call.Source, a.call.Args.Items); err != nil {
+			return err
+		}
+	}
+	return a.post(ctx, f)
+}
+
+func (a *answer) post(ctx context.Context, f *remote.Frame) error {
 	a.seq++
 	f.Seq, f.Worker = a.seq, a.w.id
 	b, err := json.Marshal(f)
@@ -294,9 +311,10 @@ func (a *answer) send(ctx context.Context, f *remote.Frame) error {
 	if len(b) > remote.MaxFrame {
 		return a.split(ctx, f, len(b))
 	}
+	a.w.copySent(b)
 	for wait := 200 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
 		var ok remote.Answer
-		_, err := a.w.call(ctx, http.MethodPost, "/api/v1/worker/calls/"+a.call+"/frames", b, &ok)
+		_, err := a.w.call(ctx, http.MethodPost, "/api/v1/worker/calls/"+a.call.ID+"/frames", b, &ok)
 		var no *refusal
 		switch {
 		case err == nil && ok.Go:
@@ -338,10 +356,23 @@ func (a *answer) split(ctx context.Context, f *remote.Frame, size int) error {
 	default:
 		return fmt.Errorf("one item has %d bytes, which is more than the server takes", size)
 	}
-	if err := a.send(ctx, &first); err != nil {
+	if err := a.post(ctx, &first); err != nil {
 		return err
 	}
-	return a.send(ctx, f)
+	return a.post(ctx, f)
+}
+
+// copySent writes a message to where the operator of this host wants to see what
+// leaves it.
+func (w *Worker) copySent(b []byte) {
+	if w.cfg.Sent == nil {
+		return
+	}
+	w.sent.Lock()
+	defer w.sent.Unlock()
+	if _, err := w.cfg.Sent.Write(append(b[:len(b):len(b)], '\n')); err != nil {
+		w.log.Warn("a message to the server was not written down", "error", err)
+	}
 }
 
 // beat tells the server that the step is still under way, also while the source
@@ -359,7 +390,7 @@ func (a *answer) beat(ctx context.Context) {
 		// A sign that takes too long is as good as none, and must not keep the
 		// next one waiting.
 		one, cancel := context.WithTimeout(ctx, 2*a.w.cfg.Beat)
-		_, err := a.w.call(one, http.MethodPost, "/api/v1/worker/calls/"+a.call+"/frames", remote.Frame{Worker: a.w.id}, &ok)
+		_, err := a.w.call(one, http.MethodPost, "/api/v1/worker/calls/"+a.call.ID+"/frames", remote.Frame{Worker: a.w.id}, &ok)
 		cancel()
 		switch {
 		case err == nil && !ok.Go:

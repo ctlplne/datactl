@@ -53,9 +53,10 @@ type Hello struct {
 	Worker   string   `json:"worker"` // this process, made at its start
 	Host     string   `json:"host"`
 	Version  string   `json:"version"`
-	Kinds    []string `json:"kinds"`   // of sources that it can read
-	Changes  bool     `json:"changes"` // its operator lets it make reviewed changes
-	Opaque   bool     `json:"opaque"`  // its operator keeps names at the site
+	Kinds    []string `json:"kinds"`               // of sources that it can read
+	Changes  bool     `json:"changes"`             // its operator lets it make reviewed changes
+	Opaque   bool     `json:"opaque"`              // its operator keeps names at the site
+	NamesKey string   `json:"names_key,omitempty"` // which key seals them; it says nothing about the key
 	Slots    int      `json:"slots"`
 	Busy     int      `json:"busy"`
 	Stopping bool     `json:"stopping,omitempty"` // it takes no more calls

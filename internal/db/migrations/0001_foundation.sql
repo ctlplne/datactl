@@ -198,6 +198,10 @@ CREATE TABLE datactl.sites (
   read_by     text NOT NULL DEFAULT 'server' CHECK (read_by IN ('server','workers')),
   -- What workers tell about names of objects, fields and accounts.
   detail      text NOT NULL DEFAULT 'full' CHECK (detail IN ('full','opaque_names')),
+  -- Which key its workers seal names with: an identifier that says nothing about
+  -- the key. The first worker sets it, because another key would give everything
+  -- a second name.
+  names_key   text NOT NULL DEFAULT '' CHECK (length(names_key) <= 64),
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, name)

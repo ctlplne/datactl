@@ -259,13 +259,13 @@ func RootKey(path string, create bool) (crypto.Key, bool, error) {
 	b, err := os.ReadFile(path)
 	if err == nil {
 		if st, serr := os.Stat(path); serr == nil && !keyFileAllowed(st) {
-			return crypto.Key{}, false, fmt.Errorf("the root key file %s must be readable by its owner only, or be owned by root, belong to a group of this process, and have no bit for others and none for writing by the group", path)
+			return crypto.Key{}, false, fmt.Errorf("the key file %s must be readable by its owner only, or be owned by root, belong to a group of this process, and have no bit for others and none for writing by the group", path)
 		}
 		k, err := crypto.ParseKey(string(b))
 		return k, false, err
 	}
 	if !errors.Is(err, os.ErrNotExist) || !create {
-		return crypto.Key{}, false, fmt.Errorf("root key: %w", err)
+		return crypto.Key{}, false, fmt.Errorf("key file: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return crypto.Key{}, false, err

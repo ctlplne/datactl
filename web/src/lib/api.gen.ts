@@ -9407,11 +9407,11 @@ export interface components {
         };
         SiteInput: {
             /**
-             * @description What workers tell about names
+             * @description What workers tell about names of objects, columns and people: opaque_names seals them with a key that only the site has
              * @default full
              * @enum {string}
              */
-            detail: "full";
+            detail: "full" | "opaque_names";
             name: string;
             /**
              * @description Who reads the sources of the site: the server itself, or workers that run at the site and connect to the server
@@ -9916,6 +9916,7 @@ export interface components {
             changes: boolean;
             host: string;
             kinds: string[];
+            names_key?: string;
             opaque: boolean;
             /** Format: int64 */
             protocol: number;

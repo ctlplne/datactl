@@ -33,7 +33,7 @@ type SiteInput struct {
 	Name   string `json:"name" minLength:"1" maxLength:"120"`
 	Region string `json:"region" maxLength:"60"`
 	ReadBy string `json:"read_by,omitempty" enum:"server,workers" default:"server" doc:"Who reads the sources of the site: the server itself, or workers that run at the site and connect to the server"`
-	Detail string `json:"detail,omitempty" enum:"full" default:"full" doc:"What workers tell about names"`
+	Detail string `json:"detail,omitempty" enum:"full,opaque_names" default:"full" doc:"What workers tell about names of objects, columns and people: opaque_names seals them with a key that only the site has"`
 }
 
 func (in *SiteInput) check() error {

@@ -72,6 +72,7 @@ Downloads (evidence bundles, the complete export) go to the signed-in caller and
 | Stores | Nothing on disk. |
 | Sends | To the server, over HTTPS with its token: that it is there (host name, version, kinds of sources that it knows), and the results of the steps that it was given: facts, never source values. To the sources: the requests of their connectors. A reviewed change only with `--allow-changes`. |
 | Receives | Steps with the settings of the source and the credentials that the step needs, and the rules that the organisation classifies with (lists of exact values as keyed digests). |
+| Names | A worker with the key of its site sends seals instead of names ([operator page](../operators/workers.md#names-that-stay-at-the-site)). `--sent` keeps a copy of every message at the site. |
 | Default | No worker runs. A site is read by the server until an administrator says otherwise. |
 | Turn off | Stop the process. To refuse it, suspend or revoke its service identity. |
 

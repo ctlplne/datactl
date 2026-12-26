@@ -44,6 +44,7 @@ func commands() []command {
 		{name: "server", summary: "Run the control plane against your own PostgreSQL", run: serve},
 		{name: "gateway", summary: "Run an enforcement point next to your applications", run: runGateway},
 		{name: "worker", summary: "Read the sources of another site from there", run: runWorker},
+		{name: "names", summary: "Make the key of a site that keeps its names, and read sealed names there", run: namesCommand},
 		{name: "scan", summary: "Classify files on this computer without a server", run: scanFiles},
 		{name: "migrate", summary: "Apply or show database schema steps", run: migrate},
 		{name: "backup", summary: "Write, list and check backups, and rehearse a restore", run: backupCommand},

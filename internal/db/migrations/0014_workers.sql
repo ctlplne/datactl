@@ -16,6 +16,7 @@ CREATE TABLE datactl.workers (
   kinds       text[] NOT NULL DEFAULT '{}', -- of sources that it can read
   changes     boolean NOT NULL DEFAULT false, -- its operator lets it make reviewed changes
   opaque      boolean NOT NULL DEFAULT false, -- its operator keeps names at the site
+  names_key   text NOT NULL DEFAULT '' CHECK (length(names_key) <= 64), -- with which key
   slots       integer NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 256),
   busy        integer NOT NULL DEFAULT 0 CHECK (busy >= 0),
   started_at  timestamptz NOT NULL DEFAULT clock_timestamp(),

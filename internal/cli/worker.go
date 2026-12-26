@@ -20,6 +20,7 @@ import (
 	"github.com/ctlplne/datactl/internal/parse"
 	"github.com/ctlplne/datactl/internal/parse/sandbox"
 	"github.com/ctlplne/datactl/internal/reader"
+	"github.com/ctlplne/datactl/internal/remote"
 	"github.com/ctlplne/datactl/internal/secretref"
 	"github.com/ctlplne/datactl/internal/server"
 	"github.com/ctlplne/datactl/internal/worker"
@@ -35,6 +36,8 @@ func runWorker(ctx context.Context, args []string) error {
 	ca := fs.String("ca", set.text("CA", ""), "file with the certificate authority that signed the server's certificate (added to the system and built-in roots)")
 	slots := fs.Int("slots", set.number("SLOTS", 4), "steps at the same time")
 	changes := fs.Bool("allow-changes", set.yes("ALLOW_CHANGES"), "carry out changes of permissions that were reviewed and approved in datactl")
+	namesKey := fs.String("names-key", set.text("NAMES_KEY", ""), "file with the key of a site that keeps its names (datactl names new-key): the server then gets seals instead of the names of objects, columns and people")
+	sent := fs.String("sent", set.text("SENT", ""), "file that gets a copy of every message to the server with something in it, to see what leaves this host; at most 128 MiB with FILE.old")
 	health := fs.String("health", set.text("HEALTH", ""), "address on this host that answers datactl healthcheck, such as 127.0.0.1:8471; none by default")
 	var secrets, folders, allow, services many
 	fs.Var(&secrets, "secrets", "directory with credentials that sources may name as file:/…; repeat it for more (default "+secretref.SystemDir+")")
@@ -88,12 +91,32 @@ func runWorker(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	var names *remote.Veil
+	if *namesKey != "" {
+		if err := place.Exposes(*namesKey); err != nil {
+			return err
+		}
+		place.Own = append(place.Own, *namesKey)
+		if names, err = veilFrom(*namesKey); err != nil {
+			return err
+		}
+	}
+	var record io.Writer
+	if *sent != "" {
+		f, err := openSent(*sent, 64<<20)
+		if err != nil {
+			return fmt.Errorf("--sent: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		place.Own = append(place.Own, *sent, *sent+".old")
+		record = f
+	}
 	server.RegisterConnectors()
 	cfg := server.Defaults()
 	cfg.Log.Level = *level
 	log := cfg.Logger()
 	w, err := worker.New(worker.Config{ServerURL: strings.TrimRight(*srv, "/"), Token: token, ServerCA: caPEM, Slots: *slots, Changes: *changes, Place: place, Allow: rules,
-		Detectors: detect.Builtin(), Bundle: detect.BundleEvidence, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Log: log,
+		Detectors: detect.Builtin(), Bundle: detect.BundleEvidence, Parse: sandbox.Parse, Limits: parse.DefaultLimits(), Log: log, Names: names, Sent: record,
 		NewParser: func() (reader.Parser, func()) {
 			p := sandbox.NewPool(sandbox.Config{})
 			return p.Parse, p.Close
@@ -111,7 +134,7 @@ func runWorker(ctx context.Context, args []string) error {
 		}
 		defer stop()
 	}
-	log.Info("worker started", "worker", w.ID(), "server", *srv, "slots", *slots, "changes", *changes)
+	log.Info("worker started", "worker", w.ID(), "server", *srv, "slots", *slots, "changes", *changes, "names", map[bool]string{true: "stay here", false: "are sent"}[names != nil])
 	w.Run(ctx)
 	log.Info("worker stopped")
 	return nil

@@ -72,6 +72,9 @@ func (in *Hello) check() (ids.UUID, error) {
 	if in.Kinds == nil {
 		in.Kinds = []string{}
 	}
+	if in.Opaque != (in.NamesKey != "") || len(in.NamesKey) > 64 {
+		return w, api.Fail(http.StatusUnprocessableEntity, "invalid", "The worker does not say which key it seals names with.")
+	}
 	return w, nil
 }
 

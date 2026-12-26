@@ -640,7 +640,39 @@ capabilities:
       - test: internal/worker.TestTheHostOfAWorkerDecides
         asserts: "folders, files and destinations that the worker's operator did not allow are refused whatever the server says"
         kind: stand_in
-    unproven: "Not run over a real network between two sites, not at scale, and not with workers of another version. Logs in folders or buckets and the search for AI systems in files are not read by workers."
+      - test: internal/worker.TestAWorkerIsReadyWhileTheServerAnswersIt
+        asserts: "a worker says that it is ready while the server gives it work, and why not when its identity is suspended"
+        kind: real
+      - test: packaging.TestChartInstallsAWorkerWithoutAServer
+        asserts: "the chart installs a worker alone, without a server, a database, a port or a secret of its own"
+        kind: stand_in
+    unproven: "Not run over a real network between two sites, not at scale, and not with workers of another version. Logs in folders or buckets and the search for AI systems in files are not read by workers. A worker in a cluster is tried in CI and was not yet seen to pass."
+  - id: sources.names_stay
+    title: "Read a restricted site so that names of objects, columns and people never leave it"
+    section: "6"
+    stage: D7
+    roles: [tenant_admin, privacy_officer]
+    status: implemented
+    evidence: none
+    counterpart: "a worker process and the server in one test, with folders and PostgreSQL 16"
+    surfaces:
+      api: [create-site, update-site]
+      cli: ["datactl worker", "datactl names"]
+      docs: [docs/operators/workers.md]
+    proof:
+      - test: internal/worker.TestNamesStayAtTheSite
+        asserts: "a folder read openly and sealed gives the same inventory and the same answers for whoever has the key of the site; no name is on the line, in the copy for the operator or in the database"
+        kind: real
+      - test: internal/worker.TestDatabaseNamesStayAtTheSite
+        asserts: "three random databases with roles, memberships, column grants and row policies: the same answers with and without names"
+        kind: real
+      - test: internal/remote.TestEveryFieldThatLeavesOpenIsNamed
+        asserts: "every field of the protocol is filled, and only the listed ones still read the same after sealing"
+        kind: real
+      - test: internal/worker.TestSiteAndWorkerAgreeAboutNames
+        asserts: "a worker without the key, with another key or at a site that sends names gets no work, and both sides say why"
+        kind: real
+    unproven: "Only folders and PostgreSQL. Names are revealed on the command line; the console shows seals. Nobody has tried to guess names from the structure of a real estate."
   - id: sources.manage
     title: "Add, check, activate, scan and retire a source with stored or referenced credentials"
     section: "6"

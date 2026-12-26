@@ -27,6 +27,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector"
 	"github.com/ctlplne/datactl/internal/connector/connectortest"
 	"github.com/ctlplne/datactl/internal/connector/files"
+	"github.com/ctlplne/datactl/internal/connector/postgres"
 	"github.com/ctlplne/datactl/internal/db"
 	"github.com/ctlplne/datactl/internal/gatewayctl"
 	"github.com/ctlplne/datactl/internal/ids"
@@ -47,6 +48,7 @@ var (
 
 func init() {
 	files.Register()
+	postgres.Register()
 	connector.Register(estate)
 	connector.Register(shelf)
 }
@@ -145,10 +147,12 @@ func start(t *testing.T) *world {
 	return w
 }
 
-func (w *world) newSite(name, readBy string) string {
+func (w *world) newSite(name, readBy string) string { return w.siteWith(name, readBy, "full") }
+
+func (w *world) siteWith(name, readBy, detail string) string {
 	w.t.Helper()
 	var s sources.Site
-	w.admin.Must("POST", "/api/v1/sites", map[string]any{"name": name, "region": "de", "read_by": readBy, "detail": "full"}, &s)
+	w.admin.Must("POST", "/api/v1/sites", map[string]any{"name": name, "region": "de", "read_by": readBy, "detail": detail}, &s)
 	return s.ID
 }
 
@@ -313,7 +317,7 @@ var private = []string{"Ilse Brandtner", "ilse.brandtner@firma.example", "5555 5
 
 func fill(t *testing.T, dir string) {
 	t.Helper()
-	for name, body := range map[string]string{
+	put(t, dir, map[string]string{
 		"hr/people.csv":     "name,email,card\nIlse Brandtner,ilse.brandtner@firma.example,5555 5555 5555 4444\nTom Aigner,tom.aigner@firma.example,4111 1111 1111 1111\n",
 		"hr/copy.csv":       "name,email,card\nIlse Brandtner,ilse.brandtner@firma.example,5555 5555 5555 4444\nTom Aigner,tom.aigner@firma.example,4111 1111 1111 1111\n",
 		"notes/letter.txt":  "Dear Ilse Brandtner, please transfer the amount to DE89370400440532013000. The diagnosis Zuckerkrankheit stays between us.\n",
@@ -322,7 +326,12 @@ func fill(t *testing.T, dir string) {
 		"data/nested.json":  `{"customer":{"name":"Ilse Brandtner","iban":"DE89370400440532013000"}}`,
 		"data/broken.docx":  "this is no document",
 		"data/unknown.blob": "\x00\x01\x02\x03\x04\xff\xfe binary",
-	} {
+	})
+}
+
+func put(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)

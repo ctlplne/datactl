@@ -37,6 +37,12 @@ type Source struct {
 	Opaque bool
 }
 
+// Sealable are the kinds of sources whose permissions give the same answers when
+// a site seals their names. The rules of other kinds look into names, such as
+// patterns of keys, and would answer wrongly, so those sources are not read at a
+// site that keeps its names.
+var Sealable = map[string]bool{"files": true, "postgres": true}
+
 // Secret is either sealed with the key of its organisation or a reference that
 // is resolved on the host that opens the source.
 type Secret struct {

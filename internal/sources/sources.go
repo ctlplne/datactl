@@ -266,6 +266,15 @@ func readsOf(ctx context.Context, tx db.Tx, site string) (r reads, err error) {
 // same reports whether the same machines read the sources of both.
 func (r reads) same(o reads) bool { return r.away == o.away && (!r.away || r.site == o.site) }
 
+// takes refuses a kind of source whose permissions cannot be told without its
+// names at a site that keeps names.
+func (r reads) takes(c connector.Connector) error {
+	if d := c.Descriptor(); r.opaque && !reader.Sealable[d.Kind] {
+		return fmt.Errorf("%w: names stay at this site, and who can reach data in %s cannot be told without them; choose another site", ErrInvalid, d.Title)
+	}
+	return nil
+}
+
 // lent checks what the settings use of the host. Only an administrator of the
 // organisation can let a source sign in with a file of the host or as the host
 // itself, or send either to another address than before.
@@ -350,6 +359,9 @@ func (s *Service) Create(ctx context.Context, p *authn.Principal, in Input) (*So
 			return err
 		}
 		c, _ := connector.Lookup(in.Kind)
+		if err := by.takes(c); err != nil {
+			return err
+		}
 		if err := s.lent(ctx, tx, p, c, by, nil, in.Settings); err != nil {
 			return err
 		}
@@ -448,6 +460,9 @@ func (s *Service) Update(ctx context.Context, p *authn.Principal, id ids.UUID, i
 			return err
 		}
 		c, _ := connector.Lookup(cur.Kind)
+		if err := by.takes(c); err != nil {
+			return err
+		}
 		if err := s.lent(ctx, tx, p, c, by, cur.Settings, in.Settings); err != nil {
 			return err
 		}

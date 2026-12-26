@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,6 +61,13 @@ type Config struct {
 	Limits    parse.Limits
 	Log       *slog.Logger
 
+	// Names, when set, seals everything that can name something at the site
+	// before it leaves, and opens it again when the server asks about it.
+	Names *remote.Veil
+	// Sent, when set, gets a copy of every message with something in it that
+	// goes to the server, one on each line, for whoever wants to see what leaves.
+	Sent io.Writer
+
 	Client *http.Client // for tests
 	// Beat is the time between signs of life, 10 seconds when zero. After four of
 	// them without an answer the worker gives up its step, which is before the
@@ -81,6 +89,8 @@ type Worker struct {
 	open  pool
 	mu    sync.Mutex
 	rules map[string]*classify.Engine
+
+	sent sync.Mutex // one message after the other is written down
 
 	state    sync.Mutex
 	answered time.Time // when the server last answered; zero when it refuses this worker
@@ -133,8 +143,13 @@ func (w *Worker) ID() string { return w.id }
 
 func (w *Worker) hello(stopping bool) remote.Hello {
 	h := remote.Hello{Protocol: remote.Protocol, Worker: w.id, Host: w.host, Version: version.Get().Version, Changes: w.cfg.Changes, Slots: w.cfg.Slots, Busy: int(w.busy.Load()), Stopping: stopping}
+	if v := w.cfg.Names; v != nil {
+		h.Opaque, h.NamesKey, h.Host = true, v.KeyID(), v.Host(w.host)
+	}
 	for _, d := range connector.Descriptors() {
-		h.Kinds = append(h.Kinds, d.Kind)
+		if w.cfg.Names == nil || reader.Sealable[d.Kind] {
+			h.Kinds = append(h.Kinds, d.Kind)
+		}
 	}
 	return h
 }
@@ -158,10 +173,12 @@ func (w *Worker) Run(ctx context.Context) {
 	w.open.closeAll()
 	last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if _, err := w.call(last, http.MethodPost, "/api/v1/worker/calls/take", w.hello(true), nil); err != nil {
+	if _, err := w.call(last, http.MethodPost, takePath, w.hello(true), nil); err != nil {
 		w.log.Debug("the server was not told that this worker stops", "error", err)
 	}
 }
+
+const takePath = "/api/v1/worker/calls/take"
 
 // loop is one slot: it asks, works and asks again.
 func (w *Worker) loop(ctx, work context.Context) {
@@ -175,7 +192,7 @@ func (w *Worker) loop(ctx, work context.Context) {
 			}
 		}
 		var c remote.Call
-		status, err := w.call(ctx, http.MethodPost, "/api/v1/worker/calls/take?wait=25", w.hello(false), &c)
+		status, err := w.call(ctx, http.MethodPost, takePath+"?wait=25", w.hello(false), &c)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -212,7 +229,7 @@ func (r *refusal) Error() string {
 func (w *Worker) call(ctx context.Context, method, path string, in, out any) (int, error) {
 	status, err := w.send(ctx, method, path, in, out)
 	if ctx.Err() == nil {
-		w.heard(err)
+		w.heard(err, strings.HasPrefix(path, takePath))
 	}
 	return status, err
 }

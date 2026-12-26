@@ -16646,9 +16646,10 @@
         "properties": {
           "detail": {
             "default": "full",
-            "description": "What workers tell about names",
+            "description": "What workers tell about names of objects, columns and people: opaque_names seals them with a key that only the site has",
             "enum": [
-              "full"
+              "full",
+              "opaque_names"
             ],
             "type": "string"
           },
@@ -18410,6 +18411,9 @@
               "array",
               "null"
             ]
+          },
+          "names_key": {
+            "type": "string"
           },
           "opaque": {
             "type": "boolean"
