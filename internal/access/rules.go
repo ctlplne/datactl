@@ -48,6 +48,9 @@ type need struct {
 	what string
 	on   *Object
 	ok   func(g *Grant) bool
+	// also are containers on which the same right counts, where a right granted
+	// higher up is inherited.
+	also []*Object
 	// entry rights are checked once, when the identity signs in. Acting as
 	// somebody else later neither needs nor replaces them.
 	entry bool
@@ -65,6 +68,7 @@ var ruleSets = map[string]*rules{
 	"azureblob":          &azureRules,
 	"bigquery":           &bigqueryRules,
 	"confluence":         &confluenceRules,
+	"databricks":         &databricksRules,
 	"files":              &filesRules,
 	"gcp_project":        &gcpProjectRules,
 	"gcs":                &gcsRules,
@@ -744,4 +748,70 @@ var gitlabRules = rules{
 	edge:    always,
 	covers:  treeCovers,
 	missing: "Protected branch rules, custom roles, external users, administrators of the instance and enforced single sign-on are not read.",
+}
+
+// Databricks ------------------------------------------------------------------
+
+// Rights add up. A grant on the metastore, a catalog or a schema that the
+// connector marks for the tree covers what is in it, on the kinds of object
+// that the privilege is for. Reading also needs USE CATALOG and USE SCHEMA,
+// which may be granted on the schema or inherited from the catalog. Recipients
+// of shares are not among the account's users.
+var databricksRules = rules{
+	edge: always,
+	covers: func(g *Grant, on, o *Object, action string) (bool, string) {
+		if !slices.Contains(g.Actions, action) || on != o && g.Attributes["scope"] != "tree" {
+			return false, ""
+		}
+		switch o.Kind {
+		case "account", "database", "schema":
+		default:
+			if kinds := g.Attributes["applies"]; kinds != "" && !slices.Contains(strings.Fields(kinds), o.Kind) {
+				return false, ""
+			}
+		}
+		return true, g.Condition
+	},
+	joins: func(audience, p *Principal) bool { return audience.Kind == "everyone" && p.Kind != "external" },
+	limits: func(e *Evaluator, _ *Grant, p *Principal, _ map[ids.UUID]hold) []string {
+		var out []string
+		switch e.o.Protection["row_level_security"] {
+		case "enabled":
+			out = append(out, "only the rows that the row filter allows, which may be none")
+		case "unknown":
+			out = append(out, "whether a row filter hides rows is unknown")
+		}
+		if d := e.o.Protection["deny_policy"]; d != "" {
+			out = append(out, "a deny policy may remove this right: "+d)
+		}
+		if e.o.Protection["workspace_binding"] == "isolated" && p.Kind != "external" {
+			out = append(out, "only from the workspaces that the catalog is bound to")
+		}
+		return out
+	},
+	needs: func(o *Object, action string) []need {
+		if o.Kind == "account" || o.Kind == "database" || o.Kind == "schema" || action == "admin" {
+			return nil
+		}
+		var out []need
+		var above []*Object
+		// The nearest container comes first, so what is above is gathered from
+		// the top down.
+		for i := len(o.Within) - 1; i >= 0; i-- {
+			c := o.Within[i]
+			switch c.Kind {
+			case "database":
+				out = append(out, need{what: "USE CATALOG on " + c.Name, on: c, ok: func(g *Grant) bool {
+					return g.Native == "USE_CATALOG" || g.Native == "ALL_PRIVILEGES" || g.Native == "OWNER"
+				}})
+				above = append(above, c)
+			case "schema":
+				out = append(out, need{what: "USE SCHEMA on " + c.Name, on: c, also: slices.Clone(above), ok: func(g *Grant) bool {
+					return g.Native == "USE_SCHEMA" || g.Native == "ALL_PRIVILEGES" || g.Native == "OWNER_USE" || g.Native == "OWNER" && g.Attributes["level"] == "schema"
+				}})
+			}
+		}
+		return out
+	},
+	missing: "IAM and cloud storage permissions, path access to the files of external tables, the functions of row filters, column masks and attribute-based policies, and what recipients of a share pass on are not evaluated.",
 }

@@ -44,8 +44,14 @@ type fake struct {
 	// users: what each database user can see
 	users map[string]*user
 
-	denied   map[string]bool // a text that a statement contains
-	quiet    bool            // the policy views give others no rows and no error
+	denied map[string]bool // a text that a statement contains
+	quiet  bool            // the policy views give others no rows and no error
+	// HAS_TABLE_PRIVILEGE: what the warehouse knows that differs from the
+	// views, as "user table" -> answer
+	truth    map[string]bool
+	noHas    bool // the function refuses
+	asked    int
+	hasUsers []string // whom HAS_TABLE_PRIVILEGE was asked about
 	throttle int
 	slow     int // DescribeStatement answers STARTED this many times
 	pageSize int
@@ -393,6 +399,27 @@ func (f *fake) answer(who string, u *user, sql string, params []string) ([]strin
 		}
 		return want, out, ""
 	}
+	if strings.HasPrefix(sql, "SELECT HAS_TABLE_PRIVILEGE(") {
+		if f.noHas {
+			return nil, nil, "ERROR: function is not supported on user tables secret-name-in-message"
+		}
+		cols := selected(sql)
+		if len(cols)*2 != len(params) || strings.Count(sql, "HAS_TABLE_PRIVILEGE(:p") != len(cols) {
+			f.problems = append(f.problems, sql)
+		}
+		answers := rec{}
+		for i, c := range cols {
+			f.asked++
+			user, table := params[2*i], params[2*i+1]
+			f.hasUsers = append(f.hasUsers, user)
+			has, set := f.truth[user+" "+table]
+			if !set {
+				has = f.holds(user, names(table))
+			}
+			answers[c] = strconv.FormatBool(has)
+		}
+		return cols, project(cols, []rec{answers}), ""
+	}
 	if view, found := strings.CutPrefix(sql, "SELECT 1 AS x FROM "); found {
 		view = strings.TrimSuffix(view, " LIMIT 1")
 		return []string{"x"}, project([]string{"x"}, []rec{{"x": "1"}}), map[bool]string{true: denied}[f.denied[view]]
@@ -482,4 +509,53 @@ func (f *fake) change(view, verb string, match func(rec) bool, made rec) {
 		return
 	}
 	f.views[view] = append(f.views[view], made)
+}
+
+// holds answers as the warehouse would from all its grants: SELECT on the
+// table, on the tables of its schema, or ownership, through groups, roles and
+// PUBLIC.
+func (f *fake) holds(user string, table []string) bool {
+	held := map[string]bool{"user " + user: true, "public public": true}
+	uid := ""
+	for _, u := range f.views[qUsers] {
+		if u["usename"] == user {
+			uid = u["usesysid"]
+			if u["usesuper"] == "t" || u["usesuper"] == "true" {
+				return true
+			}
+		}
+	}
+	for _, g := range f.views[qGroups] {
+		if slices.Contains(strings.Split(strings.Trim(g["grolist"], "{}"), ","), uid) {
+			held["group "+g["groname"]] = true
+		}
+	}
+	for _, g := range f.views[qUserGrants] {
+		if g["user_name"] == user {
+			held["role "+g["role_name"]] = true
+		}
+	}
+	for range f.views[qRoleParents] {
+		for _, g := range f.views[qRoleParents] {
+			if held["role "+g["role_name"]] {
+				held["role "+g["granted_role_name"]] = true
+			}
+		}
+	}
+	for _, c := range f.classes[table[0]] {
+		if c["relname"] == table[1] && c["relowner"] == uid {
+			return true
+		}
+	}
+	for _, g := range f.views[qRelationPriv] {
+		if g["namespace_name"] == table[0] && g["relation_name"] == table[1] && g["privilege_type"] == "SELECT" && held[g["identity_type"]+" "+g["identity_name"]] {
+			return true
+		}
+	}
+	for _, g := range f.views[qSchemaPriv] {
+		if g["namespace_name"] == table[0] && g["privilege_type"] == "SELECT" && g["privilege_scope"] == "TABLES" && held[g["identity_type"]+" "+g["identity_name"]] {
+			return true
+		}
+	}
+	return false
 }

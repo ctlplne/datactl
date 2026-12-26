@@ -99,6 +99,7 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
 | `googleworkspace` | `oauth2.googleapis.com`, `www.googleapis.com`, `admin.googleapis.com`, `gmail.googleapis.com` when mail is read, `drivelabels.googleapis.com` with labels, the STS and IAM Credentials hosts with federation. See [the source page](../operators/sources/googleworkspace.md) |
 | `bigquery` | `bigquery.googleapis.com`, `cloudresourcemanager.googleapis.com`, `iam.googleapis.com`, `analyticshub.googleapis.com` when listings are read, and Google's token hosts or the metadata server. See [the source page](../operators/sources/bigquery.md) |
+| `databricks` | The host of the configured workspace only. See [the source page](../operators/sources/databricks.md) |
 | `redshift` | With the Data API: `redshift-data.<region>.amazonaws.com`, STS with `assume_role`, 169.254.169.254 with `instance_role`. With the PostgreSQL protocol: the configured host. See [the source page](../operators/sources/redshift.md) |
 | `snowflake` | The account host below `snowflakecomputing.com` or `snowflakecomputing.cn`: statements and, with OAuth, the token request. See [the source page](../operators/sources/snowflake.md) |
 
@@ -238,6 +239,7 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/mysql` | Source reads |
 | `internal/connector/postgres` | Source reads and reviewed changes |
 | `internal/connector/redis` | Source reads |
+| `internal/connector/databricks` | Source reads and reviewed revocations |
 | `internal/connector/redshift` | Source reads and reviewed revocations |
 | `internal/connector/s3` | Source reads and account reads |
 | `internal/connector/snowflake` | Source reads, token requests and reviewed revocations |

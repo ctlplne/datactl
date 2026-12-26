@@ -24,6 +24,7 @@ const (
 	FeedSnowflake     = "snowflake_access_history"
 	FeedBigQuery      = "bigquery_jobs"
 	FeedRedshift      = "redshift_queries"
+	FeedDatabricks    = "databricks_audit"
 )
 
 // origin says how a feed gets its records.
@@ -58,6 +59,7 @@ var kinds = map[string]feedKind{
 	FeedSnowflake:     {source: "snowflake", origin: fromEvents, quiet: 24 * time.Hour, overlap: 3 * time.Hour, limits: "ACCESS_HISTORY needs Enterprise Edition and is up to 3 hours late. Reads are seen, writes are not, and no address or client is known."},
 	FeedBigQuery:      {source: "bigquery", origin: fromEvents, quiet: 24 * time.Hour, overlap: 2 * time.Hour, limits: "The job history of one project and region. Queries of other projects, reads without a query and answers from the cache are not seen."},
 	FeedRedshift:      {source: "redshift", origin: fromEvents, quiet: 24 * time.Hour, overlap: time.Hour, limits: "Table scans of one database as SYS_QUERY_DETAIL keeps them, for as long as the warehouse keeps them. Writes are not seen. The user that reads needs unrestricted access to see the queries of others."},
+	FeedDatabricks:    {source: "databricks", origin: fromEvents, quiet: 24 * time.Hour, overlap: 6 * time.Hour, limits: "Reads of tables as system.access.table_lineage records them, which is only part of what reads, and downloads of volume files from system.access.audit. Writes are not seen, and how late a row appears is not documented."},
 	FeedStatements:    {source: "postgres", origin: fromConnector, quiet: 24 * time.Hour, limits: "Counters per role and database: no time of a statement, no table, no address. They are no evidence of who read an object."},
 	FeedMySQLJSON:     {source: "mysql", origin: fromFolder, framing: frameJSON, pattern: "*.log*", quiet: 24 * time.Hour, limits: "Only what the audit filter of the server records is seen."},
 	FeedMariaDB:       {source: "mysql", origin: fromFolder, framing: frameLines, pattern: "*.log*", quiet: 24 * time.Hour, limits: "Only the events that server_audit_events names are seen; long statements are cut by the plugin."},

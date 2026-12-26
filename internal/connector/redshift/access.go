@@ -2,6 +2,7 @@ package redshift
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,7 +80,16 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 	if err != nil {
 		return err
 	}
-	c := &collector{s: s, emit: emit, seen: map[string]bool{}, tables: map[string]string{}, schemas: map[string]string{}, kinds: map[string]string{}}
+	// Facts are held back until the warehouse was asked whether it agrees with
+	// what the views show.
+	var held []connector.AccessFact
+	c := &collector{s: s, emit: func(f connector.AccessFact) error {
+		if len(held) >= maxRows {
+			return fmt.Errorf("%w: more than %d permission facts", connector.ErrIncomplete, maxRows)
+		}
+		held = append(held, f)
+		return nil
+	}, seen: map[string]bool{}, tables: map[string]string{}, schemas: map[string]string{}, kinds: map[string]string{}}
 	schemas, err := s.schemas(ctx, scope)
 	if err != nil {
 		return err
@@ -283,7 +293,27 @@ func (s *session) ReadAccess(ctx context.Context, scope connector.Scope, emit fu
 		return err
 	}
 	c.gaps(rt, schemas)
-	return c.err
+	if c.err != nil {
+		return c.err
+	}
+	// A superuser sees every grant, and there is nothing to compare.
+	if !rt.superuser && rt.relations {
+		v, err := s.verify(ctx, r, c, held)
+		if err != nil {
+			return err
+		}
+		v.mark(held)
+		c.gapsOfVerification(rt, schemas, v)
+		if c.err != nil {
+			return c.err
+		}
+	}
+	for _, f := range held {
+		if err := emit(f); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // gaps says where grants may exist that the user could not see, and which

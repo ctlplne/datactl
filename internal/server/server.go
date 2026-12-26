@@ -32,6 +32,7 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/azureblob"
 	"github.com/ctlplne/datactl/internal/connector/azuresubscription"
 	"github.com/ctlplne/datactl/internal/connector/bigquery"
+	"github.com/ctlplne/datactl/internal/connector/databricks"
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/gcpproject"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
@@ -103,6 +104,7 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	snowflake.Register()
 	bigquery.Register()
 	redshift.Register()
+	databricks.Register()
 })
 
 // App is the assembled product.

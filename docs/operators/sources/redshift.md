@@ -55,6 +55,16 @@ No step needs `sys:secadmin` or a superuser. Without the last two statements the
 
 For the IAM identity: `redshift-data:ExecuteStatement`, `DescribeStatement`, `GetStatementResult`, `CancelStatement`, and `redshift:GetClusterCredentials` for the database user (cluster) or `redshift-serverless:GetCredentials` (workgroup), or `secretsmanager:GetSecretValue` on the secret.
 
+### datactl asks the warehouse whether the views agree
+
+Two pages of the Amazon documentation disagree on whether `SYSLOG ACCESS UNRESTRICTED` shows the grants of others on tables. So unless the user that reads grants is a superuser, each reading of permissions asks `HAS_TABLE_PRIVILEGE` about up to 200 pairs of a user and a table, the same pairs each time, in up to four statements.
+
+- The warehouse allows a read that the views do not show: the views hide grants. Every schema gets a gap that names one such pair and says that a right to see every grant is missing, and `Check` lists it as missing. `Check` gives the comparison 60 seconds; when that is not enough it says so, and the next scan finishes it.
+- The views show a read that the warehouse denies: this is noted on the user as a sign of a defect. It changes no answer.
+- The function cannot be asked: the views are unproven, and every schema gets a gap that says so.
+
+Agreement on a sample is evidence, not proof.
+
 ### Row-level security and masking
 
 Only `sys:secadmin` or a superuser can read which policies are attached. Without that, row-level security and masking are **unknown**, never "none", and no table is reported as completely read. To know them, set up a second user that only reads:
@@ -112,7 +122,7 @@ A scan sends about six catalogue queries for each schema, one query for the colu
 
 ## Limits
 
-Only a real warehouse can show: whether `ACCESS SYSTEM TABLE` and `SYSLOG ACCESS UNRESTRICTED` open every grant view (two pages of the documentation disagree about the second); how `SVV_ATTACHED_MASKING_POLICY` writes its column lists; the columns of `SVV_DATASHARE_OBJECTS`, `SVV_DATASHARE_CONSUMERS`, `SVV_TABLE_INFO` and `PG_GET_LATE_BINDING_VIEW_COLS`, which were written without their page; the form of `table_name` in `SYS_QUERY_DETAIL`; and the error texts by which refusals are told apart.
+Only a real warehouse can show: whether `ACCESS SYSTEM TABLE` and `SYSLOG ACCESS UNRESTRICTED` open every grant view (two pages of the documentation disagree about the second; the comparison above shows a disagreement on a sample, on each installation); how `HAS_TABLE_PRIVILEGE` answers for another user through roles, and whether it takes a bound table name; how `SVV_ATTACHED_MASKING_POLICY` writes its column lists; the columns of `SVV_DATASHARE_OBJECTS`, `SVV_DATASHARE_CONSUMERS`, `SVV_TABLE_INFO` and `PG_GET_LATE_BINDING_VIEW_COLS`, which were written without their page; the form of `table_name` in `SYS_QUERY_DETAIL`; and the error texts by which refusals are told apart.
 
 ## Removing access
 

@@ -23,7 +23,9 @@ type shape struct {
 	// down reports whether a grant on a container reaches the object.
 	down map[string]string // attributes of such a grant; nil when none does
 	// needs are the words of the rights needed on every container.
-	needs                 []string
+	needs []string
+	// inherited: a needed right counts on the containers above as well.
+	inherited             bool
 	steps, denies         bool
 	memberConditions      bool // the connector's conditions on memberships restrict
 	objectGrantConditions bool // a condition on a grant on the object restricts
@@ -52,6 +54,7 @@ var shapes = map[string]shape{
 	"redshift":   {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE"}, memberConditions: true, objectGrantConditions: true},
 	"bigquery":   {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"snowflake":  {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE", "USAGE"}, steps: true, memberConditions: true, objectGrantConditions: true},
+	"databricks": {down: map[string]string{"scope": "tree"}, needs: []string{"USE_SCHEMA", "USE_CATALOG"}, inherited: true, memberConditions: true, objectGrantConditions: true},
 	// What MySQL and PostgreSQL write on a membership describes it and does not
 	// restrict it. What PostgreSQL writes on a grant on a table is the text of
 	// its row policies, which limits rows and is tested with the connector.
@@ -99,6 +102,10 @@ func randomAccount(r *rand.Rand, s shape) account {
 			if level > 0 && len(s.needs) >= level && r.IntN(2) == 0 {
 				a.rights = append(a.rights, right{holder: holder, level: level, native: s.needs[level-1], conditional: r.IntN(3) == 0})
 			}
+			// The right of a schema, granted on the database.
+			if s.inherited && level == 2 && r.IntN(4) == 0 {
+				a.rights = append(a.rights, right{holder: holder, level: level, native: s.needs[0], conditional: r.IntN(3) == 0})
+			}
 		}
 	}
 	return a
@@ -134,7 +141,7 @@ func (a account) answer(s shape) string {
 	data := func(g right) bool { return g.native == "SELECT" && !g.deny }
 	usage := func(certain bool) bool {
 		for i, word := range s.needs {
-			if !a.has(certain, func(g right) bool { return g.level == i+1 && g.native == word }) {
+			if !a.has(certain, func(g right) bool { return g.native == word && (g.level == i+1 || s.inherited && g.level > i+1) }) {
 				return false
 			}
 		}

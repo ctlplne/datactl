@@ -231,6 +231,9 @@ func TestSettingsAreValidatedEndpointsExactAndScansOnlyRead(t *testing.T) {
 	if err := s.ReadAccess(context.Background(), connector.Scope{}, func(connector.AccessFact) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
+	if f.asked == 0 {
+		t.Error("the views were never compared with the warehouse")
+	}
 	for _, sql := range f.statements() {
 		if !strings.HasPrefix(sql, "SELECT ") {
 			t.Errorf("a scan sent %s", sql)

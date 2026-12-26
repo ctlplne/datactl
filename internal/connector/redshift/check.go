@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ctlplne/datactl/internal/connector"
 )
@@ -55,6 +56,11 @@ func (s *session) Check(ctx context.Context) (connector.CheckReport, error) {
 	}
 	if !rt.policies {
 		rep.Missing = append(rep.Missing, "permissions: row-level security and masking are unknown; reading them takes sys:secadmin, which belongs to a second user (grant_reader)")
+	}
+	if !rt.superuser && rt.relations {
+		if err := s.checkViews(ctx, &rep); err != nil {
+			return rep, err
+		}
 	}
 	own, err := s.rightsOf(ctx, s.scan)
 	if err != nil {
@@ -134,4 +140,35 @@ func (s *session) probeSample(ctx context.Context, rep *connector.CheckReport) (
 		rep.Missing = append(rep.Missing, "sample: no table could be read (USAGE on the schema, SELECT on the table)")
 	}
 	return "", nil
+}
+
+// checkTime bounds the comparison within Check, which a person waits for.
+var checkTime = 60 * time.Second
+
+// checkViews reads the permissions once, which compares a sample of them with
+// HAS_TABLE_PRIVILEGE, and reports what the comparison found.
+func (s *session) checkViews(parent context.Context, rep *connector.CheckReport) error {
+	ctx, cancel := context.WithTimeout(parent, checkTime)
+	defer cancel()
+	seen := map[string]bool{}
+	err := s.ReadAccess(ctx, connector.Scope{}, func(f connector.AccessFact) error {
+		switch {
+		case f.Gap != nil && (strings.HasPrefix(f.Gap.Reason, hiddenGrants) || strings.HasPrefix(f.Gap.Reason, unverified)):
+			if !seen[f.Gap.Reason] {
+				rep.Missing = append(rep.Missing, "permissions: "+f.Gap.Reason)
+			}
+			seen[f.Gap.Reason] = true
+		case f.Principal != nil && f.Principal.Attributes["warehouse_disagrees"] != "":
+			rep.Warnings = append(rep.Warnings, "user "+f.Principal.Name+": "+f.Principal.Attributes["warehouse_disagrees"])
+		}
+		return nil
+	})
+	if err != nil && ctx.Err() != nil && parent.Err() == nil {
+		rep.Warnings = append(rep.Warnings, "the comparison of the grant views with HAS_TABLE_PRIVILEGE did not finish within "+checkTime.String()+"; the next scan finishes it")
+		return nil
+	}
+	if err != nil && !errors.Is(err, connector.ErrIncomplete) && !errors.Is(err, connector.ErrDenied) {
+		return err
+	}
+	return nil
 }

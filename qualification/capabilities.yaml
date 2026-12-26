@@ -1236,6 +1236,53 @@ capabilities:
         kind: stand_in
         run: ci-51848666424
     unproven: "Never run against Google Cloud."
+  - id: sources.databricks
+    title: "Discover a Unity Catalog metastore, sample rows and files and tell who can read them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Databricks workspace with Unity Catalog"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/databricks.md]
+    proof:
+      - test: internal/connector/databricks.TestDiscoverListsWhatThereIsAndGoesOnFromACursor
+        asserts: "catalogue, volumes, shares, the legacy metastore as unsupported, paging and resume"
+        kind: stand_in
+      - test: internal/connector/databricks.TestReadersAgreeWithASecondEvaluatorOnRandomGrants
+        asserts: "the product evaluator agrees with a second one on who can read a table"
+        kind: stand_in
+      - test: internal/connector/databricks.TestAScanStoresFindingsExplainsAReaderAndTakesTheHistory
+        asserts: "in the product, a scan stores findings and grants, a reader is explained and the history reaches the timeline"
+        kind: stand_in
+    unproven: "Never run against Databricks. The REST API, SQL Statement Execution and system tables are stand-ins written from the reference pages."
+    support:
+      group: "source"
+      name: "Databricks Unity Catalog"
+      tried: "A stand-in written here. Never a workspace."
+      works: "Discovery, sampling, access facts with gaps, activity and changes against the stand-in."
+      partial: "Attribute-based policies, group members and Delta Sharing listings follow assumptions that the reference pages do not settle."
+      missing: "A real workspace. The legacy Hive metastore, path access to storage, cloud IAM, policy logic and a scan of changes."
+  - id: sources.databricks.changes
+    title: "Revoke one Unity Catalog privilege or share recipient after review, and grant it again"
+    section: "12"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Databricks workspace with Unity Catalog"
+    surfaces:
+      docs: [docs/operators/sources/databricks.md]
+    proof:
+      - test: internal/connector/databricks.TestOnePrivilegeIsRevokedSeenGoneAndGivenBack
+        asserts: "one privilege is revoked with an identity of its own, drift is refused, and it is granted again"
+        kind: stand_in
+      - test: internal/connector/databricks.TestOneRecipientIsRemovedFromOneShare
+        asserts: "one recipient leaves one share and is added again"
+        kind: stand_in
+    unproven: "Never run against Databricks."
   - id: sources.redshift
     title: "Discover a Redshift database, sample rows and tell who can read it"
     section: "6"

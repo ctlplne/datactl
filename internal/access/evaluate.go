@@ -321,9 +321,11 @@ func (e *Evaluator) holds(n need, held map[ids.UUID]hold) (missing, later bool) 
 			missing, later = false, !direct
 		}
 	}
-	for _, g := range e.grants[n.on.ID] {
-		if n.ok(g) {
-			consider(g)
+	for _, o := range append([]*Object{n.on}, n.also...) {
+		for _, g := range e.grants[o.ID] {
+			if n.ok(g) {
+				consider(g)
+			}
 		}
 	}
 	// Rights over everything in the database include its schemas.

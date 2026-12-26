@@ -2,6 +2,7 @@ package redshift
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -296,5 +297,133 @@ func TestOwnersColumnsDefaultsSharesAndGapsWithTheStatementThatOpensThem(t *test
 		if p.Kind == "role" && p.Attributes["members"] != connector.MembersUnknown {
 			t.Errorf("a role whose holders cannot be seen: %+v", p)
 		}
+	}
+}
+
+func TestTheWarehouseIsAskedWhetherTheViewsShowEveryGrant(t *testing.T) {
+	f := newFake(t)
+	estate(f)
+	got := readFacts(t, f.session(nil))
+	if len(got.gaps) != 0 || f.asked == 0 || f.asked > verifyPairs {
+		t.Fatalf("a warehouse that agrees: %d asked, gaps %+v", f.asked, got.gaps)
+	}
+	asked := f.statements()
+	for _, who := range f.hasUsers {
+		if who == "admin" {
+			t.Fatal("a superuser is asked about, which proves nothing")
+		}
+	}
+	// The same pairs are asked about again, in whatever order users arrive.
+	slices.Reverse(f.views[qUsers])
+	readFacts(t, f.session(nil))
+	var first, second []string
+	for i, sql := range f.statements() {
+		if strings.HasPrefix(sql, "SELECT HAS_TABLE_PRIVILEGE(") {
+			if i < len(asked) {
+				first = append(first, sql)
+			} else {
+				second = append(second, sql)
+			}
+		}
+	}
+	if !slices.Equal(first, second) {
+		t.Error("the sample changes between readings")
+	}
+	// The warehouse lets ben read a table that no view shows.
+	f.truth = map[string]bool{"ben " + qualified("public", "orders"): true}
+	got = readFacts(t, f.session(nil))
+	var hidden []string
+	for _, g := range got.gaps {
+		if strings.HasPrefix(g.Reason, hiddenGrants) {
+			hidden = append(hidden, g.Object)
+			if !strings.Contains(g.Reason, `"ben" on "public"."orders"`) || !strings.Contains(g.Reason, `lacks a right to see every grant`) {
+				t.Errorf("reason %q", g.Reason)
+			}
+			for _, never := range []string{"CREATEUSER", "superuser"} {
+				if strings.Contains(g.Reason, never) {
+					t.Errorf("the reason recommends %s: %q", never, g.Reason)
+				}
+			}
+		}
+	}
+	if len(hidden) != 3 {
+		t.Errorf("every schema has a gap: %v", hidden)
+	}
+	rep, err := f.session(nil).Check(context.Background())
+	if err != nil || !strings.Contains(strings.Join(rep.Missing, "\n"), hiddenGrants) {
+		t.Errorf("check: %+v %v", rep.Missing, err)
+	}
+	// The other way round is a sign of a defect and changes no answer.
+	f.truth = map[string]bool{"ana " + qualified("public", "orders"): false}
+	got = readFacts(t, f.session(nil))
+	ana := got.principals["redshift://analytics/user/ana"]
+	if len(got.gaps) != 0 || ana.Attributes["warehouse_disagrees"] == "" {
+		t.Errorf("gaps %+v, ana %+v", got.gaps, ana.Attributes)
+	}
+	if s := states(t, got, "redshift://analytics/table/dev/500", "redshift://analytics/schema/dev/public")["redshift://analytics/user/ana"]; s != access.Allowed {
+		t.Errorf("the answer changed: %s", s)
+	}
+	// A function that cannot answer leaves the views unproven.
+	f.truth, f.noHas = nil, true
+	got = readFacts(t, f.session(nil))
+	if len(got.gaps) != 3 || !strings.Contains(got.gaps[0].Reason, unverified) || strings.Contains(got.gaps[0].Reason, "secret-name") {
+		t.Errorf("%+v", got.gaps)
+	}
+	// A superuser sees everything and is not asked about.
+	f.noHas, f.asked = false, 0
+	f.users["datactl_scan"] = &user{superuser: true}
+	readFacts(t, f.session(nil))
+	if f.asked != 0 {
+		t.Errorf("%d questions for a superuser", f.asked)
+	}
+}
+
+func TestCheckGivesTheComparisonABoundedTime(t *testing.T) {
+	f := newFake(t)
+	estate(f)
+	s := f.session(nil)
+	old := checkTime
+	checkTime = time.Nanosecond
+	t.Cleanup(func() { checkTime = old })
+	rep, err := s.Check(context.Background())
+	if err != nil || !strings.Contains(strings.Join(rep.Warnings, "\n"), "the next scan finishes it") {
+		t.Errorf("%v %+v", err, rep)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.Check(ctx); err == nil {
+		t.Error("a check that was called off succeeded")
+	}
+}
+
+func TestTheSampleSpreadsOverSchemasAndUsers(t *testing.T) {
+	var users []pair
+	for i := range 30 {
+		users = append(users, pair{userID: fmt.Sprint("u", i)})
+	}
+	tables := map[string][]pair{}
+	for _, schema := range []string{"a", "b", "c"} {
+		for i := range 1000 {
+			tables[schema] = append(tables[schema], pair{schema: schema, tabID: fmt.Sprint(schema, i)})
+		}
+	}
+	got := sample(users, tables)
+	seen, perSchema, perUser := map[string]bool{}, map[string]int{}, map[string]int{}
+	for _, p := range got {
+		seen[p.userID+" "+p.tabID] = true
+		perSchema[p.schema]++
+		perUser[p.userID]++
+	}
+	if len(got) != verifyPairs || len(seen) != verifyPairs || perSchema["a"] < 60 || perSchema["c"] < 60 || len(perUser) != 30 {
+		t.Errorf("%d pairs, %d distinct, schemas %v, %d users", len(got), len(seen), perSchema, len(perUser))
+	}
+	// Few tables: each user is asked about each, and no pair twice.
+	few := sample(users[:3], map[string][]pair{"a": tables["a"][:2]})
+	distinct := map[string]bool{}
+	for _, p := range few {
+		distinct[p.userID+" "+p.tabID] = true
+	}
+	if len(few) != 6 || len(distinct) != 6 {
+		t.Errorf("%d pairs, %d distinct", len(few), len(distinct))
 	}
 }
