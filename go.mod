@@ -11,6 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/backup v1.74.3
 	github.com/aws/aws-sdk-go-v2/service/bedrockagent v1.73.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.3
+	github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.50.3
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0
 	github.com/aws/aws-sdk-go-v2/service/efs v1.55.3
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.68.3
@@ -42,6 +43,9 @@ require (
 	github.com/google/rpmpack v0.7.1
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/twmb/franz-go v1.22.2
+	github.com/twmb/franz-go/pkg/kfake v0.0.0-20260515175617-8268a5d078c0
+	github.com/twmb/franz-go/pkg/kmsg v1.15.0
 	go.mongodb.org/mongo-driver/v2 v2.11.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0

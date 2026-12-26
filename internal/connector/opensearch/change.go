@@ -195,6 +195,9 @@ func (c *changer) Inspect(ctx context.Context, raw string) (connector.Target, er
 		out.Statement = fmt.Sprintf("PUT /_security/role/%s without the privilege %s", t.Role, t.Priv)
 		out.Undo = fmt.Sprintf("PUT /_security/role/%s with the privilege %s", t.Role, t.Priv)
 	}
+	// Neither product has a condition on a write of a security document, so the
+	// person who approves is told what that means.
+	out.Text += ". An edit of this document by somebody else made in the same second as the change would be lost"
 	return out, nil
 }
 
@@ -218,6 +221,11 @@ func (c *changer) write(ctx context.Context, t target, d document, present bool)
 		err = c.s.c.do(ctx, http.MethodPut, "/_security/role/"+url.PathEscape(t.Role), nil, d.raw, nil)
 	}
 	if err == nil {
+		// Look again: the answer of the write alone does not show what is there.
+		after, err := c.read(ctx, t)
+		if err != nil || after.holds != present {
+			return fmt.Errorf("%w: the document does not show the change", connector.ErrUncertain)
+		}
 		return nil
 	}
 	var e *apiError

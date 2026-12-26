@@ -47,6 +47,7 @@ type fakeCluster struct {
 	secured  bool
 	anonRole []string // roles of a request without a credential; nil refuses it
 	proxy    bool     // something in front refuses requests without a credential
+	drop     bool     // writes are answered and not kept
 
 	indices []*fakeIndex
 	streams map[string][]string // data stream to backing indices
@@ -287,6 +288,9 @@ func (f *fakeCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPatch {
 			if user != "datactl_change" {
 				f.t.Errorf("%s by %s", request, user)
+			}
+			if f.drop {
+				ops = nil
 			}
 			for _, op := range ops {
 				if op["op"] != "replace" {

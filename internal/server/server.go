@@ -33,12 +33,14 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/azuresubscription"
 	"github.com/ctlplne/datactl/internal/connector/bigquery"
 	"github.com/ctlplne/datactl/internal/connector/databricks"
+	"github.com/ctlplne/datactl/internal/connector/dynamodb"
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/gcpproject"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
 	"github.com/ctlplne/datactl/internal/connector/github"
 	"github.com/ctlplne/datactl/internal/connector/gitlab"
 	"github.com/ctlplne/datactl/internal/connector/googleworkspace"
+	"github.com/ctlplne/datactl/internal/connector/kafka"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
 	"github.com/ctlplne/datactl/internal/connector/microsoft365"
 	"github.com/ctlplne/datactl/internal/connector/mongodb"
@@ -92,6 +94,8 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	mysql.Register()
 	opensearch.Register()
 	redis.Register()
+	dynamodb.Register()
+	kafka.Register()
 	s3.Register()
 	awsaccount.Register()
 	azureblob.Register()

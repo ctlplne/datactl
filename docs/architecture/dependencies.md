@@ -7,6 +7,9 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | Module | Licence | Used for |
 |---|---|---|
 | `github.com/jackc/pgx/v5` | MIT | PostgreSQL driver and pool, also used by the PostgreSQL connector. The standard library has no driver. |
+| `github.com/twmb/franz-go` | BSD-3-Clause | The Kafka source. The Kafka protocol has some seventy requests with versions of their own, record batches, four compressions and SASL; writing that is a project of its own. Pure Go, maintained. No consumer group is used and client telemetry is turned off. |
+| `github.com/twmb/franz-go/pkg/kmsg` | BSD-3-Clause | The request and answer types of the Kafka protocol, a module of its own beside franz-go. |
+| `github.com/twmb/franz-go/pkg/kfake` | BSD-3-Clause | Tests only: the in-memory broker that stands in for Kafka, with SASL and ACLs. It is in no product binary. |
 | `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Policy documents, configuration, ledgers and YAML files in scanned sources. The standard library has no YAML parser. |
 | `github.com/danielgtaylor/huma/v2` | MIT | Typed API operations, request validation and the generated OpenAPI document. Keeps the published contract equal to the code. |
 | `golang.org/x/crypto` | BSD-3-Clause | Argon2id and scrypt through `internal/crypto`. Not in the standard library. |
@@ -15,7 +18,7 @@ Runtime dependencies of the product binaries. Each entry states why the standard
 | `golang.org/x/text` | BSD-3-Clause | Decoding of legacy character sets and Unicode normalisation in scanned documents. |
 | `golang.org/x/sys` | BSD-3-Clause | Sandbox of the document parser (Landlock, seccomp, resource limits) and the file system connector (`openat`, `statx`, extended attributes, macOS ACLs). |
 | `github.com/aws/aws-sdk-go-v2/...` | Apache-2.0 | The S3 connector: request signing, retries, the S3 protocol, role assumption and policy simulation. The Redshift connector: the Data API client (`service/redshiftdata`), signing and role assumption. Writing the signing and protocol code ourselves would be larger and riskier. |
-| `github.com/aws/aws-sdk-go-v2/service/{organizations,ec2,rds,redshift,dynamodb,opensearch,elasticache,memorydb,efs,fsx,sqs,sns,kinesis,kafka,secretsmanager,bedrockagent,sagemaker,redshiftserverless,opensearchserverless,backup}` | Apache-2.0 | Cloud account discovery for AWS. These services speak five wire protocols (Query, EC2 Query, JSON, REST JSON and Smithy RPC v2 with CBOR). The modules are generated from the AWS service models, so that request and answer names are the vendor's own. The default credential chain is not used. |
+| `github.com/aws/aws-sdk-go-v2/service/{organizations,ec2,rds,redshift,dynamodb,opensearch,elasticache,memorydb,efs,fsx,sqs,sns,kinesis,kafka,secretsmanager,bedrockagent,sagemaker,redshiftserverless,opensearchserverless,backup,dynamodbstreams}` | Apache-2.0 | Cloud account discovery for AWS, and the DynamoDB source (items and streams). These services speak five wire protocols (Query, EC2 Query, JSON, REST JSON and Smithy RPC v2 with CBOR). The modules are generated from the AWS service models, so that request and answer names are the vendor's own. The default credential chain is not used. |
 | `github.com/go-ldap/ldap/v3` | MIT | The directory connector: encoding of searches and paging. The connector opens every connection itself through `internal/netx` and hands it over. The standard library has no LDAP client. |
 | `github.com/go-asn1-ber/asn1-ber` | MIT | The encoding below LDAP, used directly for server controls that go-ldap does not know. |
 | `github.com/go-sql-driver/mysql` | MPL-2.0 | The MySQL and MariaDB connector. The standard library has no driver. Used unmodified. |

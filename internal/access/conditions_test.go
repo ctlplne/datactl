@@ -32,6 +32,8 @@ type shape struct {
 }
 
 var shapes = map[string]shape{
+	"kafka":           {down: map[string]string{}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
+	"dynamodb":        {down: map[string]string{"store_types": "bucket database"}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
 	"opensearch":      {down: map[string]string{}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},
 	"okta":            {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"redis":           {down: map[string]string{}, steps: true, denies: true, memberConditions: true, objectGrantConditions: true},

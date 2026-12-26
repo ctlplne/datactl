@@ -83,6 +83,8 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | Kind | Hosts |
 |---|---|
 | `postgres`, `mysql`, `mariadb`, `redis`, `valkey` | The configured server or servers |
+| `kafka` | The configured brokers and, when one is set, the schema registry |
+| `dynamodb` | The AWS hosts of DynamoDB, its streams and the token service in the configured regions, and IAM |
 | `opensearch` | The configured hosts of an OpenSearch or Elasticsearch cluster. The cluster is not asked for its nodes |
 | `mongodb` | The configured hosts. With a DNS seed list, the SRV and TXT records are looked up with the host's resolver, and only targets in the same parent domain are allowed |
 | `ldap`, `active_directory` | The configured servers. A referral is followed only to a configured target |
@@ -241,6 +243,8 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/mongodb` | Source reads and DNS lookups |
 | `internal/connector/mysql` | Source reads |
 | `internal/connector/postgres` | Source reads and reviewed changes |
+| `internal/connector/kafka` | Source reads and reviewed changes |
+| `internal/connector/dynamodb` | Source reads and reviewed changes |
 | `internal/connector/opensearch` | Source reads and reviewed changes |
 | `internal/connector/redis` | Source reads |
 | `internal/connector/databricks` | Source reads and reviewed revocations |

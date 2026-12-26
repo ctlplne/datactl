@@ -844,6 +844,73 @@ capabilities:
       works: "Listing, sampled and complete reads, users, roles, role mappings, API keys, anonymous access, one reviewed change for each product."
       partial: "Users of outside realms are not listed. A full read cannot resume."
       missing: "A real Elasticsearch cluster. Snapshot contents. Roles kept in files."
+  - id: sources.dynamodb
+    title: "Discover DynamoDB tables, read items within a share of the capacity and read who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Amazon DynamoDB"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/dynamodb.md]
+    proof:
+      - test: internal/connector/dynamodb.TestTablesAreListedWithTheirCopiesAndColumns
+        asserts: "tables, indexes, streams, backups, exports and columns from a stand-in that checks signatures"
+        kind: stand_in
+      - test: internal/connector/dynamodb.TestItemsAreReadInBoundsAndWithinTheShareOfCapacity
+        asserts: "a repeatable sample, a full parallel scan and the spacing that the share of capacity asks for"
+        kind: stand_in
+      - test: internal/connector/dynamodb.TestAccessNeverUnderReportsAndNeverClaimsWhatIsNotAllowed
+        asserts: "random policies: answers against an evaluator written from the IAM documentation"
+        kind: stand_in
+      - test: internal/connector/dynamodb.TestAStatementIsRemovedOnlyAtTheReviewedRevisionAndCanBePutBack
+        asserts: "a change carries the reviewed revision and can be taken back"
+        kind: stand_in
+      - test: internal/connector/dynamodb.TestFromATableToFindingsAndAccess
+        asserts: "with PostgreSQL: scan, findings in items and access through the API"
+        kind: stand_in
+    unproven: "Never run against AWS."
+    support:
+      group: "source"
+      name: "Amazon DynamoDB"
+      tried: "Never against AWS. A stand-in written from the documentation and the AWS SDK."
+      works: "Listing, sampled and parallel reads within a capacity share, IAM and resource policy access, stream changes and one reviewed change, against the stand-in."
+      partial: "Binary values are not read. A full read cannot resume."
+      missing: "A real AWS account."
+  - id: sources.kafka
+    title: "Discover Kafka topics, sample records without a consumer group and read who can reach them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "Apache Kafka brokers"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/kafka.md]
+    proof:
+      - test: internal/connector/kafka.TestTopicsAreListedAndReadWithoutJoiningAGroup
+        asserts: "topics, JSON, text, Avro and Protobuf records, samples and resumed reads, and that no group is joined and no offset committed"
+        kind: stand_in
+      - test: internal/connector/kafka.TestAccessAgreesWithWhatTheBrokerAllows
+        asserts: "random ACLs: answers equal what the in-memory broker lets each user do"
+        kind: stand_in
+      - test: internal/connector/kafka.TestAnACLIsRemovedOnlyFromTheReviewedStateAndCanBePutBack
+        asserts: "one ACL is removed and put back"
+        kind: stand_in
+      - test: internal/connector/kafka.TestFromATopicToFindingsAndAccess
+        asserts: "with PostgreSQL: scan, findings in records and access through the API"
+        kind: stand_in
+    unproven: "The tests against a real broker in CI have not run with the pinned 4.0.0 image yet. Schema registries, OAUTHBEARER, mutual TLS and delegation tokens were never run against a real service."
+    support:
+      group: "source"
+      name: "Apache Kafka"
+      tried: "An in-memory broker. The tests against a real broker passed once by hand on an older Apache Kafka image."
+      works: "Listing, sampled and complete reads without a consumer group, ACLs, SASL users, super users, a cluster without an authorizer, one reviewed change."
+      partial: "Protobuf fields are named by number. Super users may have to be named in the settings."
+      missing: "Other authorizers. Activity."
   - id: sources.cloud.aws
     title: "Find every data store of an AWS account or organisation, say which are covered and which matter, and read who can reach them"
     section: "6"

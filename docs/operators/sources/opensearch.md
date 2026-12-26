@@ -68,7 +68,7 @@ Only from an audit log that is kept in an index. OpenSearch can write it there i
 | OpenSearch | Take one user or backend role out of one role mapping. | A role that may `GET` and `PATCH` the `rolesmapping` endpoint only. |
 | Elasticsearch | Take one index privilege out of one role of the native realm. The only privilege of an entry is not taken, because removing the entry would drop its query and field rules. | `manage_security`, which is as strong as an administrator. |
 
-Neither product gives a security document a version. datactl reads the document again just before the write and stops when it is not the reviewed one. An edit by somebody else between that read and the write is not detected.
+Neither product gives a security document a version, and there is no lock. datactl reads the document again just before the write, stops when it is not the reviewed one, and looks again after the write. An edit made in the same second as the change would be lost, and the text that the approver reads says so.
 
 ## Leaving
 

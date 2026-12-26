@@ -63,6 +63,8 @@ func always(e *Edge, _ *Object) (bool, bool, string) { return true, false, e.Con
 // ruleSets are the rules of each kind of source. A kind without an entry has
 // genericRules.
 var ruleSets = map[string]*rules{
+	"kafka":              &kafkaRules,
+	"dynamodb":           &dynamodbRules,
 	"opensearch":         &searchRules,
 	"okta":               &oktaRules,
 	"aws_account":        &awsAccountRules,
@@ -837,3 +839,15 @@ var searchRules = func() rules {
 	r.missing = "Users of LDAP, SAML and other outside realms are not listed, roles kept in files are not read, and rules on the network or at a proxy are not evaluated."
 	return r
 }()
+
+// Apache Kafka ----------------------------------------------------------------
+
+// ACLs add up and a denial wins. The connector has matched their resource
+// patterns against the topics, so a grant names what it is on.
+var kafkaRules = func() rules {
+	r := genericRules
+	r.missing = "Groups and roles of an authorizer other than the standard one, and rules on the network or at a proxy, are not evaluated."
+	return r
+}()
+
+var dynamodbRules = cloudRules("Service control policies, session policies, VPC endpoint policies and KMS key policies are not read, and permission boundaries are not evaluated, so a denial there may stop somebody who is listed.")

@@ -152,6 +152,16 @@ var kinds = map[string]defaults{
 		},
 		greet: greetOpenSearch,
 	},
+	// The listeners and users of a broker are set by the test, which has to
+	// know the port that clients will use before the broker starts.
+	"kafka": {
+		images: []string{"apache/kafka@sha256:3f7b939115cd4872e9cee9369d80bd69712fde55f9902f46d793f64848dedc75"},
+		port:   9092, prefix: "datactl-stream-",
+		env: func(string) map[string]string {
+			return map[string]string{"KAFKA_HEAP_OPTS": "-Xms256m -Xmx512m"}
+		},
+		greet: greetKafka,
+	},
 	"mariadb": {
 		images: []string{"mariadb:11.8", "mariadb:lts", "mariadb@sha256:345fa26d595e8c7fe298e0c4098ed400356f502458769c8902229b3437d6da2b"},
 		port:   3306, data: "/var/lib/mysql",
@@ -597,4 +607,16 @@ func greetOpenSearch(c net.Conn) bool {
 		return false
 	}
 	return string(b) == "HTTP/1.1 401"
+}
+
+// greetKafka asks which requests the broker knows, which it answers before any
+// sign-in.
+func greetKafka(c net.Conn) bool {
+	// Size 10, request 18 (ApiVersions) version 0, correlation 1, no client ID.
+	if _, err := c.Write([]byte{0, 0, 0, 10, 0, 18, 0, 0, 0, 0, 0, 1, 255, 255}); err != nil {
+		return false
+	}
+	b := make([]byte, 4)
+	_, err := io.ReadFull(c, b)
+	return err == nil
 }

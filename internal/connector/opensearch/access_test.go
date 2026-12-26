@@ -423,7 +423,7 @@ func TestTheReviewedChangesAreConditionalAndCanBeTakenBack(t *testing.T) {
 	}
 	ref := mappingRef("sales", "users", "ann")
 	before, err := c.Inspect(ctx, ref)
-	if err != nil || before.Applied || before.Version == "" {
+	if err != nil || before.Applied || before.Version == "" || !strings.Contains(before.Text, "made in the same second") {
 		t.Fatalf("%+v %v", before, err)
 	}
 	f.doc("rolesmapping", "sales", m{"users": []string{"ann", "bo", "cy"}})
@@ -437,6 +437,16 @@ func TestTheReviewedChangesAreConditionalAndCanBeTakenBack(t *testing.T) {
 	if err := c.Apply(ctx, ref, now); err != nil {
 		t.Fatal(err)
 	}
+	// A write that the cluster answers and does not keep is not reported done.
+	f.drop = true
+	other, err := c.Inspect(ctx, mappingRef("sales", "users", "bo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Apply(ctx, mappingRef("sales", "users", "bo"), other); !errors.Is(err, connector.ErrUncertain) {
+		t.Errorf("a write that was not kept: %v", err)
+	}
+	f.drop = false
 	users := func() []string { return strs(f.docs["rolesmapping"]["sales"].(m)["users"]) }
 	if !slices.Equal(users(), []string{"bo", "cy"}) {
 		t.Fatalf("after the change: %v", users())

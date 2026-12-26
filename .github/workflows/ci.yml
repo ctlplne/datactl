@@ -181,6 +181,10 @@ jobs:
       - name: Pull the OpenSearch image
         # Apache-2.0. The tests start one node with a small heap and never pull.
         run: docker pull opensearchproject/opensearch@sha256:72fe2fc84be8295906b8efca020b46c58ed45c8da60cd9b8b49e1991e38e89a4
+      - name: Pull the Kafka image
+        # Apache-2.0. The tests start single brokers, with and without an
+        # authorizer, and never pull.
+        run: docker pull apache/kafka@sha256:3f7b939115cd4872e9cee9369d80bd69712fde55f9902f46d793f64848dedc75
       - name: Emulator images for the object store connectors
         # Pinned by digest. The tests start their own containers, named
         # datactl-azurite-<hex> and datactl-fakegcs-<hex>, and never pull.
