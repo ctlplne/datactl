@@ -15,9 +15,9 @@ What datactl does with each data source and channel, and what that has been trie
 | PostgreSQL | verified | real counterpart | PostgreSQL 16 |
 | S3-compatible storage | verified | real counterpart | MinIO (release of October 2025) |
 | Amazon S3 | implemented | stand-in | Never against AWS. A TLS fake that returns answers shaped like the documentation. |
-| OpenSearch and Elasticsearch | implemented | stand-in | A stand-in written from the vendor documentation. |
+| OpenSearch and Elasticsearch | implemented | stand-in | A stand-in for both products and a local OpenSearch 2.19.1 node for search permissions and a reversible change. |
 | Amazon DynamoDB | implemented | none | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
-| Apache Kafka | implemented | stand-in | An in-memory broker. The tests against a real broker passed once by hand on an older Apache Kafka image. |
+| Apache Kafka | implemented | stand-in | An in-memory broker, an earlier local Apache Kafka image and the CI broker in run 51880827915. |
 | Amazon Web Services accounts | implemented | stand-in | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
 | Azure subscriptions | implemented | stand-in | Never against Azure. A stand-in written from the documentation. |
 | Google Cloud projects | implemented | stand-in | Never against Google Cloud. A stand-in written from the documentation. |

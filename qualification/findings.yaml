@@ -803,3 +803,418 @@ findings:
     regression: [lab/documents.TestResultsChangeOnlyWithTheVersionOfTheEngine]
     last_replay: ci-51880827915
     capabilities: [classify.parse, sources.incremental]
+  - id: F-0059
+    title: "A failed Go job could count a package that never ran"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, reconciling CI run 51880827915"
+    reproduction: "Supply a failed Go run with one successful package and one failure, then query a third package."
+    expected: "Only a package explicitly reported as successful can supply proof."
+    observed: "Every package absent from the failure list was counted."
+    impact: "Unexecuted regressions could appear to pass in the scorecard."
+    fix: "78b700d"
+    regression: [internal/qual.TestPartialGoJobNeedsPositiveEvidence]
+    capabilities: [ops.trials]
+  - id: F-0060
+    title: "The DynamoDB capacity test raced across scan segments"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, CI run 51880827915"
+    reproduction: "Run the segmented read test with the race detector."
+    expected: "Every segment contributes to a synchronized maximum."
+    observed: "Concurrent pause callbacks updated the same value without synchronization."
+    impact: "The test result was unreliable and the Go job failed."
+    fix: "c95b383"
+    regression: [internal/connector/dynamodb.TestItemsAreReadInBoundsAndWithinTheShareOfCapacity]
+    capabilities: [sources.dynamodb]
+  - id: F-0061
+    title: "A removal test tried to approve an unconfirmed impact without consent"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, CI run 51880827915"
+    reproduction: "Review a removal while the source cannot report its permissions."
+    expected: "The first request must be refused without effects. Explicit acceptance permits only the reviewed grant removal, which remains unverified until the next successful read."
+    observed: "The service correctly refused the first request and the test stopped before checking the provider."
+    impact: "The test no longer exercised the later reconciliation."
+    fix: "f12690c"
+    regression: [internal/reviews.TestARemovalIsNotConfirmedWhereThePermissionsCannotBeRead]
+    capabilities: [access.review]
+  - id: F-0062
+    title: "The personal queue offered decisions that were past their deadline"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, local campaign rehearsal"
+    reproduction: "Let a campaign deadline pass, list open personal items and repeat after the scheduler closes the campaign."
+    expected: "Only actionable items remain. Campaign history retains missed items."
+    observed: "Five unanswered items still appeared at both points."
+    impact: "Reviewers could open requests they could no longer decide."
+    fix: "f12690c"
+    regression: [internal/reviews.TestReviewQueueSeparatesOverdueAndClosedWorkFromHistory]
+    capabilities: [access.review]
+  - id: F-0063
+    title: "A stream could lose its credential reference on pause or carry credentials across trust changes"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, local HTTPS receiver rehearsal"
+    reproduction: "Pause and resume a stream, rotate the reference during the pause, then change one destination setting at a time."
+    expected: "Retain either credential for an unchanged destination and clear it for a different receiver or trust configuration."
+    observed: "An omitted reference was erased during an ordinary edit. A stored value could survive a change of format or trusted certificate."
+    impact: "Delivery could resume without authentication or use credentials outside their intended configuration."
+    fix: "325c644"
+    regression: [internal/export.TestStreamCredentialEdits]
+    capabilities: [ops.export]
+  - id: F-0064
+    title: "Display names could not distinguish a challenge requester from a reviewer"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, local same-name account rehearsal"
+    reproduction: "Have two accounts with the same name request and decide a challenge."
+    expected: "Both identities can be distinguished and matched to the signed-in account."
+    observed: "The API returned only display names."
+    impact: "An eligible second person could be mistaken for the requester."
+    fix: "6ac7d43"
+    regression: [internal/exposure.TestChallengeDistinguishesPeopleWithTheSameDisplayName]
+    capabilities: [risk.exposure]
+  - id: F-0065
+    title: "The published site schema excluded sealed names from responses"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, OpenAPI contract comparison"
+    reproduction: "Compare the detail choices in the site creation and response schemas."
+    expected: "Both allow full and opaque_names."
+    observed: "Only the input described both modes."
+    impact: "A generated client could reject an actual site response."
+    fix: "6ac7d43"
+    regression: [internal/server.TestOpenAPISiteNameModesRoundTrip]
+    capabilities: [sources.sites, interfaces.api]
+  - id: F-0066
+    title: "The OpenSearch container could not start and the documented scan role could not discover indices"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, CI run 51880827915 and local OpenSearch 2.19.1"
+    reproduction: "Start the pinned node with the data directory in memory and configure the advertised role."
+    expected: "The non-root process can create its own files and the documented scan role can read the inventory."
+    observed: "The mount hid the image directory ownership. After correcting the mount and user mapping fixture, index discovery still returned 403 without health monitoring."
+    impact: "A production configuration based on the documented role could not discover the data estate."
+    fix: "6318639"
+    regression: [internal/connector/opensearch.TestAgainstARealNode]
+    capabilities: [sources.opensearch]
+  - id: F-0067
+    title: "The OpenSearch personal index appeared reachable by unrelated users"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, OpenSearch 2.19.1 replay"
+    reproduction: "Assign personal indices to signed-in users alongside grants restricted to an index and an alias. Compare with actual searches."
+    expected: "An exact username substitution grants a role holder access only under that name."
+    observed: "Three unrelated searches were denied by the node while the connector reported possible access."
+    impact: "Exposure analysis and remediation proposals included spurious paths."
+    fix: "6318639"
+    regression: [internal/connector/opensearch.TestUserNamedIndexRightsRequireBothTheNameAndTheRole, internal/connector/opensearch.TestAgainstARealNode]
+    capabilities: [sources.opensearch, access.effective]
+  - id: F-0068
+    title: "OpenSearch rejected recovery of the last member of a mapping"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, OpenSearch 2.19.1 replay"
+    reproduction: "Remove the only user in a role mapping and put the same user back."
+    expected: "The affected account regains its original access without changing other rules."
+    observed: "Removal worked but PATCH replace returned 400 during recovery of the empty field."
+    impact: "An operator could not reverse an access removal."
+    fix: "6318639"
+    regression: [internal/connector/opensearch.TestRestoringTheLastMemberOfAMapping, internal/connector/opensearch.TestAgainstARealNode]
+    capabilities: [sources.opensearch]
+  - id: F-0069
+    title: "A stale destination edit could resume a paused SIEM stream"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, two-editor console review and local HTTPS receiver"
+    reproduction: "Open a stream configuration in two administrative sessions. Pause in one, then rename using the first form."
+    expected: "Reject the stale edit and keep events queued until an administrator reloads and resumes."
+    observed: "The old form restored active delivery."
+    impact: "An administrator could unknowingly resume delivery to a destination another administrator had paused."
+    fix: "74c9c93"
+    regression: [internal/export.TestStaleStreamEditCannotUndoAnotherAdministratorsPause]
+    capabilities: [ops.export]
+  - id: F-0070
+    title: "Renaming a site from an old form could move source reads"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, two administrative accounts in the API rehearsal"
+    reproduction: "Open a site read by workers. Change to server reads in another session and save a rename based on the old form."
+    expected: "Reject a stale site revision without moving source reads."
+    observed: "The stale update returned 200 and moved the site back to workers."
+    impact: "Source access and processing could return to a location the administrator had just deselected."
+    fix: "76ebc9a"
+    regression: [internal/sources.TestStaleSiteRenameCannotChangeWhoReadsTheSources]
+    capabilities: [sources.sites]
+  - id: F-0071
+    title: "The gateway could not recover interrupted operations from a full local record store"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, gateway restart tests"
+    reproduction: "Restart a gateway at its disk limit with a confirmed intent and no completion. Repeat with a torn final write."
+    expected: "Keep one unknown outcome in chain order and allow the backlog to drain."
+    observed: "Recovery required additional append space before boot could finish."
+    impact: "Operators could not restart the gateway with its retained evidence at capacity."
+    fix: "448ef05"
+    regression: [internal/gateway.TestRestartAtCapacityKeepsConfirmedIntent, internal/gateway.TestTornRecordRecoversOneUnknownInFollowingChain]
+    capabilities: [ai.gateway.model]
+  - id: F-0072
+    title: "Gateway replay accepted a complete line without a record type"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, local recovery fixture"
+    reproduction: "Replay a complete entry missing its type and a modified final record."
+    expected: "Stop recovery on corrupt complete entries while distinguishing torn tails."
+    observed: "The reader silently ignored an untyped line."
+    impact: "Recovery could omit evidence without reporting the damage."
+    fix: "448ef05"
+    regression: [internal/gateway.TestSpoolRejectsIncompleteEntry, internal/gateway.TestSpoolRejectsChangedFinalObservation]
+    capabilities: [ai.gateway.model]
+  - id: F-0073
+    title: "Incomplete content could be described or scored as clean"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, mobile exposure review and ranking fixture"
+    reproduction: "Inspect the rank and explanations after denial, partial access, stale data or sampling."
+    expected: "Show the missing coverage and distinguish observed counts from the unknown total."
+    observed: "A denied object showed no sensitive data and zero occurrences. A sample counted as a complete read."
+    impact: "An operator could dismiss an unread object or underestimate the risk of a sampled one."
+    fix: "27fa297"
+    regression: [internal/exposure.TestUnknownContentIsNeverExplainedAsClean, internal/exposure.TestTheRankOnlyMovesTheRightWay]
+    capabilities: [risk.exposure]
+  - id: F-0074
+    title: "The load harness could accept an incorrect business answer or report latency without successful samples"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, small-site gateway measurement review"
+    reproduction: "Run the load tests with empty samples, duplicate deliveries and a syntactically valid but wrong answer."
+    expected: "Every scheduled request needs a useful answer, one independent model receipt and a decision before contributing latency."
+    observed: "A 200 status was sufficient and empty runs produced a zero percentile."
+    impact: "An invalid workload could appear to meet the speed target while legitimate tasks failed."
+    fix: "318a28b"
+    regression: [lab/load.TestWrongModelAnswerIsAnError, lab/load.TestEmptyResponseSetHasNoPassingLatencySample, lab/load.TestOnlyIndependentlyMatchedDeliveriesHaveLatencySamples]
+    capabilities: [ai.gateway.model, ops.endurance]
+  - id: F-0075
+    title: "Browser failures could retain a live test session or single-use credential"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, reviewing browser evidence handling"
+    reproduction: "Run web/scripts/evidence.test.mjs for a failed browser step and the upload paths of the console job."
+    expected: "Failure diagnostics exclude network traces, arbitrary screen captures and browser state."
+    observed: "The browser retained traces and failure images and CI included the entire results directory."
+    impact: "A failure on the credential dialog could retain its contents in test artifacts. No actual disclosure was established."
+    fix: "4626bd4"
+    regression: ["job:console"]
+  - id: F-0076
+    title: "Same-name fallback reviewers were indistinguishable"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, campaign setup review"
+    reproduction: "Choose the second of two users sharing the same name as a fallback reviewer."
+    expected: "Show which user receives the request and post that user ID."
+    observed: "Both choices looked identical."
+    impact: "Review work could be routed to the wrong person."
+    fix: "226bd55"
+    regression: ["job:console", web/e2e/19-exposure-reviews.spec.ts]
+    capabilities: [access.review]
+  - id: F-0077
+    title: "A reviewer could keep answering an expired item after a conflict"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, Queue.test.tsx"
+    reproduction: "Close a campaign in between loading and saving a decision."
+    expected: "Keep the failed answer unsaved, refresh the queue and avoid a second write."
+    observed: "The browser handled a different status code and kept the stale item."
+    impact: "A reviewer could believe a late decision still needed submission."
+    fix: "226bd55"
+    regression: ["job:console", web/e2e/19-exposure-reviews.spec.ts]
+    capabilities: [access.review]
+  - id: F-0078
+    title: "Campaign details omitted the original scope and decision expiry"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, closed campaign console review"
+    reproduction: "Inspect the stored decision on a closed campaign without source or directory access."
+    expected: "Show the recorded scope, actor references and keep-until time."
+    observed: "The decision was missing context and expiry."
+    impact: "The auditor could not establish the limits of the exception from the campaign."
+    fix: "226bd55"
+    regression: ["job:console", web/e2e/19-exposure-reviews.spec.ts]
+    capabilities: [access.review]
+  - id: F-0079
+    title: "An obsolete ranking preview could still be submitted after a conflict"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, Exposure.test.tsx"
+    reproduction: "Try activating a previous preview after a different version was activated."
+    expected: "Clear the superseded preview and reload the active version."
+    observed: "The activation control remained on the old version after wrong_state."
+    impact: "The operator had no reliable view of the active rules."
+    fix: "226bd55"
+    regression: ["job:console", web/e2e/19-exposure-reviews.spec.ts]
+    capabilities: [risk.exposure]
+  - id: F-0080
+    title: "Exposure evidence was clipped on narrow screens"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, 375 and 390 pixel mobile review"
+    reproduction: "Open an exposure object at 375 pixels and inspect each factor."
+    expected: "Show all values, weights, points and explanations within the narrow layout."
+    observed: "The table hid two measurements and cut off explanatory text."
+    impact: "A phone user could not see how the rank was calculated without panning."
+    fix: "226bd55"
+    regression: ["job:console", web/e2e/22-concurrent-edits.spec.ts]
+    capabilities: [risk.exposure]
+  - id: F-0081
+    title: "The dashboard hid class names and split short object paths on phones"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, 375 pixel mobile review"
+    reproduction: "Inspect classes and the five leading exposure rows on a phone."
+    expected: "Keep full labels readable and short paths intact."
+    observed: "A class label exceeded its space by 150 pixels and names wrapped mid-word."
+    impact: "Different classes and objects were hard to tell apart."
+    fix: "9d297e4"
+    regression: [web/e2e/15-accessibility.spec.ts, web/e2e/22-concurrent-edits.spec.ts]
+    capabilities: [risk.exposure]
+  - id: F-0082
+    title: "A failed or pending dashboard request could look like a clear work queue"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, Home.test.tsx"
+    reproduction: "Delay the cases response, fail it and return pending reviews with another page."
+    expected: "Keep available decisions visible and mark failure, loading and partial counts until recovery."
+    observed: "The dashboard showed nothing waiting before requests finished, omitted review items and ignored failures."
+    impact: "A decision could be missed during an outage."
+    fix: "9d297e4"
+    regression: ["job:console"]
+    capabilities: [access.review]
+  - id: F-0083
+    title: "Unavailable backup, restore and exposure checks vanished from Home"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, Home.test.tsx"
+    reproduction: "Return a service error for installation, backups and exposure while the overview still loads."
+    expected: "Flag each unavailable check and allow the operator to retry."
+    observed: "The dashboard omitted all three states."
+    impact: "An administrator could overlook missing evidence for recovery or risk."
+    fix: "9d297e4"
+    regression: ["job:console"]
+    capabilities: [admin.backup.restore, risk.exposure]
+  - id: F-0084
+    title: "Provider sign-in errors echoed arbitrary redirect text"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, ssoMessage.test.ts"
+    reproduction: "Supply a provider failure value containing free text, an email-shaped string or an oversized value."
+    expected: "Only display a bounded reason code or a generic sign-in failure."
+    observed: "The fallback interpolated the original text into the error."
+    impact: "An unexpected provider response could display unreviewed text in an error."
+    fix: "18224cf"
+    regression: ["job:console", web/e2e/17-single-sign-on.spec.ts]
+    capabilities: [admin.sso.oidc, admin.sso.saml]
+  - id: F-0085
+    title: "Rank filtering overlooked missing usage history"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, before efe86aa in the database test"
+    reproduction: "Select only certain ranks when known access coexists with unmeasured activity and page through the results."
+    expected: "Only objects with all rank inputs known qualify."
+    observed: "An object with an unknown unused-reader factor appeared as certain."
+    impact: "A reviewer relying on complete evidence can make a decision with unknown activity."
+    fix: "efe86aa"
+    regression: [internal/exposure.TestCertainFilterExcludesUnknownUsageAtEveryPage, web/e2e/19-exposure-reviews.spec.ts]
+    capabilities: [risk.exposure]
+  - id: F-0086
+    title: "One reader was described with plural wording"
+    severity: low
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, before 843c161 in the factor explanation test"
+    reproduction: "Show rank reasons for a single reader or a single group."
+    expected: "Singular counts have a singular explanation."
+    observed: "One-item explanations used plural wording."
+    impact: "The reasoning is harder to read when checking an individual account."
+    fix: "843c161"
+    regression: [internal/exposure.TestFactorExplanationsUseSingularCounts]
+    capabilities: [risk.exposure]
+  - id: F-0087
+    title: "The exposure title repeated the heading and showed the sealed identifier"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, before 3fc98a6 on a populated object screen"
+    reproduction: "Open the exposure of an object with a sealed name and check the heading and document title."
+    expected: "One title describes the object without copying the opaque value."
+    observed: "The title duplicated the heading and included the sealed value."
+    impact: "A reviewer could not identify the object easily in a narrow tab."
+    fix: "3fc98a6"
+    regression: ["job:console"]
+    capabilities: [risk.exposure]
+  - id: F-0088
+    title: "A retained event could prevent release after a restore"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, 3fc98a6 in a server restore with an audit stream"
+    reproduction: "Create a paused audit stream, back up the running server, restore, sign in and release."
+    expected: "Retained events keep their IDs and new writes have distinct event numbers."
+    observed: "Five event numbers were reused and release failed when the database reassigned the transaction."
+    impact: "An administrator could not resume the restored installation."
+    fix: "835c998"
+    regression: [internal/server.TestARestoredInstallationWaits, internal/export.TestARestoredInstallationSendsTheKeptEventsAgain, web/e2e/21-backup-restore.spec.ts]
+    capabilities: [admin.backup.restore, ops.export]
+  - id: F-0089
+    title: "Restoring historical findings queued duplicate alerts"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, 3fc98a6 in the exact restore test"
+    reproduction: "Back up three tenants with findings and paused finding streams. Restore and compare every stored row."
+    expected: "The restored queue matches the retained queue before any new activity."
+    observed: "The queue doubled from 12 to 24 rows during import."
+    impact: "Operators could receive new alerts for old findings."
+    fix: "835c998"
+    regression: [internal/backup.TestRestoreIsExact]
+    capabilities: [admin.backup.restore, ops.export]
+  - id: F-0090
+    title: "A saved reviewer session could expire between browser journeys"
+    severity: medium
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, 3fc98a6 in an isolated sign-out and fresh sign-in exercise"
+    reproduction: "Save the reviewer session, sign out and start a separate review with the same user."
+    expected: "The old session stays invalid and a new journey uses normal authentication."
+    observed: "The fixture reused an ended session and failed to reach the challenge page."
+    impact: "A long browser run could stop before verifying the second reviewer."
+    fix: "70a39ae"
+    regression: [web/e2e/22-concurrent-edits.spec.ts]
+    capabilities: [admin.account.sessions, risk.exposure]

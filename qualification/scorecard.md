@@ -73,9 +73,9 @@ Rows in total: 148.
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
-| high | 7 | 0 | 15 | 0 |
-| medium | 0 | 1 | 21 | 0 |
-| low | 1 | 3 | 10 | 0 |
+| high | 7 | 18 | 15 | 0 |
+| medium | 0 | 14 | 21 | 0 |
+| low | 1 | 4 | 10 | 0 |
 
 ## Open findings
 

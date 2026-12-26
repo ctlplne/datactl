@@ -193,6 +193,10 @@ capabilities:
       cli: ["datactl backup", "datactl restore", "datactl backup new-key", "datactl backup drill"]
       docs: [docs/operators/backup.md, docs/reference/backup-format.md]
     proof:
+      - spec: "web/e2e/21-backup-restore.spec.ts"
+        title: "a backup is restored into a second installation, which a platform administrator releases"
+        asserts: "a restored server stays held for release by the platform administrator on an independent local installation"
+        kind: real
       - test: internal/backup.TestRestoreIsExact
         asserts: "every table is filled with awkward values, restored into another database and compared row by row"
         kind: real
@@ -279,6 +283,10 @@ capabilities:
       api: [rotate-signing-key, revoke-signing-key]
       docs: [docs/operators/keys.md]
     proof:
+      - spec: "web/e2e/20-sites-siem-keys.spec.ts"
+        title: "a signing key is replaced with a start time and the waiting key revoked"
+        asserts: "a pending key can be scheduled and revoked from the console"
+        kind: real
       - test: internal/gateway.TestSigningKeysAreReplacedWhileAgentsWork
         asserts: "agents go on through a planned replacement; a revoked key for tasks ends the tasks that it signed, and a revoked key for policy is left by the gateway"
         kind: real
@@ -400,6 +408,10 @@ capabilities:
       console: ["/account/*"]
       api: [update-profile, set-away, change-password, list-my-sessions, end-my-session, list-my-tokens, create-my-token, revoke-my-token]
     proof:
+      - spec: "web/e2e/22-concurrent-edits.spec.ts"
+        title: "a new reviewer journey signs in again after the previous session ended"
+        asserts: "The original browser stays signed out while a fresh sign-in reaches the challenge queue."
+        kind: real
       - test: internal/authn.TestAPITokensNeverExceedTheirOwner
         asserts: "a token cannot have more authority than its owner and a revoked token stops"
         kind: real
@@ -621,10 +633,25 @@ capabilities:
     evidence: real
     counterpart: "a worker process and the server in one test, with folders and an in-memory estate"
     surfaces:
+      console: [/sources/sites]
       api: [list-sites, create-site, update-site, list-workers, worker-take-call, worker-send-frame, worker-get-rules]
       cli: ["datactl worker"]
       docs: [docs/operators/workers.md]
     proof:
+      - spec: "web/e2e/22-concurrent-edits.spec.ts"
+        title: "a stale site edit cannot undo a switch to workers with sealed names"
+        asserts: "a stale form cannot overwrite a site move and an explicit reload retains the intended reader and name policy"
+        kind: real
+      - test: internal/sources.TestStaleSiteRenameCannotChangeWhoReadsTheSources
+        asserts: "a stale site update cannot change where source reads happen"
+        kind: real
+      - test: internal/server.TestOpenAPISiteNameModesRoundTrip
+        asserts: "the generated contract includes both name disclosure modes in site inputs and responses"
+        kind: real
+      - spec: "web/e2e/20-sites-siem-keys.spec.ts"
+        title: "a site is added, its worker gets a token once, and shows as connected"
+        asserts: "the console shows enrollment once and observes a connected worker"
+        kind: real
       - test: internal/worker.TestAWorkerFindsWhatTheServerWouldFind
         asserts: "the same folder read by the server and by a worker gives the same inventory, findings, places and copies, and no value of it is in anything that went over the line"
         kind: real
@@ -831,6 +858,12 @@ capabilities:
       console: [/sources, /sources/new, "/sources/:id/*"]
       docs: [docs/operators/sources/opensearch.md]
     proof:
+      - test: internal/connector/opensearch.TestAgainstARealNode
+        asserts: "TLS to OpenSearch 2.19.1, documented scan role, full and sampled reads, actual account permissions, removal and restoration of access"
+        kind: real
+      - test: internal/connector/opensearch.TestUserNamedIndexRightsRequireBothTheNameAndTheRole
+        asserts: "exact username patterns require membership and an index or alias of that name"
+        kind: stand_in
       - test: internal/connector/opensearch.TestBothProductsAreListedAndRead
         asserts: "indices, data streams, aliases, repositories, columns, samples, full reads and binary values from a stand-in of both products"
         kind: stand_in
@@ -851,11 +884,11 @@ capabilities:
         asserts: "with PostgreSQL: scan, findings in documents and binary values, and access through the API"
         kind: stand_in
         run: ci-51880827915
-    unproven: "Never run against a real Elasticsearch or Amazon OpenSearch Service. The OpenSearch test in CI has not run yet."
+    unproven: "Never run against a real Elasticsearch or Amazon OpenSearch Service. The local OpenSearch 2.19.1 test uses the demo security API role. Production method restrictions and a successful integrated connector job remain unverified."
     support:
       group: "source"
       name: "OpenSearch and Elasticsearch"
-      tried: "A stand-in written from the vendor documentation."
+      tried: "A stand-in for both products and a local OpenSearch 2.19.1 node for search permissions and a reversible change."
       works: "Listing, sampled and complete reads, users, roles, role mappings, API keys, anonymous access, one reviewed change for each product."
       partial: "Users of outside realms are not listed. A full read cannot resume."
       missing: "A real Elasticsearch cluster. Snapshot contents. Roles kept in files."
@@ -906,6 +939,12 @@ capabilities:
       console: [/sources, /sources/new, "/sources/:id/*"]
       docs: [docs/operators/sources/kafka.md]
     proof:
+      - test: internal/connector/kafka.TestAgainstARealBrokerWithoutAnAuthorizer
+        asserts: "the broker is read without an authorizer"
+        kind: real
+      - test: internal/connector/kafka.TestAgainstARealBrokerWithACLs
+        asserts: "broker account permissions are checked against the broker with ACLs enabled"
+        kind: real
       - test: internal/connector/kafka.TestTopicsAreListedAndReadWithoutJoiningAGroup
         asserts: "topics, JSON, text, Avro and Protobuf records, samples and resumed reads, and that no group is joined and no offset committed"
         kind: stand_in
@@ -922,11 +961,11 @@ capabilities:
         asserts: "with PostgreSQL: scan, findings in records and access through the API"
         kind: stand_in
         run: ci-51880827915
-    unproven: "The tests against a real broker in CI have not run with the pinned 4.0.0 image yet. Schema registries, OAUTHBEARER, mutual TLS and delegation tokens were never run against a real service."
+    unproven: "The Kafka package passed on the pinned broker in CI 51880827915, but its connector job failed elsewhere and remains uncredited. Schema registries, OAUTHBEARER, mutual TLS and delegation tokens were never run against a real service."
     support:
       group: "source"
       name: "Apache Kafka"
-      tried: "An in-memory broker. The tests against a real broker passed once by hand on an older Apache Kafka image."
+      tried: "An in-memory broker, an earlier local Apache Kafka image and the CI broker in run 51880827915."
       works: "Listing, sampled and complete reads without a consumer group, ACLs, SASL users, super users, a cluster without an authorizer, one reviewed change."
       partial: "Protobuf fields are named by number. Super users may have to be named in the settings."
       missing: "Other authorizers. Activity."
@@ -2650,9 +2689,17 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/reviews, /reviews/campaigns, "/reviews/campaigns/:campaign"]
       api: [create-access-review, list-access-reviews, get-access-review, list-access-review-items, list-my-review-items, get-review-item, decide-review-item, close-access-review, cancel-access-review, apply-access-review]
       docs: [docs/operators/access-reviews.md]
     proof:
+      - test: internal/reviews.TestReviewQueueSeparatesOverdueAndClosedWorkFromHistory
+        asserts: "the actionable queue expires while campaign history survives"
+        kind: real
+      - spec: "web/e2e/19-exposure-reviews.spec.ts"
+        title: "a campaign is started and worked through with the keyboard only"
+        asserts: "a reviewer completes a keyboard-driven campaign journey"
+        kind: real
       - test: internal/reviews.TestEachReviewerSeesTheirOwnItemsAndNobodyReviewsThemselves
         asserts: "a reviewer sees only their items, never their own access; notes name no data"
         kind: real
@@ -2757,9 +2804,42 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/exposure, "/exposure/:id", /exposure/challenges, /exposure/weights]
       api: [list-exposure, get-exposure, list-exposure-status, list-exposure-weights, get-exposure-weights, draft-exposure-weights, activate-exposure-weights, list-exposure-challenges, challenge-exposure-factor, decide-exposure-challenge, end-exposure-challenge, open-exposure-cases, propose-exposure-change]
       docs: [docs/operators/exposure.md]
     proof:
+      - test: internal/exposure.TestFactorExplanationsUseSingularCounts
+        asserts: "A single reader is explained in the singular."
+        kind: real
+      - test: internal/exposure.TestCertainFilterExcludesUnknownUsageAtEveryPage
+        asserts: "Filtering on complete inputs excludes unmeasured activity through pagination."
+        kind: real
+      - spec: "web/e2e/15-accessibility.spec.ts"
+        title: "phone users can read the full class names and short exposure paths"
+        asserts: "class labels stay inside the content area and short paths fit on a single line"
+        kind: real
+      - spec: "web/e2e/22-concurrent-edits.spec.ts"
+        title: "Home names and all exposure factors remain readable on a phone and after resizing"
+        asserts: "all 13 factors retain weight, value and points in the mobile view and return to one desktop table"
+        kind: real
+      - test: internal/exposure.TestUnknownContentIsNeverExplainedAsClean
+        asserts: "denied, partial, stale and sampled observations cannot establish the absence of sensitive data"
+        kind: real
+      - test: internal/exposure.TestChallengeDistinguishesPeopleWithTheSameDisplayName
+        asserts: "the signed-in accounts remain distinguishable before and after the decision"
+        kind: real
+      - spec: "web/e2e/19-exposure-reviews.spec.ts"
+        title: "a preview shows what new weights would change"
+        asserts: "the console offers a preview before activation"
+        kind: real
+      - spec: "web/e2e/19-exposure-reviews.spec.ts"
+        title: "a challenge is asked by one person and confirmed by another"
+        asserts: "separate sessions propose and decide an exposure challenge"
+        kind: real
+      - spec: "web/e2e/19-exposure-reviews.spec.ts"
+        title: "the home page leads to the ranked list, and one object shows every factor"
+        asserts: "the console explains a ranked object and its contributing factors"
+        kind: real
       - test: internal/exposure.TestTheRankOnlyMovesTheRightWay
         asserts: "more reach never ranks lower, an approval never ranks higher and losing knowledge never ranks lower, over random facts and weights"
         kind: real
@@ -2987,6 +3067,12 @@ capabilities:
       api: [gateway-bundle, gateway-heartbeat, gateway-records, list-decisions, get-decision]
       cli: ["datactl gateway"]
     proof:
+      - test: internal/gateway.TestRestartAtCapacityKeepsConfirmedIntent
+        asserts: "an interrupted operation at capacity recovers as an unknown outcome"
+        kind: real
+      - test: internal/gateway.TestRequestsShareOnlyAFlushThatCoversTheirWrites
+        asserts: "a durable flush never acknowledges a request that joined later"
+        kind: real
       - test: internal/gateway.TestSmallDecisionContract
         asserts: "each row of the first decision contract, judged by what the model and file receivers got"
         kind: stand_in
@@ -3058,6 +3144,9 @@ capabilities:
     surfaces:
       cli: ["datactl gateway"]
     proof:
+      - test: internal/gateway.TestFileReceiverSeesNoBytesWhenTheIntentFlushFails
+        asserts: "no bytes arrive when the gateway cannot confirm the durable intent"
+        kind: stand_in
       - test: internal/gateway.TestSmallDecisionContract
         asserts: "an unapproved drop receives nothing"
         kind: stand_in
@@ -3173,6 +3262,10 @@ capabilities:
       console: ["/gateway/*"]
       api: [set-gateway-group, move-gateway]
     proof:
+      - spec: "web/e2e/20-sites-siem-keys.spec.ts"
+        title: "a gateway is moved to another group, and back"
+        asserts: "the console moves a gateway between groups in both directions"
+        kind: real
       - test: internal/gateway.TestAGatewayTriesAPolicyInAGroupOfItsOwn
         asserts: "what the outside model receives shows which policy is in force"
         kind: stand_in
@@ -3842,9 +3935,30 @@ capabilities:
     evidence: real
     counterpart: "datactl with PostgreSQL 16"
     surfaces:
+      console: [/settings/export]
       api: [list-export-streams, get-export-stream, create-export-stream, update-export-stream, delete-export-stream, replay-export-stream]
       docs: [docs/operators/siem.md]
     proof:
+      - test: internal/backup.TestRestoreIsExact
+        asserts: "Loading historical findings does not create extra queue entries."
+        kind: real
+      - test: internal/export.TestARestoredInstallationSendsTheKeptEventsAgain
+        asserts: "The receiver sees the original event identities on replay and one distinct new event."
+        kind: real
+      - spec: "web/e2e/22-concurrent-edits.spec.ts"
+        title: "renaming a destination from an old tab cannot resume a paused export"
+        asserts: "a second tab pauses a stream, a stale write fails and explicit resubmission preserves the paused state"
+        kind: real
+      - test: internal/export.TestStaleStreamEditCannotUndoAnotherAdministratorsPause
+        asserts: "stale delivery settings are rejected even under a frozen clock, and the HTTPS receiver sees no event before resume"
+        kind: stand_in
+      - test: internal/export.TestStreamCredentialEdits
+        asserts: "two HTTPS receivers check delivery after pause, rotation, replacement and changes of address, format, settings and trusted certificate"
+        kind: stand_in
+      - spec: "web/e2e/20-sites-siem-keys.spec.ts"
+        title: "a destination for events is added, and shows that nothing gets through"
+        asserts: "the operator sees delivery failure for an unavailable destination"
+        kind: real
       - test: internal/export.TestEventsArriveInOrderAndAgainAfterACrash
         asserts: "after a server died in the middle the receiver got every event in order; replay sends them again"
         kind: stand_in
@@ -3930,7 +4044,7 @@ capabilities:
     roles: [platform_admin]
     status: planned
     evidence: none
-    unproven: "No endurance, scale or latency run has happened."
+    unproven: "No seven-day mixed workload or enterprise-scale run has passed. The earlier small-site test missed the gateway latency target in both phases."
   - id: ops.trials
     title: "Independent people complete the role workflows without help"
     section: "22"
