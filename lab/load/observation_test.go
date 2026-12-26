@@ -2,6 +2,7 @@ package load
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -31,8 +32,8 @@ func TestLoadMeasuresDrainFromLastCompletionNotLastScheduledRequest(t *testing.T
 
 func TestLoadDecisionRecordsMatchWhatTheApplicationReceived(t *testing.T) {
 	sent := []Sent{
-		{Arrived: 1, Digest: "prompt-A", Decision: "response-1", AppDigest: "answer-A"},
-		{Arrived: 1, Digest: "prompt-B", Decision: "response-2", AppDigest: "answer-B"},
+		{Arrived: 1, Status: http.StatusOK, AppBytes: 8, Digest: "prompt-A", Decision: "response-1", AppDigest: "answer-A"},
+		{Arrived: 1, Status: http.StatusOK, AppBytes: 8, Digest: "prompt-B", Decision: "response-2", AppDigest: "answer-B"},
 	}
 	for _, sample := range []struct {
 		name, first, second string
@@ -45,10 +46,13 @@ func TestLoadDecisionRecordsMatchWhatTheApplicationReceived(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			index := newRecordIndex()
-			index.add("model.submit", "s1", "prompt-A", true)
-			index.add("model.submit", "s2", "prompt-B", true)
-			index.add("model.response", "response-1", sample.first, sample.forwarded)
-			index.add("model.response", "response-2", sample.second, true)
+			add := func(action, request, op, id, digest string, seq, n int64, forwarded bool) {
+				index.add(recordedRelease{action: action, request: request, operation: op, decision: id, decidedRequest: request, scope: "one", digest: digest, sequence: seq, bytes: n, forwarded: forwarded})
+			}
+			add("model.submit", "a", "a", "s1", "prompt-A", 1, requestSize, true)
+			add("model.submit", "b", "b", "s2", "prompt-B", 2, requestSize, true)
+			add("model.response", "c", "a", "response-1", sample.first, 3, 8, sample.forwarded)
+			add("model.response", "d", "b", "response-2", sample.second, 4, 8, true)
 			without, twice := index.compare(sent)
 			if (without == 0 && twice == 0) != sample.valid {
 				t.Fatalf("%d missing, %d duplicates", without, twice)

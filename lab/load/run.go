@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -376,34 +377,60 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 	return nil
 }
 
+// Project the release to the two receivers' observations. Decision IDs
+// are nested JSON members, unlike the database row ID and chain digest.
+// JSON numeric comparisons reject missing values and string status codes.
+const releaseProjection = `SELECT action,
+	COALESCE(tenant_id::text || '/' || gateway_id::text || '/' || copy_id::text || '/' || subject_id,''),
+	COALESCE(record_seq,0),
+	COALESCE(record #>> '{request,id}',''),COALESCE(record #>> '{request,operation}',''),
+	COALESCE(record #>> '{decision,id}',''),COALESCE(record #>> '{decision,request_id}',''),
+	COALESCE(record #>> '{release,digest}',''),COALESCE(record #>> '{release,bytes}',''),
+	COALESCE(channel='gateway.model' AND subject_id<>'' AND mode='enforce' AND outcome IN ('allow','allow_with_obligations')
+		AND record->'seq'=to_jsonb(record_seq)
+		AND record #>> '{request,channel}'=channel AND record #>> '{request,action}'=action
+		AND record #>> '{request,subject,id}'=subject_id
+		AND record #>> '{decision,mode}'=mode AND record #>> '{decision,outcome}'=outcome
+		AND record #>> '{release,status}'='forwarded'
+		AND record #> '{release,upstream_status}'='200'::jsonb
+		AND jsonb_typeof(record #> '{release,bytes}')='number',false) AS release_accepted`
+
 // checkRecords compares each submission with the model's receipt, and the
 // decision header and exact bytes of the response with the application's receipt.
 func (s *site) checkRecords(ctx context.Context, name string, sent []Sent, started time.Time, drain drainObservation) error {
-	rows, err := s.owner.Query(ctx, `SELECT action,COALESCE(record->'decision'->>'id',''),COALESCE(record->'release'->>'digest',''),
-		COALESCE(record->'release'->>'status'='forwarded' AND record->'release'->>'upstream_status'='200',false)
-		FROM datactl.decisions WHERE at >= $1`, started)
+	rows, err := s.owner.Query(ctx, releaseProjection+` FROM datactl.decisions WHERE at >= $1`, started)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	index := newRecordIndex()
 	for rows.Next() {
-		var id, action, digest string
-		var forwarded bool
-		if err := rows.Scan(&action, &id, &digest, &forwarded); err != nil {
+		// Continue counting excess rows but never retain more than the
+		// scheduled number of submissions and replies.
+		if index.total >= 2*len(sent) {
+			index.total++
+			continue
+		}
+		var r recordedRelease
+		var size string
+		if err := rows.Scan(&r.action, &r.scope, &r.sequence, &r.request, &r.operation, &r.decision, &r.decidedRequest, &r.digest, &size, &r.forwarded); err != nil {
 			return err
 		}
-		index.add(action, id, digest, forwarded)
+		if n, err := strconv.ParseInt(size, 10, 64); err == nil {
+			r.bytes = n
+		}
+		index.add(r)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	without, twice := index.compare(sent)
-	verified := drain.complete && without == 0 && twice == 0 && index.total == 2*len(sent)
+	verified := len(sent) > 0 && drain.complete && without == 0 && twice == 0 && index.total == 2*len(sent)
 	s.res.check(name+".records", verified,
 		"%d requests, %d records, requests without a matching pair %d, with duplicates %d, expected count observed within three minutes %t", len(sent), index.total, without, twice, drain.complete)
 	if verified {
-		s.res.metric(name+".records_verified", float64(index.total), "records", "matched forwarded submissions and application responses")
+		s.res.metric(name+".records_verified", float64(index.total), "records", "forwarded submissions and application responses joined by operation and verified at both receivers")
+		s.res.metric(name+".operations_verified", float64(len(sent)), "operations", "distinct operations linking each scheduled prompt to its application reply")
 		s.res.metric(name+".records_complete_seconds", drain.elapsed.Seconds(), "s", "from the final request completion to observing the expected number of subsequently matched records")
 	}
 	return nil

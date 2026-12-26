@@ -138,6 +138,7 @@ type Sent struct {
 	Status    int
 	Decision  string // the decision on the answer, from its header
 	Digest    string // of the body as the model received it
+	AppBytes  int64  // serialized body accepted by the application
 	AppDigest string // of the answer the application actually received
 	Arrived   int    // how often the model received it
 	Error     string
@@ -230,6 +231,7 @@ func send(ctx context.Context, c *http.Client, url, token string, body []byte, x
 		answer.Choices[0].Message.Role != "assistant" || answer.Choices[0].Message.Content != "The plan is on schedule." {
 		return errors.New("the application did not receive the expected model answer")
 	}
+	x.AppBytes = int64(len(raw))
 	x.AppDigest = crypto.Digest(raw)
 	return nil
 }

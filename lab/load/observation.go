@@ -3,6 +3,7 @@ package load
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 )
 
@@ -78,44 +79,67 @@ func (s *site) observeDrain(ctx context.Context, started time.Time, sent []Sent)
 	}
 }
 
-type answerReceipt struct {
-	digest string
-	count  int
+// recordedRelease is the projection of a persisted gateway record. The
+// digest and size belong to the release, not the chain or original content.
+type recordedRelease struct {
+	action, request, operation, decision, decidedRequest string
+	scope, digest                                        string
+	sequence, bytes                                      int64
+	forwarded                                            bool
+	count                                                int
 }
+
 type recordIndex struct {
-	submits map[string]int
-	answers map[string]answerReceipt
-	total   int
+	submits, answers map[string]recordedRelease
+	identities       map[string]int
+	total            int
 }
 
 func newRecordIndex() *recordIndex {
-	return &recordIndex{submits: map[string]int{}, answers: map[string]answerReceipt{}}
+	return &recordIndex{submits: map[string]recordedRelease{}, answers: map[string]recordedRelease{}, identities: map[string]int{}}
 }
 
-func (v *recordIndex) add(action, id, digest string, forwarded bool) {
+func (v *recordIndex) add(r recordedRelease) {
 	v.total++
-	if !forwarded || id == "" || digest == "" {
+	if !r.forwarded || r.scope == "" || r.sequence <= 0 || r.operation == "" || r.request == "" ||
+		r.decision == "" || r.decidedRequest != r.request || r.digest == "" || r.bytes <= 0 {
 		return
 	}
-	switch action {
+	v.identities[r.request]++
+	v.identities[r.decision]++
+	switch r.action {
 	case "model.submit":
-		v.submits[digest]++
+		if r.request != r.operation {
+			return
+		}
+		r.count = v.submits[r.digest].count + 1
+		v.submits[r.digest] = r
 	case "model.response":
-		v.answers[id] = answerReceipt{digest: digest, count: v.answers[id].count + 1}
+		if r.request == r.operation {
+			return
+		}
+		r.count = v.answers[r.decision].count + 1
+		v.answers[r.decision] = r
 	}
 }
 
-// Consume the records once. An unrelated extra row cannot take the place
-// of a missing receipt, even when both requests present the same header.
+// A prompt digest seen at the model and a decision ID seen at the client
+// must identify the same operation, from the same gateway copy and subject.
+// Concurrent operations can interleave. Only order within each pair matters.
 func (v *recordIndex) compare(sent []Sent) (without, twice int) {
 	for _, x := range sent {
 		submit, answer := v.submits[x.Digest], v.answers[x.Decision]
 		delete(v.submits, x.Digest)
 		delete(v.answers, x.Decision)
-		if x.Arrived == 0 || submit == 0 || answer.count == 0 || answer.digest != x.AppDigest {
+		if x.Error != "" || x.Status != http.StatusOK || x.Arrived == 0 ||
+			submit.count == 0 || answer.count == 0 || submit.bytes != requestSize ||
+			answer.digest != x.AppDigest || answer.bytes != x.AppBytes ||
+			submit.operation != answer.operation || submit.scope != answer.scope || submit.sequence >= answer.sequence {
 			without++
 		}
-		if x.Arrived > 1 || submit > 1 || answer.count > 1 {
+		if x.Arrived > 1 || submit.count > 1 || answer.count > 1 ||
+			v.identities[submit.request] > 1 || v.identities[submit.decision] > 1 ||
+			v.identities[answer.request] > 1 || v.identities[answer.decision] > 1 {
 			twice++
 		}
 	}
