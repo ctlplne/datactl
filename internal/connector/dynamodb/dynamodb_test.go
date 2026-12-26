@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,9 +157,17 @@ func read(t testing.TB, s *session, o connector.Object, plan connector.ReadPlan)
 
 func TestItemsAreReadInBoundsAndWithinTheShareOfCapacity(t *testing.T) {
 	f := shop(t)
+	// The segments of a full scan ask to pause concurrently. ReadTable joins
+	// them all before the assertion below.
+	var mu sync.Mutex
 	var waited time.Duration
 	old := pause
-	pause = func(ctx context.Context, d time.Duration) error { waited = max(waited, d); return ctx.Err() }
+	pause = func(ctx context.Context, d time.Duration) error {
+		mu.Lock()
+		waited = max(waited, d)
+		mu.Unlock()
+		return ctx.Err()
+	}
 	t.Cleanup(func() { pause = old })
 	s := open(t, f, nil)
 	o := discover(t, s)[region+"/customers"]
