@@ -278,12 +278,12 @@ func (s *Service) store(ctx context.Context, p *authn.Principal, id ids.UUID, in
 			// Bind both credential forms to the same receiver and trust settings.
 			// Compare with the row being updated so a concurrent edit cannot
 			// move a credential after a separate check.
-			const keepCredential = `$12::bytea IS NULL AND $13::text = ''
+			const unchangedDestinationWithoutReplacement = `$12::bytea IS NULL AND $13::text = ''
 				AND format = $3 AND address = $4 AND settings = $5::jsonb AND ca_pem = $10`
 			var tag interface{ RowsAffected() int64 }
 			tag, err = tx.Exec(ctx, `UPDATE export_streams SET name = $2, format = $3,
-				secret = CASE WHEN `+keepCredential+` THEN secret ELSE $12 END,
-				secret_ref = CASE WHEN `+keepCredential+` THEN secret_ref ELSE $13 END,
+				secret = CASE WHEN `+unchangedDestinationWithoutReplacement+` THEN secret ELSE $12 END,
+				secret_ref = CASE WHEN `+unchangedDestinationWithoutReplacement+` THEN secret_ref ELSE $13 END,
 				address = $4, settings = $5, classes = $6, ocsf = $7, include_names = $8, include_people = $9, ca_pem = $10, state = $11, updated_at = greatest($14::timestamptz, updated_at + interval '1 microsecond'),
 				attempts = 0, next_attempt_at = NULL, last_error = '' WHERE id = $1`,
 				id.String(), strings.TrimSpace(in.Name), in.Format, in.Address, settings, in.Classes, in.OCSF, in.Names, in.People, in.CAPEM, state, sealed, in.TokenRef, now)
