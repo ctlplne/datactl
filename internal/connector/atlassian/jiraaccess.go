@@ -329,6 +329,11 @@ func (s *jira) ReadAccess(ctx context.Context, scope connector.Scope, emit func(
 		return err
 	}
 	r := &reading{s: s, f: &facts{emit: emit, account: s.set.cloud, seen: map[string]bool{}}, level: map[string][]holder{}}
+	if s.set.site == "" {
+		if err := r.f.gap(s.unprobed().Ref.ID, "", noSite); err != nil {
+			return err
+		}
+	}
 	for _, p := range projects {
 		if err := r.project(ctx, p); err != nil {
 			return err
@@ -407,12 +412,16 @@ func (r *reading) project(ctx context.Context, p project) error {
 			again = want(members) || again
 		}
 	}
+	open := "" // an issue without a security level, to ask for
 	for _, i := range issues {
 		if err := r.issue(ctx, p, perIssue, i, levels[i.level()]); err != nil {
 			return err
 		}
+		if open == "" && i.level() == "" {
+			open = i.ID
+		}
 	}
-	return nil
+	return r.publicProject(ctx, p, open, slices.ContainsFunc(holders, func(h holder) bool { return h.Type == "anyone" }))
 }
 
 // issue emits what holds for one issue alone: holders that depend on it, and
@@ -572,4 +581,39 @@ func (r *reading) comments(ctx context.Context, p project, i issue) error {
 		}
 	}
 	return nil
+}
+
+// publicProject asks whether the project, or one issue of it, is shown without
+// signing in, and says where that disagrees with the permission scheme. What
+// either of them opens stays open.
+func (r *reading) publicProject(ctx context.Context, p project, issue string, scheme bool) error {
+	asks := []ask{{path: "/rest/api/3/project/" + url.PathEscape(p.ID), id: p.ID}}
+	if issue != "" {
+		asks = append(asks, ask{path: "/rest/api/3/issue/" + url.PathEscape(issue), query: url.Values{"fields": {"updated"}}, id: issue})
+	}
+	if r.s.set.site == "" {
+		return nil
+	}
+	ok, err := r.s.siteProved(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return r.f.gap(r.s.id("project", p.ID), "", otherSite)
+	}
+	got, err := r.s.cl.public(ctx, r.s.set.site, asks...)
+	switch {
+	case err != nil:
+		return err
+	case got == unsure:
+		return r.f.gap(r.s.id("project", p.ID), "", unsureReason)
+	case got == refused && scheme:
+		r.s.note("the permission scheme of the project " + label(p.Key) + " lets anyone browse it, and asked without signing in the site refused: it is shown as open to anyone")
+		return nil
+	case got == refused:
+		return nil
+	case !scheme:
+		r.s.note("the project " + label(p.Key) + " is read without signing in, although its permission scheme does not say so")
+	}
+	return r.f.open(r.s.id("project", p.ID))
 }

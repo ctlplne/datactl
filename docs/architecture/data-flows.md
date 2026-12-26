@@ -93,7 +93,9 @@ Hosts that a source kind contacts (`Endpoints` in each `internal/connector/*` pa
 | `microsoft365` | The hosts of the chosen cloud: `login.microsoftonline.com` and `graph.microsoft.com` for the public one, for downloads the tenant's own `<name>.sharepoint.com` and `<name>-my.sharepoint.com`, and with `site_groups` SharePoint's REST interface on the first of those. See [the source page](../operators/sources/microsoft365.md) |
 | `gcp_project` | The API hosts of the listed services below `googleapis.com`, the token hosts of the credential mode, or the metadata server. Only reads. See [the source page](../operators/sources/gcp.md) |
 | `slack` | `slack.com` for the Web API, `files.slack.com` for file downloads, and `api.slack.com` when the audit log is read. See [the source page](../operators/sources/slack.md) |
-| `confluence`, `jira` | `api.atlassian.com`; `auth.atlassian.com` for OAuth client credentials; `api.media.atlassian.com` for Confluence attachments. See [the source page](../operators/sources/atlassian.md) |
+| `confluence`, `jira` | `api.atlassian.com`; `auth.atlassian.com` for OAuth client credentials; `api.media.atlassian.com` for Confluence attachments; the site itself (`NAME.atlassian.net`) without any credential when `site_url` is set. See [the source page](../operators/sources/atlassian.md) |
+| `github` | The API of the configured GitHub (`api.github.com`, `api.NAME.ghe.com` or the server itself), and for release assets of github.com and ghe.com `release-assets.githubusercontent.com` and `objects.githubusercontent.com`. See [the source page](../operators/sources/github.md) |
+| `gitlab` | The configured GitLab only. See [the source page](../operators/sources/gitlab.md) |
 | `gcs` | `storage.googleapis.com` and, depending on the credential mode, Google's token, IAM and Resource Manager hosts or the metadata server. See [the source page](../operators/sources/gcs.md) |
 | `googleworkspace` | `oauth2.googleapis.com`, `www.googleapis.com`, `admin.googleapis.com`, `gmail.googleapis.com` when mail is read, `drivelabels.googleapis.com` with labels, the STS and IAM Credentials hosts with federation. See [the source page](../operators/sources/googleworkspace.md) |
 | `bigquery` | `bigquery.googleapis.com`, `cloudresourcemanager.googleapis.com`, `iam.googleapis.com`, `analyticshub.googleapis.com` when listings are read, and Google's token hosts or the metadata server. See [the source page](../operators/sources/bigquery.md) |
@@ -230,6 +232,8 @@ Packages that are linked into a product binary or could be. Test helpers and the
 | `internal/connector/microsoft365` | Source reads, downloads, token requests and reviewed changes |
 | `internal/connector/slack` | Source reads, file downloads, the audit log and reviewed changes |
 | `internal/connector/atlassian` | Source reads, attachment downloads, token requests and reviewed changes |
+| `internal/connector/github` | Source reads, asset downloads, installation token requests and reviewed changes |
+| `internal/connector/gitlab` | Source reads and reviewed changes |
 | `internal/connector/mongodb` | Source reads and DNS lookups |
 | `internal/connector/mysql` | Source reads |
 | `internal/connector/postgres` | Source reads and reviewed changes |

@@ -15,8 +15,9 @@ import (
 // answer, as Atlassian's OpenAPI descriptions give them. Read on 2026-12-26
 // from, under https://dac-static.atlassian.com/cloud/:
 // confluence/openapi-v2.v3.json, confluence/swagger.v3.json and
-// jira/platform/swagger-v3.v3.json. A field with a ? is one that the
-// description does not show.
+// jira/platform/swagger-v3.v3.json. The table was transcribed by reading those
+// files and was not compared with them by a program. A field with a ? is one
+// that the description does not show.
 type operation struct {
 	method, path string // {} stands for one segment
 	params       string // the query parameters that are sent
@@ -31,7 +32,14 @@ const (
 )
 
 var operations = []operation{
+	// To the site itself, without any credential.
+	{"GET", "/_edge/tenant_info", "", "none: a support article names it", "cloudId:string"},
+	{"GET", "/wiki/api/v2/spaces/{}", "", "none", "id:string"},
+	{"GET", "/wiki/api/v2/pages/{}", "", "none", "id:string"},
+	{"GET", "/rest/api/3/project/{}", "", "none", "id:string"},
+	{"GET", "/rest/api/3/issue/{}", "fields", "none", "id:string"},
 	{"GET", v2 + "/spaces", "limit cursor", "read:space:confluence", "results[].id:string results[].key:string results[].name:string _links.next:string"},
+	{"GET", v2 + "/spaces/{}", "", "read:space:confluence", "id?:string (asked without a credential)"},
 	{"GET", v2 + "/spaces/{}/permissions", "limit cursor", "read:space:confluence",
 		"results[].id:string results[].principal.type:user|group|role results[].principal.id:string results[].operation.key:string results[].operation.targetType:string"},
 	{"GET", v2 + "/spaces/{}/pages", "limit cursor depth", "read:page:confluence",

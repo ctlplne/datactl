@@ -30,12 +30,16 @@ const (
 
 var now = time.Now
 
+// plainSite lets a test stand in for a site on this machine.
+var plainSite = func(*url.URL) bool { return false }
+
 func shared(extra ...connector.Setting) []connector.Setting {
 	return append([]connector.Setting{
 		{Key: "cloud_id", Title: "Cloud ID of the site", Required: true, Help: "In Atlassian Administration (admin.atlassian.com), the part of the address after /s/."},
 		{Key: "token", Title: "API token or client secret", Secret: true, Required: true, Help: "Best: a service account (Administration, Directory, Service accounts) with an API token that has read scopes only. Or the secret of its OAuth 2.0 credential, with the client ID below."},
 		{Key: "client_id", Title: "OAuth 2.0 client ID", Help: "Only for an OAuth 2.0 credential of a service account."},
 		{Key: "email", Title: "Account e-mail", Help: "Only when the token is a personal account's API token."},
+		{Key: "site_url", Title: "Address of the site", Help: "https://NAME.atlassian.net. datactl asks it, without any credential, whether anybody on the internet can read a space or project. Without it that is not known."},
 		{Key: "attachments", Title: "Read attachments", Options: []string{"true", "false"}, Default: "true"},
 		{Key: "max_file_bytes", Title: "Largest attachment that is read", Default: strconv.Itoa(defaultMaxFile)},
 		{Key: "overlap_hours", Title: "Hours read again", Default: strconv.Itoa(defaultOverlap), Help: "A scan of changes reads this much before the last one, so that nothing falls between time zones."},
@@ -44,6 +48,7 @@ func shared(extra ...connector.Setting) []connector.Setting {
 
 type settings struct {
 	cloud, email, clientID, changeUser, changeEmail string
+	site                                            string
 	attachments                                     bool
 	maxFile                                         int64
 	overlap                                         time.Duration
@@ -55,6 +60,13 @@ func parse(d connector.Descriptor, cfg connector.Config) (*settings, error) {
 		changeUser: g("change_user"), changeEmail: g("change_email")}
 	if s.cloud == "" || len(s.cloud) > 64 || strings.Trim(s.cloud, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 		return nil, errors.New("cloud_id must be the site's ID: lower-case letters, digits and dashes")
+	}
+	if v := strings.TrimSuffix(strings.TrimSpace(g("site_url")), "/"); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || u.Path != "" || u.User != nil || u.RawQuery != "" || !plainSite(u) && (u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), ".atlassian.net")) {
+			return nil, errors.New("site_url must be the address of the site, https://NAME.atlassian.net")
+		}
+		s.site = u.String()
 	}
 	n, err := strconv.ParseInt(g("max_file_bytes"), 10, 64)
 	if err != nil || n < 1 || n > 1<<31 {
@@ -73,6 +85,9 @@ func endpoints(s *settings, kind string) ([]netx.Rule, error) {
 	list := []struct{ address, purpose string }{{hosts.api, "api"}}
 	if s.clientID != "" {
 		list = append(list, struct{ address, purpose string }{hosts.auth, "token requests"})
+	}
+	if s.site != "" {
+		list = append(list, struct{ address, purpose string }{s.site, "public access checks"})
 	}
 	if s.attachments && kind == Confluence {
 		list = append(list, struct{ address, purpose string }{hosts.media, "attachment downloads"})
@@ -102,6 +117,7 @@ type base struct {
 	cl  *client
 	set *settings
 	*notes
+	proved *bool
 }
 
 func (b *base) Close() error { b.cl.hc.Close(); return nil }

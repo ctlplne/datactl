@@ -134,7 +134,7 @@ func TestCheckNamesWhatIsMissing(t *testing.T) {
 }
 
 // reads are the requests that scanning may send.
-var reads = regexp.MustCompile(`^GET /ex/(confluence/[^/]+/wiki/(api/v2/|rest/api/(user/current|group|search|content/[0-9]+/(restriction/byOperation/read|child/attachment/[^/]+/download)))|jira/[^/]+/rest/api/3/(myself|project|search/jql|issue/|field|applicationrole|group/member|issuesecurityschemes/level/member|permissionscheme/|attachment/content/))`)
+var reads = regexp.MustCompile(`^GET /(_edge/tenant_info$|wiki/api/v2/(spaces|pages)/[0-9]+$|rest/api/3/(project|issue)/[0-9]+$)|^GET /ex/(confluence/[^/]+/wiki/(api/v2/|rest/api/(user/current|group|search|content/[0-9]+/(restriction/byOperation/read|child/attachment/[^/]+/download)))|jira/[^/]+/rest/api/3/(myself|project|search/jql|issue/|field|applicationrole|group/member|issuesecurityschemes/level/member|permissionscheme/|attachment/content/))`)
 
 func TestScanningOnlyReadsAndReportsNoContent(t *testing.T) {
 	f := world(t)

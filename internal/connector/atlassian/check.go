@@ -40,6 +40,13 @@ func (b *base) start(ctx context.Context, product string) (connector.CheckReport
 	}
 	r.Reachable, r.Identity = true, "account "+who+" on site "+b.set.cloud
 	r.Warnings = append(r.Warnings, "scopes beyond the need are not looked for; give the token read scopes only")
+	if b.set.site == "" {
+		r.Warnings = append(r.Warnings, "set site_url (https://NAME.atlassian.net): without it datactl cannot tell whether anybody on the internet reads a space or project")
+	} else if ok, err := b.siteProved(ctx); err != nil {
+		return r, err
+	} else if !ok {
+		r.Missing = append(r.Missing, "site_url: the address did not say that it is the site of cloud_id, so anonymous access is not checked")
+	}
 	return r, nil
 }
 

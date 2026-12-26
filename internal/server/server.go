@@ -35,6 +35,8 @@ import (
 	"github.com/ctlplne/datactl/internal/connector/files"
 	"github.com/ctlplne/datactl/internal/connector/gcpproject"
 	"github.com/ctlplne/datactl/internal/connector/gcs"
+	"github.com/ctlplne/datactl/internal/connector/github"
+	"github.com/ctlplne/datactl/internal/connector/gitlab"
 	"github.com/ctlplne/datactl/internal/connector/googleworkspace"
 	"github.com/ctlplne/datactl/internal/connector/ldap"
 	"github.com/ctlplne/datactl/internal/connector/microsoft365"
@@ -95,6 +97,8 @@ var RegisterConnectors = sync.OnceFunc(func() {
 	microsoft365.Register()
 	slack.Register()
 	atlassian.Register()
+	github.Register()
+	gitlab.Register()
 	googleworkspace.Register()
 	snowflake.Register()
 	bigquery.Register()

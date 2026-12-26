@@ -18,6 +18,8 @@ type space struct {
 	ID   string `json:"id"`
 	Key  string `json:"key"`
 	Name string `json:"name"`
+	// Status is current, archived or trashed.
+	Status string `json:"status"`
 }
 
 type revision struct {
@@ -254,6 +256,12 @@ func (s *confluence) Discover(ctx context.Context, scope connector.Scope, cursor
 		if err := send(connector.Object{Ref: connector.Ref{Account: s.set.cloud, ID: s.id("site"), Path: "confluence"}, Kind: "site", Name: "confluence", State: connector.StatePresent}); err != nil {
 			return err
 		}
+		if s.set.site == "" {
+			// Listed whatever the scope: the gap needs a place.
+			if err := emit(s.unprobed()); err != nil {
+				return err
+			}
+		}
 	}
 	for _, sp := range spaces {
 		// The checkpoint is the key of the last space that is done.
@@ -389,7 +397,7 @@ func (s *confluence) spacePermissions(ctx context.Context, spaceID string) ([]sp
 var restrictedView = []string{"restricted-view"}
 
 // principalOf emits whom a space permission names.
-func (s *confluence) principalOf(ctx context.Context, f *facts, names map[string]string, kind, id string) (string, error) {
+func (s *confluence) principalOf(ctx context.Context, f *facts, sp string, names map[string]string, kind, id string) (string, error) {
 	switch kind {
 	case "user":
 		return f.person(id)
@@ -400,6 +408,8 @@ func (s *confluence) principalOf(ctx context.Context, f *facts, names map[string
 		}
 		return s.group(ctx, f, id, name)
 	case "anonymous":
+		// Not a type that the description names; taken if a site sends it.
+		f.seen["anonymous-listed|"+sp] = true
 		return f.anyone()
 	}
 	return f.unknown("atl:other:"+kind+":"+id, "A "+label(kind)+" that datactl cannot list")
@@ -443,7 +453,7 @@ func (s *confluence) spaceAccess(ctx context.Context, f *facts, names map[string
 		default:
 			continue
 		}
-		who, err := s.principalOf(ctx, f, names, p.Principal.Type, p.Principal.ID)
+		who, err := s.principalOf(ctx, f, sp.ID, names, p.Principal.Type, p.Principal.ID)
 		if err != nil {
 			return err
 		}
@@ -455,14 +465,45 @@ func (s *confluence) spaceAccess(ctx context.Context, f *facts, names map[string
 	return nil
 }
 
-func (s *confluence) pageAccess(ctx context.Context, f *facts, pageID string) error {
+// publicSpace asks whether the space, or one page of it, is shown without
+// signing in. Restrictions of pages still narrow what that opens.
+func (s *confluence) publicSpace(ctx context.Context, f *facts, sp space, page string) error {
+	asks := []ask{{path: "/wiki/api/v2/spaces/" + url.PathEscape(sp.ID), id: sp.ID}}
+	if page != "" {
+		asks = append(asks, ask{path: "/wiki/api/v2/pages/" + url.PathEscape(page), id: page})
+	}
+	ok, err := s.siteProved(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return f.gap(s.id("space", sp.ID), "", otherSite)
+	}
+	got, err := s.cl.public(ctx, s.set.site, asks...)
+	switch {
+	case err != nil:
+		return err
+	case got == unsure:
+		return f.gap(s.id("space", sp.ID), "", unsureReason)
+	case got == refused:
+		return nil
+	}
+	if !f.seen["anonymous-listed|"+sp.ID] {
+		s.note("the space " + label(sp.Key) + " is read without signing in, although its listed permissions name nobody anonymous")
+	}
+	return f.open(s.id("space", sp.ID))
+}
+
+// pageAccess emits who is on the allow list of a page and says whether it has
+// one.
+func (s *confluence) pageAccess(ctx context.Context, f *facts, pageID string) (bool, error) {
 	object := s.id("page", pageID)
 	r, err := s.restrictionOf(ctx, pageID)
 	if errors.Is(err, connector.ErrDenied) || errors.Is(err, connector.ErrNotFound) {
-		return f.gap(object, "", "the restrictions of the page could not be read")
+		return false, f.gap(object, "", "the restrictions of the page could not be read")
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Removing the last entry would open the page to the whole space, so it is
 	// never offered.
@@ -474,22 +515,22 @@ func (s *confluence) pageAccess(ctx context.Context, f *facts, pageID string) er
 	}
 	for _, m := range r.Users {
 		if err := f.principal(m.principal()); err != nil {
-			return err
+			return false, err
 		}
 		if err := f.grant(object, userID(m.ID), viewRestriction, restrictedView, false, ref(m.ID, "")); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for _, g := range r.Groups {
 		who, err := s.group(ctx, f, g.ID, g.Name)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := f.grant(object, who, viewRestriction, restrictedView, false, ref("", g.ID)); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return r.entries() > 0, nil
 }
 
 const viewRestriction = "view restriction"
@@ -506,6 +547,11 @@ func (s *confluence) ReadAccess(ctx context.Context, scope connector.Scope, emit
 	if err != nil {
 		return err
 	}
+	if s.set.site == "" {
+		if err := f.gap(s.unprobed().Ref.ID, "", noSite); err != nil {
+			return err
+		}
+	}
 	for _, sp := range spaces {
 		if err := s.spaceAccess(ctx, f, names, sp); err != nil {
 			return err
@@ -520,9 +566,14 @@ func (s *confluence) ReadAccess(ctx context.Context, scope connector.Scope, emit
 		if err != nil {
 			return err
 		}
+		open := "" // a page without a restriction of its own, to ask for
 		for _, p := range pages {
-			if err := s.pageAccess(ctx, f, p.ID); err != nil {
+			restricted, err := s.pageAccess(ctx, f, p.ID)
+			if err != nil {
 				return err
+			}
+			if !restricted && !p.blog && open == "" {
+				open = p.ID
 			}
 			// What a folder or another container above a page restricts is not
 			// read, so who reads the page is not known for sure.
@@ -530,6 +581,11 @@ func (s *confluence) ReadAccess(ctx context.Context, scope connector.Scope, emit
 				if err := f.gap(s.id("page", p.ID), "", "the page is inside a "+label(p.ParentType)+", whose restrictions are not read"); err != nil {
 					return err
 				}
+			}
+		}
+		if sp.Status != "archived" && s.set.site != "" {
+			if err := s.publicSpace(ctx, f, sp, open); err != nil {
+				return err
 			}
 		}
 	}
@@ -545,7 +601,7 @@ func (s *confluence) ReadObjectAccess(ctx context.Context, refs []connector.Ref,
 		if !ok || len(parts) != 2 || parts[0] != "page" {
 			continue
 		}
-		if err := s.pageAccess(ctx, f, parts[1]); err != nil {
+		if _, err := s.pageAccess(ctx, f, parts[1]); err != nil {
 			return err
 		}
 	}

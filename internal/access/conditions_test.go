@@ -47,6 +47,8 @@ var shapes = map[string]shape{
 	// ask for is tested with the connector.
 	"confluence": {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"jira":       {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
+	"github":     {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
+	"gitlab":     {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"redshift":   {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE"}, memberConditions: true, objectGrantConditions: true},
 	"bigquery":   {down: map[string]string{"scope": "tree"}, memberConditions: true, objectGrantConditions: true},
 	"snowflake":  {down: map[string]string{"scope": "tree"}, needs: []string{"USAGE", "USAGE"}, steps: true, memberConditions: true, objectGrantConditions: true},

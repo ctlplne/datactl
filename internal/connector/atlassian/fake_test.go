@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 
 	"slices"
 	"strconv"
@@ -37,8 +38,9 @@ type FPerm struct {
 }
 
 type FSpace struct {
-	ID, Key string
-	Perms   []FPerm
+	ID, Key          string
+	Public, Archived bool
+	Perms            []FPerm
 }
 
 type FPage struct {
@@ -55,6 +57,7 @@ type FHolder struct{ Type, Parameter, Value string }
 
 type FProject struct {
 	ID, Key string
+	Public  bool
 	Browse  []FHolder
 	Roles   map[string][]string // role ID to actors: "user:x" or "group:y"
 	Lead    string
@@ -84,6 +87,13 @@ type Fake struct {
 	Refuse   func(path string) int // HTTP status to answer instead
 	Ignore   bool                  // writes answer success and change nothing
 	Requests []Seen
+	// Anonymous answers every request without a credential with this status;
+	// 200 with a page that is not the thing asked for.
+	Anonymous int
+	// SiteID is what the site says its cloud ID is; SignIn redirects requests
+	// without a credential there instead of refusing them.
+	SiteID string
+	SignIn string
 	// Drop names a field to take out of the answer to a request.
 	Drop    func(path, query string) string
 	Dropped func()
@@ -91,18 +101,19 @@ type Fake struct {
 }
 
 func NewFake(t testing.TB) *Fake {
-	f := &Fake{PageSize: 2, Groups: map[string][]string{}, Levels: map[string][]FHolder{}, Apps: map[string][]string{}}
+	f := &Fake{PageSize: 2, SiteID: cloud, Groups: map[string][]string{}, Levels: map[string][]FHolder{}, Apps: map[string][]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.answer))
 	t.Cleanup(f.Server.Close)
-	old, oldNow := hosts, now
+	old, oldNow, oldPlain := hosts, now, plainSite
+	plainSite = func(u *url.URL) bool { return u.Hostname() == "127.0.0.1" }
 	hosts = hostSet{api: f.Server.URL, auth: f.Server.URL, media: f.Server.URL}
 	now = func() time.Time { return time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC) }
-	t.Cleanup(func() { hosts, now = old, oldNow })
+	t.Cleanup(func() { hosts, now, plainSite = old, oldNow, oldPlain })
 	return f
 }
 
 func (f *Fake) Settings(extra map[string]string) map[string]string {
-	m := map[string]string{"cloud_id": cloud}
+	m := map[string]string{"cloud_id": cloud, "site_url": f.Server.URL}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -190,6 +201,22 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	f.Requests = append(f.Requests, Seen{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Auth: r.Header.Get("Authorization")})
 	account := map[string]string{"Bearer " + scanToken: scanner, "Bearer " + chgToken: remover}[r.Header.Get("Authorization")]
+	// The site itself: its ID, and what it shows without signing in. The
+	// gateway answers nothing without a credential.
+	if !strings.HasPrefix(r.URL.Path, "/ex/") && !strings.HasPrefix(r.URL.Path, "/oauth/") {
+		switch {
+		case r.Header.Get("Authorization") != "":
+			w.WriteHeader(http.StatusBadRequest)
+		case r.URL.Path == "/_edge/tenant_info":
+			reply(w, js{"cloudId": f.SiteID})
+		case f.SignIn != "":
+			w.Header().Set("Location", f.SignIn)
+			w.WriteHeader(http.StatusFound)
+		default:
+			f.public(w, r)
+		}
+		return
+	}
 	if account == "" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -225,7 +252,11 @@ func (f *Fake) confluence(w http.ResponseWriter, r *http.Request, path, account 
 	case path == "/wiki/api/v2/spaces":
 		var out []js
 		for _, s := range f.Spaces {
-			out = append(out, js{"id": s.ID, "key": s.Key, "name": "Space " + s.Key})
+			status := "current"
+			if s.Archived {
+				status = "archived"
+			}
+			out = append(out, js{"id": s.ID, "key": s.Key, "name": "Space " + s.Key, "status": status})
 		}
 		f.cursor(w, r, out)
 	case path == "/wiki/rest/api/group":
@@ -609,3 +640,28 @@ func commentJSON(text string, v FVisibility) js {
 
 // FVisibility is a comment that only a group or a project role may read.
 type FVisibility struct{ Type, ID, Name, Text string }
+
+// public answers a request without a credential: the space, project, page or
+// issue if it is public, otherwise 401.
+func (f *Fake) public(w http.ResponseWriter, r *http.Request) {
+	if f.Anonymous != 0 {
+		w.WriteHeader(f.Anonymous)
+		_, _ = io.WriteString(w, "<html>sign in</html>")
+		return
+	}
+	seg := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	id := seg[len(seg)-1]
+	open := func(space string) bool {
+		return slices.ContainsFunc(f.Spaces, func(s *FSpace) bool { return s.ID == space && s.Public })
+	}
+	switch kind := seg[len(seg)-2]; {
+	case kind == "spaces" && open(id):
+	case kind == "pages" && f.Page(id) != nil && open(f.Page(id).Space) && f.visible("", f.Page(id)):
+	case kind == "project" && f.project(id) != nil && f.project(id).Public:
+	case kind == "issue" && slices.ContainsFunc(f.Issues, func(i *FIssue) bool { return i.ID == id && i.Level == "" && f.project(i.Project).Public }):
+	default:
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	reply(w, js{"id": id})
+}

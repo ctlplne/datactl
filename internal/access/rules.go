@@ -68,6 +68,8 @@ var ruleSets = map[string]*rules{
 	"files":              &filesRules,
 	"gcp_project":        &gcpProjectRules,
 	"gcs":                &gcsRules,
+	"github":             &githubRules,
+	"gitlab":             &gitlabRules,
 	"googleworkspace":    &googleWorkspaceRules,
 	"jira":               &jiraRules,
 	"mariadb":            &mysqlRules,
@@ -721,4 +723,25 @@ var jiraRules = rules{
 		return out
 	},
 	missing: "Product licences, attachments of restricted comments, and what filters, boards and dashboards are shared with are not evaluated.",
+}
+
+// GitHub ----------------------------------------------------------------------
+
+// Rights add up: what the organisation grants over all repositories, and what
+// visibility, teams, collaborators, keys and apps give on one.
+var githubRules = rules{
+	edge:    always,
+	covers:  treeCovers,
+	missing: "Single sign-on and IP allow lists, rights of enterprise owners and security managers, organisation roles and which repositories an app was limited to are not read.",
+}
+
+// GitLab ----------------------------------------------------------------------
+
+// Rights add up: roles held directly, inherited from groups or brought by an
+// invitation, what visibility opens, and deploy keys and tokens. The connector
+// grants each part of a project on its own, so nothing further is asked.
+var gitlabRules = rules{
+	edge:    always,
+	covers:  treeCovers,
+	missing: "Protected branch rules, custom roles, external users, administrators of the instance and enforced single sign-on are not read.",
 }

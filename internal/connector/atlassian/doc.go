@@ -16,6 +16,7 @@
 //   - https://developer.atlassian.com/cloud/confluence/rate-limiting/
 //   - https://developer.atlassian.com/cloud/jira/platform/rate-limiting/
 //   - https://support.atlassian.com/confluence-cloud/docs/add-or-remove-page-restrictions/
+//   - https://support.atlassian.com/jira/kb/retrieve-my-atlassian-sites-cloud-id/
 //
 // What the descriptions do not say, so that a real site has to confirm it:
 //
@@ -33,6 +34,9 @@
 //     types are user, group and role. A role is shown as people who cannot be
 //     listed.
 //   - The next link of the CQL search.
+//   - What a site answers to a request without a credential: that the thing is
+//     returned when it is public, and 401, 403, 404 or a redirect to a sign-in
+//     page when it is not.
 //
 // Not evaluated: Confluence's product access ("can use"), whether space
 // administrators can read restricted pages, space roles, public access links

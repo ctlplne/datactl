@@ -262,6 +262,11 @@ func (s *jira) Discover(ctx context.Context, scope connector.Scope, cursor strin
 		if err := send(connector.Object{Ref: connector.Ref{Account: s.set.cloud, ID: s.id("site"), Path: "jira"}, Kind: "site", Name: "jira", State: connector.StatePresent}); err != nil {
 			return err
 		}
+		if s.set.site == "" {
+			if err := emit(s.unprobed()); err != nil {
+				return err
+			}
+		}
 	}
 	for _, p := range projects {
 		if cursor != "" && p.Key <= cursor {

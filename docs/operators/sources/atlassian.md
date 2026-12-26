@@ -43,6 +43,7 @@ A second account that administers the spaces to change. Set `change_user` to its
 | `token` | secret | API token, or OAuth client secret. |
 | `client_id` | | For OAuth 2.0 client credentials. |
 | `email` | | For a personal account's token. |
+| `site_url` | | The address of the site, for the checks without signing in. |
 | `attachments` | `true` | Read attachments. |
 | `max_file_bytes` | `104857600` | Larger attachments are `unsupported`. |
 | `overlap_hours` | `26` | A change scan reads this much before the last one. |
@@ -54,7 +55,7 @@ Scope paths look like `confluence/ENG/**` or `jira/PAY/**`.
 
 Content goes from Atlassian to the datactl worker and nowhere else; matched values are not stored. Page titles, issue keys, space and project names and people's names are stored as inventory. Issue summaries are read as content and not used as names.
 
-Hosts: `api.atlassian.com`; `auth.atlassian.com` with `client_id`; `api.media.atlassian.com` for Confluence attachments.
+Hosts: `api.atlassian.com`; the site itself with `site_url`; `auth.atlassian.com` with `client_id`; `api.media.atlassian.com` for Confluence attachments.
 
 ## Who can read
 
@@ -84,7 +85,7 @@ Atlassian limits requests per second per endpoint for API tokens. datactl sends 
 - Jira boards are not listed.
 - Comments that only a group or project role may read are listed as an object of their own under the issue, readable by those in that audience who also read the issue. The scanning account sees only restricted comments that it is in the audience of, and attachments of such comments are shown with the issue's readers.
 - A page inside a folder or other container is a gap: what the container restricts is not read.
-- Whether anonymous access appears in the space permissions is not said by Atlassian's description, which names users, groups and roles. Check anonymous access in Atlassian's own settings.
+- **Asked without signing in.** Atlassian's description of space permissions names users, groups and roles only, so datactl asks the site itself. Set `site_url` to `https://NAME.atlassian.net`. datactl first asks it for its cloud ID (`/_edge/tenant_info`) and uses the address only if that is `cloud_id`. Then, for each space and project (archived ones excepted) and for one unrestricted page or one issue without a security level, it sends the request without any credential. An answer with the thing asked for means that anybody reads it, and it is shown that way even if the listed permissions say otherwise. 401, 403, 404 and a redirect to a sign-in page mean not public. Anything else is a gap. At most two requests for each space or project. **Without `site_url` nothing is asked**: the source then has one gap, on an entry called "anonymous access", and the permissions of spaces and pages are shown as they are listed. That Atlassian answers in these ways has not been seen on a real site.
 - Change scans find what search reports as modified. Deletions and changes of restrictions, permission schemes and roles wait for a full scan. The security level of a changed issue is read again.
 
 ## Failures

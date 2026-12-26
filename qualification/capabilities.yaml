@@ -1763,6 +1763,127 @@ capabilities:
         asserts: "the last entry of a restriction is never removed and an unconfirmed write is not called done"
         kind: stand_in
     unproven: "Never run against an Atlassian site."
+  - id: sources.github
+    title: "Discover GitHub repositories, their history and texts, and who can read them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "a GitHub organisation"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/github.md]
+    proof:
+      - test: internal/connector/github.TestListingAndReading
+        asserts: "files, branches, added lines of commits, issues, releases and assets are listed and read, and what is not read says so"
+        kind: stand_in
+      - test: internal/connector/github.TestEffectiveAccessMatchesTheDocumentation
+        asserts: "in 60 made-up organisations read, write and admin equal those of an evaluator written separately from the documentation, before and after a removal"
+        kind: stand_in
+      - test: internal/connector/github.TestWhatCannotBeReadIsAGapNotNobody
+        asserts: "access that cannot be read is a gap"
+        kind: stand_in
+      - test: internal/connector/github.TestAMissingFieldThatReadersDependOnIsNeverSilent
+        asserts: "an answer without a field that readers depend on ends in an error or a gap"
+        kind: stand_in
+      - test: internal/connector/github.TestScanningOnlyReadsAndReportsNoContent
+        asserts: "scanning sends only documented reads and reports no content and no key"
+        kind: stand_in
+      - test: internal/connector/github.TestCheckNamesMissingAndExcessPermissions
+        asserts: "the check names missing and excess permissions of the app"
+        kind: stand_in
+      - test: internal/connector/github.TestRateLimitsAreWaitedOutOrReported
+        asserts: "short rate limits are waited out and long ones reported"
+        kind: stand_in
+    unproven: "Never run against a GitHub organisation. The connector's documentation lists what GitHub's pages did not confirm."
+    support:
+      group: "source"
+      name: "GitHub (GitHub.com, Enterprise Cloud, Enterprise Server)"
+      tried: "A stand-in written here. Never an organisation."
+      works: "Repositories, files, recent history, issues, releases, owners, members, teams, collaborators, deploy keys, apps, visibility, audit log and change scans against the stand-in."
+      partial: "Changes of membership wait for a full scan. An app limited to selected repositories is shown as conditional."
+      missing: "A real organisation. Wikis, Git LFS content, Actions artifacts and logs, single sign-on and IP allow lists."
+  - id: sources.github.changes
+    title: "Remove access to a GitHub repository after review"
+    section: "9"
+    stage: D2
+    roles: [data_engineer, approver]
+    status: implemented
+    evidence: none
+    counterpart: "a GitHub organisation"
+    surfaces:
+      docs: [docs/operators/sources/github.md]
+    proof:
+      - test: internal/connector/github.TestFromScanToVerifiedChanges
+        asserts: "through the product: scan, classify, propose, approve, remove a team, observe and give it back"
+        kind: stand_in
+      - test: internal/connector/github.TestEachChangeAndWhatCanBeTakenBack
+        asserts: "a team and a deploy key can be given back; a collaborator and public visibility cannot, and the plan says so"
+        kind: stand_in
+      - test: internal/connector/github.TestWhatIsNotChanged
+        asserts: "a renamed repository, a member, a drifted permission and an unconfirmed write are refused or not called done"
+        kind: stand_in
+    unproven: "Never run against a GitHub organisation."
+  - id: sources.gitlab
+    title: "Discover GitLab projects, their history and texts, and who can read them"
+    section: "6"
+    stage: D2
+    roles: [data_engineer]
+    status: implemented
+    evidence: none
+    counterpart: "a GitLab instance"
+    surfaces:
+      console: [/sources, /sources/new, "/sources/:id/*"]
+      docs: [docs/operators/sources/gitlab.md]
+    proof:
+      - test: internal/connector/gitlab.TestListingAndReading
+        asserts: "files, history, issues, merge requests, notes, snippets and wiki pages are read, and what is not read says so"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestEffectiveAccessMatchesTheDocumentation
+        asserts: "in 60 made-up groups who reads each part of a project equals an evaluator written separately from the documentation, before and after a removal"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestInternalNotesAndConfidentialIssuesHaveFewerReaders
+        asserts: "internal notes and confidential issues are read by fewer, and unsettled rights stay open"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestWhatCannotBeReadIsAGapNotNobody
+        asserts: "access that cannot be read is a gap"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestAMissingFieldThatReadersDependOnIsNeverSilent
+        asserts: "an answer without a field that readers depend on ends in an error or a gap"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestScanningOnlyReadsAndReportsNoContent
+        asserts: "scanning sends only reads and reports no content"
+        kind: stand_in
+    unproven: "Never run against a GitLab instance. The connector's documentation lists what GitLab's pages did not confirm."
+    support:
+      group: "source"
+      name: "GitLab (GitLab.com, Dedicated, self-managed)"
+      tried: "A stand-in written here. Never an instance."
+      works: "Projects, files, history, issues, merge requests, notes, snippets, wikis, memberships, invitations, visibility, keys, tokens and change scans against the stand-in."
+      partial: "Uploads, packages and artifacts are names and sizes. Some role rights show as possible."
+      missing: "A real instance. Protected branches, custom roles, external users and enforced single sign-on."
+  - id: sources.gitlab.changes
+    title: "Remove access to a GitLab project or group after review"
+    section: "9"
+    stage: D2
+    roles: [data_engineer, approver]
+    status: implemented
+    evidence: none
+    counterpart: "a GitLab instance"
+    surfaces:
+      docs: [docs/operators/sources/gitlab.md]
+    proof:
+      - test: internal/connector/gitlab.TestFromScanToVerifiedChanges
+        asserts: "through the product: scan, classify, propose, approve, end a membership, observe and give it back"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestEachChangeAndWhatCanBeTakenBack
+        asserts: "memberships, invitations and keys can be given back; tokens and visibility cannot, and the plan says so"
+        kind: stand_in
+      - test: internal/connector/gitlab.TestWhatIsNotChanged
+        asserts: "a drifted permission and an unconfirmed write are refused or not called done"
+        kind: stand_in
+    unproven: "Never run against a GitLab instance."
   - id: sources.catalog.collaboration
     title: "Discover Box and Dropbox content and sharing"
     section: "6"
