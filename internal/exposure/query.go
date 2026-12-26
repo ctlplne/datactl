@@ -57,10 +57,14 @@ func (s *Service) List(ctx context.Context, p *authn.Principal, f Filter) ([]Ite
 	}
 	all, sources, sites := p.Access.Filter(authz.AccessRead)
 	err := s.DB.ReadTenant(ctx, p.Tenant, func(ctx context.Context, tx db.Tx) error {
+		// The default badge ignores a missing activity feed. The explicit
+		// filter promises every factor is known, including unused access.
+		// Apply it before LIMIT so skipped objects never consume a page.
 		rows, err := tx.Query(ctx, `SELECT e.object_id::text, e.source_id::text, s.name, o.path, o.kind, e.tier, e.score, e.known_score, e.uncertain, e.facts, e.changed_at
 			FROM exposure_scores e JOIN objects o ON o.id = e.object_id JOIN sources s ON s.id = e.source_id
 			WHERE (e.score < $1 OR e.score = $1 AND e.object_id > $2) AND o.removed_at IS NULL AND ($3 OR s.id = ANY($4::uuid[]) OR s.site_id = ANY($5::uuid[]))
-			AND ($6::uuid IS NULL OR e.source_id = $6) AND ($7 = '' OR e.tier = $7) AND (NOT $8 OR NOT e.uncertain)
+			AND ($6::uuid IS NULL OR e.source_id = $6) AND ($7 = '' OR e.tier = $7)
+			AND (NOT $8 OR (NOT e.uncertain AND e.facts @> '{"usage_known": true}'::jsonb))
 			ORDER BY e.score DESC, e.object_id LIMIT $9`, score, after, all, sources, sites, optional(f.Source), f.Tier, f.Sure, f.Limit+1)
 		if err != nil {
 			return err
