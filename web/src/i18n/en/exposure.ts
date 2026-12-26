@@ -6,6 +6,7 @@ export const exposure = {
 
   "nav.exposure": "Exposure",
   "xp.title": "Exposure",
+  "xp.sealedObject": "Exposure of a sealed object",
   "xp.intro": "Every data object datactl knows, the most exposed first, so that you know what to do first. Each rank shows the factors it is made of. What datactl cannot tell counts at its worst.",
   "xp.nav": "Exposure sections",
   "xp.tab.list": "Ranked",

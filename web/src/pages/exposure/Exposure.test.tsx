@@ -172,3 +172,26 @@ describe("exposure", () => {
     expect(shortSeal("~mzxw6ytboi4dmnzz")).toBe("~mzxw6ytb…");
   });
 });
+
+describe("object headings", () => {
+  it.each([false, true])("shows one concise object name and keeps the full sealed value out of the browser title (sealed=%s)", async (sealed) => {
+    const path = sealed ? "shop.~" + "mzxw6ytboi4dmnzz".repeat(4) : "shop.customers";
+    const server = mockServer([
+      { path: "/api/v1/session", respond: () => ok(sessionBody({ permissions: ["access.read"] })) },
+      { path: "/api/v1/roles", respond: () => ok({ items: [] }) },
+      { path: "/api/v1/exposure/obj_1", respond: () => ok({ ...detail, path }) },
+    ]);
+    vi.stubGlobal("fetch", vi.fn(server.fn));
+    renderApp(<Routes><Route path="/exposure/*" element={<Exposure />} /></Routes>, "/exposure/obj_1");
+    await screen.findByRole("heading", { name: "What the rank is made of" });
+    if (sealed) {
+      expect(document.title).not.toContain(path);
+      expect(document.body.textContent).not.toContain(path);
+      expect(screen.getByText(shortSeal(path.slice(5)))).toBeVisible();
+      expect(screen.getByRole("button", { name: "Copy the whole name" })).toBeEnabled();
+    } else {
+      expect(screen.getAllByText(path)).toHaveLength(1);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(path);
+    }
+  });
+});

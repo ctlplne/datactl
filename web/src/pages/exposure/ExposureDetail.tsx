@@ -12,6 +12,7 @@ import { api, type Schemas } from "@/lib/api";
 import { settleKey } from "@/lib/exposure";
 import { endOfLocalDay, formatNumber, formatTime, localDay as day } from "@/lib/format";
 import { useGet, useList } from "@/lib/query";
+import { sealParts } from "@/lib/seal";
 import { t } from "@/i18n";
 import { ChallengeList } from "./Challenges";
 import { OpenCases } from "./Exposure";
@@ -46,6 +47,7 @@ export function ExposureDetail() {
   if (q.isPending) return <PageSkeleton />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const x = q.data as Detail;
+  const sealed = sealParts(x.path).some((p) => p.sealed);
   const factors = [...(x.factors ?? [])].sort((a, b) => (a.name === "sensitivity" || a.name === "volume" ? 0 : 1) - (b.name === "sensitivity" || b.name === "volume" ? 0 : 1) || b.points - a.points);
   const asked = new Set((x.challenges ?? []).filter((c) => c.state === "asked").map((c) => c.factor));
   const badges = (f: Factor) => <>
@@ -73,10 +75,12 @@ export function ExposureDetail() {
   ];
   return (
     <div className="grid gap-5">
-      <PageHeader title={x.path} crumbs={[{ to: "/exposure", label: t("xp.back") }]} actions={<><Badge tone="info">{t("xp.rank", { score: x.score })}</Badge>{x.uncertain ? <Badge tone="caution">{t("xp.uncertain")}</Badge> : null}</>} />
-      <p className="text-body">
-        <SealedName name={x.path} copy />
-      </p>
+      <PageHeader
+        title={sealed ? t("xp.sealedObject") : x.path}
+        intro={sealed ? <SealedName name={x.path} copy /> : undefined}
+        crumbs={[{ to: "/exposure", label: t("xp.back") }]}
+        actions={<><Badge tone="info">{t("xp.rank", { score: x.score })}</Badge>{x.uncertain ? <Badge tone="caution">{t("xp.uncertain")}</Badge> : null}</>}
+      />
       {x.stale ? <Banner tone="caution">{t("xp.stale")}</Banner> : null}
       {x.known_score !== x.score ? <Banner tone="caution">{t("xp.knownRank", { n: x.known_score })}</Banner> : null}
       <div className="flex flex-wrap items-center gap-2">
