@@ -200,6 +200,35 @@ func TestAChallengeNeedsASecondPersonAndEnds(t *testing.T) {
 	}
 }
 
+func TestChallengeDistinguishesPeopleWithTheSameDisplayName(t *testing.T) {
+	w := estateWorld(t)
+	_, by := w.list(w.analyst)
+	w.exec1("UPDATE users SET display_name = 'Lee' WHERE email_norm IN ($1,$2)", w.analyst.Email, w.approver.Email)
+	type session struct{ User struct{ ID string } }
+	var a, b session
+	w.analyst.Must("GET", "/api/v1/session", nil, &a)
+	w.approver.Must("GET", "/api/v1/session", nil, &b)
+	if a.User.ID == "" || b.User.ID == "" || a.User.ID == b.User.ID {
+		t.Fatal("expected two named accounts")
+	}
+	var c struct {
+		ID          string
+		AskedBy     string `json:"asked_by"`
+		AskedByID   string `json:"asked_by_id"`
+		DecidedBy   string `json:"decided_by"`
+		DecidedByID string `json:"decided_by_id"`
+	}
+	ask := map[string]any{"factor": "everybody", "reason": "all staff need this handbook", "until": time.Now().Add(24 * time.Hour)}
+	w.analyst.Must("POST", "/api/v1/exposure/"+by["handbook.pdf"].Object+"/challenges", ask, &c)
+	if c.AskedBy != "Lee" || c.AskedByID != a.User.ID || c.DecidedByID != "" {
+		t.Error("the API could not identify the requester alone")
+	}
+	w.approver.Must("POST", "/api/v1/exposure-challenges/"+c.ID+"/decision", map[string]any{"confirm": true, "note": "agreed"}, &c)
+	if c.AskedBy != c.DecidedBy || c.AskedByID != a.User.ID || c.DecidedByID != b.User.ID {
+		t.Error("the API could not distinguish the approver from the requester")
+	}
+}
+
 func TestAChallengeEndsWhenTheFactorGrows(t *testing.T) {
 	w := estateWorld(t)
 	_, by := w.list(w.analyst)

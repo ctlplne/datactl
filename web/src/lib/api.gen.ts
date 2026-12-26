@@ -7189,9 +7189,13 @@ export interface components {
             /** Format: date-time */
             asked_at: string;
             asked_by: string;
+            /** @description Requester ID. Display names may be shared or changed. */
+            asked_by_id: string;
             /** Format: date-time */
             decided_at?: string;
             decided_by?: string;
+            /** @description ID of the person who decided the challenge */
+            decided_by_id?: string;
             decision_note?: string;
             factor: string;
             id: string;
@@ -10369,7 +10373,7 @@ export interface components {
              * @description What workers tell about names of objects, fields and accounts
              * @enum {string}
              */
-            detail: "full";
+            detail: "full" | "opaque_names";
             /**
              * Format: date-time
              * @description Last sign of a worker

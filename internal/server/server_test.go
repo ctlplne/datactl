@@ -53,6 +53,20 @@ func newApp(t *testing.T, change func(*Config)) *App {
 
 var update = flag.Bool("update", false, "rewrite api/openapi.json")
 
+// A site created with names sealed by its workers must be representable by
+// clients generated from the response schema, including after a fresh list.
+func TestOpenAPISiteNameModesRoundTrip(t *testing.T) {
+	schemas := newApp(t, nil).API().OpenAPI().Components.Schemas.Map()
+	for _, name := range []string{"SiteInput", "Site"} {
+		mode := schemas[name].Properties["detail"]
+		for _, want := range []string{"full", "opaque_names"} {
+			if !slices.Contains(mode.Enum, any(want)) {
+				t.Errorf("%s.detail omits %s", name, want)
+			}
+		}
+	}
+}
+
 // TestPublishedOpenAPIIsCurrent keeps the published contract equal to what the
 // complete server offers.
 func TestPublishedOpenAPIIsCurrent(t *testing.T) {

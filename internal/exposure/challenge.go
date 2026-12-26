@@ -17,29 +17,31 @@ import (
 
 // Challenge says that one factor of one object should not count.
 type Challenge struct {
-	ID         string     `json:"id"`
-	Object     string     `json:"object_id"`
-	Path       string     `json:"path"`
-	Factor     string     `json:"factor"`
-	Reason     string     `json:"reason"`
-	Until      time.Time  `json:"until"`
-	State      string     `json:"state" enum:"asked,confirmed,refused,ended,expired"`
-	AskedBy    string     `json:"asked_by"`
-	AskedAt    time.Time  `json:"asked_at"`
-	DecidedBy  string     `json:"decided_by,omitempty"`
-	DecidedAt  *time.Time `json:"decided_at,omitempty"`
-	DecideNote string     `json:"decision_note,omitempty"`
+	ID          string     `json:"id"`
+	Object      string     `json:"object_id"`
+	Path        string     `json:"path"`
+	Factor      string     `json:"factor"`
+	Reason      string     `json:"reason"`
+	Until       time.Time  `json:"until"`
+	State       string     `json:"state" enum:"asked,confirmed,refused,ended,expired"`
+	AskedBy     string     `json:"asked_by"`
+	AskedByID   string     `json:"asked_by_id" doc:"Requester ID. Display names may be shared or changed."`
+	AskedAt     time.Time  `json:"asked_at"`
+	DecidedBy   string     `json:"decided_by,omitempty"`
+	DecidedByID string     `json:"decided_by_id,omitempty" doc:"ID of the person who decided the challenge"`
+	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+	DecideNote  string     `json:"decision_note,omitempty"`
 }
 
 const challengeColumns = `c.id::text, c.object_id::text, o.path, c.factor, c.reason, c.until, c.state, COALESCE((SELECT display_name FROM users u WHERE u.id = c.asked_by),''), c.asked_at,
-	COALESCE((SELECT display_name FROM users u WHERE u.id = c.decided_by),''), c.decided_at, c.decision_note`
+	COALESCE((SELECT display_name FROM users u WHERE u.id = c.decided_by),''), c.decided_at, c.decision_note, c.asked_by::text, COALESCE(c.decided_by::text,'')`
 
 const challengeFrom = " FROM exposure_challenges c JOIN objects o ON o.id = c.object_id JOIN sources s ON s.id = c.source_id "
 
 func scanChallenge(r interface{ Scan(...any) error }) (Challenge, error) {
 	var c Challenge
-	var id, object string
-	if err := r.Scan(&id, &object, &c.Path, &c.Factor, &c.Reason, &c.Until, &c.State, &c.AskedBy, &c.AskedAt, &c.DecidedBy, &c.DecidedAt, &c.DecideNote); err != nil {
+	var id, object, asker, decider string
+	if err := r.Scan(&id, &object, &c.Path, &c.Factor, &c.Reason, &c.Until, &c.State, &c.AskedBy, &c.AskedAt, &c.DecidedBy, &c.DecidedAt, &c.DecideNote, &asker, &decider); err != nil {
 		return c, err
 	}
 	u, err := ids.ParseUUID(id)
@@ -51,6 +53,18 @@ func scanChallenge(r interface{ Scan(...any) error }) (Challenge, error) {
 		return c, err
 	}
 	c.ID, c.Object = ids.Format("xch", u), ids.Format("obj", o)
+	a, err := ids.ParseUUID(asker)
+	if err != nil {
+		return c, err
+	}
+	c.AskedByID = ids.Format("usr", a)
+	if decider != "" {
+		d, err := ids.ParseUUID(decider)
+		if err != nil {
+			return c, err
+		}
+		c.DecidedByID = ids.Format("usr", d)
+	}
 	return c, nil
 }
 

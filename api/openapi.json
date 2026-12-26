@@ -7637,11 +7637,19 @@
           "asked_by": {
             "type": "string"
           },
+          "asked_by_id": {
+            "description": "Requester ID. Display names may be shared or changed.",
+            "type": "string"
+          },
           "decided_at": {
             "format": "date-time",
             "type": "string"
           },
           "decided_by": {
+            "type": "string"
+          },
+          "decided_by_id": {
+            "description": "ID of the person who decided the challenge",
             "type": "string"
           },
           "decision_note": {
@@ -7686,6 +7694,7 @@
           "until",
           "state",
           "asked_by",
+          "asked_by_id",
           "asked_at"
         ],
         "type": "object"
@@ -18156,7 +18165,8 @@
           "detail": {
             "description": "What workers tell about names of objects, fields and accounts",
             "enum": [
-              "full"
+              "full",
+              "opaque_names"
             ],
             "type": "string"
           },

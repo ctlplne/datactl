@@ -222,7 +222,7 @@ type Site struct {
 	Name      string     `json:"name"`
 	Region    string     `json:"region"`
 	ReadBy    string     `json:"read_by" enum:"server,workers" doc:"Who reads the sources of the site"`
-	Detail    string     `json:"detail" enum:"full" doc:"What workers tell about names of objects, fields and accounts"`
+	Detail    string     `json:"detail" enum:"full,opaque_names" doc:"What workers tell about names of objects, fields and accounts"`
 	Sources   int64      `json:"sources"`
 	Workers   int64      `json:"workers" doc:"Workers that are connected now"`
 	HeardAt   *time.Time `json:"heard_at,omitempty" doc:"Last sign of a worker"`
