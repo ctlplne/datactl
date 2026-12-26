@@ -169,3 +169,31 @@ func TestUnknownContentIsNeverExplainedAsClean(t *testing.T) {
 		}
 	}
 }
+
+func TestFactorExplanationsUseSingularCounts(t *testing.T) {
+	facts := exposure.Facts{
+		Content: "complete", Tier: "restricted", Classes: []exposure.Class{{}}, Occurrences: 1,
+		People: 1, Machines: 1, Agents: 1, Outsiders: 1, Unapproved: 1,
+		UsageKnown: true, UnusedCount: 1,
+	}
+	want := map[string]string{
+		exposure.Volume:     "1 occurrence in 1 class",
+		exposure.People:     "1 person",
+		exposure.Machines:   "1 service or application",
+		exposure.Agents:     "1 AI agent",
+		exposure.Outside:    "1 identity from another organisation",
+		exposure.Unapproved: "1 reader without approval, 0 with approval",
+		exposure.Unused:     "1 reader did not use it for 90 days",
+	}
+	for _, f := range exposure.Rank(facts, exposure.DefaultWeights(), nil).Factors {
+		if s, ok := want[f.Name]; ok {
+			if f.Why != s {
+				t.Errorf("unexpected singular explanation for %s", f.Name)
+			}
+			delete(want, f.Name)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal("expected factors missing from the rank")
+	}
+}

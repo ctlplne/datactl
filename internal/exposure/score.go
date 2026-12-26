@@ -147,6 +147,13 @@ func some(n, full int64) float64 {
 	return math.Min(1, math.Log1p(float64(n))/math.Log1p(float64(full)))
 }
 
+func quantity[T int | int64](n T, singular, plural string) string {
+	if n == 1 {
+		return "1 " + singular
+	}
+	return fmt.Sprintf("%d %s", n, plural)
+}
+
 func flag(b bool) float64 {
 	if b {
 		return 1
@@ -170,7 +177,7 @@ func factors(f Facts) map[string]Factor {
 		state += ", changed since it was read"
 	}
 	tier := f.Tier
-	volume := fmt.Sprintf("%d occurrences in %d classes", f.Occurrences, len(f.Classes))
+	volume := quantity(f.Occurrences, "occurrence", "occurrences") + " in " + quantity(len(f.Classes), "class", "classes")
 	switch {
 	case !data && tier == "":
 		tier = "no sensitive data found"
@@ -197,17 +204,17 @@ func factors(f Facts) map[string]Factor {
 		case f.ReachUnknown != "":
 			return text + "; " + f.ReachUnknown
 		case f.Opaque > 0:
-			return fmt.Sprintf("%s; the members of %d groups or roles are not known", text, f.Opaque)
+			return text + ". Membership is unknown for " + quantity(f.Opaque, "group or role", "groups or roles")
 		}
 		return text
 	}
 	put(Public, flag(f.Public), reach && !f.Public, why(fmt.Sprintf("anybody without signing in: %t", f.Public)))
 	put(Everybody, flag(f.Everybody), reach && !f.Everybody, why(fmt.Sprintf("everybody at the source: %t", f.Everybody)))
-	put(Outside, some(int64(f.Outsiders), 50), who, why(fmt.Sprintf("%d identities of other organisations", f.Outsiders)))
-	put(Agents, some(int64(f.Agents), 5), who, why(fmt.Sprintf("%d AI agents", f.Agents)))
-	put(Unapproved, some(int64(f.Unapproved), 100), who, why(fmt.Sprintf("%d readers without an approval, %d with one", f.Unapproved, f.Approved)))
-	put(People, some(int64(f.People), 1000), who, why(fmt.Sprintf("%d people", f.People)))
-	put(Machines, some(int64(f.Machines), 20), who, why(fmt.Sprintf("%d services and applications", f.Machines)))
+	put(Outside, some(int64(f.Outsiders), 50), who, why(quantity(f.Outsiders, "identity from another organisation", "identities from other organisations")))
+	put(Agents, some(int64(f.Agents), 5), who, why(quantity(f.Agents, "AI agent", "AI agents")))
+	put(Unapproved, some(int64(f.Unapproved), 100), who, why(quantity(f.Unapproved, "reader", "readers")+fmt.Sprintf(" without approval, %d with approval", f.Approved)))
+	put(People, some(int64(f.People), 1000), who, why(quantity(f.People, "person", "people")))
+	put(Machines, some(int64(f.Machines), 20), who, why(quantity(f.Machines, "service or application", "services and applications")))
 	coverage := 0.0
 	switch {
 	case f.Stale || f.Content == "partial" || f.Content == "sampled":
@@ -218,9 +225,9 @@ func factors(f Facts) map[string]Factor {
 	put(Coverage, coverage, false, state)
 	put(Unowned, flag(!f.Owned), false, map[bool]string{true: "somebody accepted it", false: "nobody accepted it"}[f.Owned])
 	if f.UsageKnown {
-		put(Unused, some(int64(f.UnusedCount), 100), who, why(fmt.Sprintf("%d readers did not use it for 90 days", f.UnusedCount)))
+		put(Unused, some(int64(f.UnusedCount), 100), who, why(quantity(f.UnusedCount, "reader", "readers")+" did not use it for 90 days"))
 	} else {
-		put(Unused, 0, true, "use is not collected for this source, or not without a break, or not every use names who")
+		put(Unused, 0, true, "the activity feed is missing, has gaps or does not identify every reader")
 	}
 	return out
 }
