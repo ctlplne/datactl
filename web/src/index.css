@@ -47,9 +47,10 @@
   --text-display--line-height: 2rem;
 
   --animate-overlay-in: overlay-in 160ms ease-out both;
+  /* Form text must have full contrast as soon as the dialog opens. */
   @keyframes overlay-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from { transform: translateY(0.25rem); }
+    to { transform: none; }
   }
 }
 

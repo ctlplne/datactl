@@ -92,6 +92,12 @@ test.describe.serial("single sign-on in the console", () => {
   test("a provider is added as a draft from the form", async () => {
     await page.getByRole("button", { name: "Add provider" }).first().click();
     const d = page.getByRole("dialog", { name: "Add provider" });
+    // Even a slow first frame must keep the form and its actions legible.
+    await expect(d).toBeVisible();
+    const fadesText = await d.evaluate((dialog) => dialog.getAnimations().some((animation) =>
+      animation.effect instanceof KeyframeEffect && animation.effect.getKeyframes().some((frame) =>
+        frame.opacity !== undefined && Number(frame.opacity) < 1)));
+    expect(fadesText).toBe(false);
     await d.getByLabel("Name").fill("Example registry");
     await d.getByLabel("Mail domains (separated by commas)").fill("registry.example");
     await d.getByLabel("Issuer").fill("https://idp.registry.example");
