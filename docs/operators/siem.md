@@ -43,7 +43,7 @@ Fields without a place in OCSF are under `unmapped`. A test checks the required 
 
 ## Edit, pause or resume a stream
 
-Use `PUT /api/v1/export-streams/{id}` with the full configuration. Start from the current settings returned by `GET /api/v1/export-streams/{id}`. Send the input fields only.
+Use `PUT /api/v1/export-streams/{id}` with the full configuration. Start from the current settings returned by `GET /api/v1/export-streams/{id}`. Send the input fields only. Copy the complete `updated_at` timestamp into `if_updated_at` without rounding. If another administrator saved first, the server replies with HTTP 409 and `stream_changed`. Reload the current settings and review the change again. The console includes this check for edits, pauses and resumes. Older clients that omit `if_updated_at` still make unconditional updates. Delivery progress alone does not change the timestamp.
 
 - To pause or resume, change `paused` and omit both credential fields. Keep `address`, `format`, `settings` and `ca_pem` unchanged, including a custom Sentinel `token_url` and the exact certificate text. The stream keeps its credential and position. A batch already in flight can finish. New events queue while paused, subject to the [retention limits](#lag-loss-and-replay).
 - To replace either kind of credential, supply just the new `token` or `token_ref`. This removes the previous value or reference.

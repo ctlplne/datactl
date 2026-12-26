@@ -7148,6 +7148,11 @@ export interface components {
             paused: boolean;
             settings: components["schemas"]["ExportSettings"];
             /**
+             * Format: date-time
+             * @description Revision of the configuration. Copy unchanged to if_updated_at when updating the stream.
+             */
+            updated_at: string;
+            /**
              * Format: int64
              * @description Events not yet taken by the receiver
              */
@@ -7161,6 +7166,11 @@ export interface components {
             classes: string[];
             /** @enum {string} */
             format: "https" | "splunk_hec" | "sentinel" | "syslog";
+            /**
+             * Format: date-time
+             * @description On update, require the configuration revision returned as updated_at. A stale edit returns 409 stream_changed.
+             */
+            if_updated_at?: string;
             /** @description Add names of files, sources and agents */
             include_names?: boolean;
             /** @description Add the names of people */

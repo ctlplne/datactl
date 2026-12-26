@@ -706,3 +706,52 @@ func TestStreamCredentialEdits(t *testing.T) {
 	edit(replacement, true)
 	deliver(second, "Bearer "+replacement.Token)
 }
+
+// Exercise the wire representation. Two editors with the same copy must
+// never both save, including when their servers have the same time.
+func TestStaleStreamEditCannotUndoAnotherAdministratorsPause(t *testing.T) {
+	w := newWorld(t)
+	first, second := w.admin(w.tenant), w.admin(w.tenant)
+	peer := w.service()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	w.svc.Now = func() time.Time { return now }
+	peer.Now = w.svc.Now
+	dst := newSIEM(t)
+	base := export.Input{Name: "original", Format: "https", Address: dst.URL, CAPEM: dst.ca(), Classes: []string{"audit"}}
+	id := w.stream(w.tenant, base)
+	edit := func(paused bool, name string) export.Input {
+		t.Helper()
+		in := base
+		in.Paused, in.Name = paused, name
+		stamp, err := json.Marshal(map[string]any{"if_updated_at": now})
+		if err != nil || json.Unmarshal(stamp, &in) != nil {
+			t.Fatal("cannot prepare the conditional edit")
+		}
+		return in
+	}
+	if _, err := peer.Update(t.Context(), second, id, edit(true, "hold")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Update(t.Context(), first, id, edit(false, "stale")); !errors.Is(err, export.ErrChanged) {
+		t.Error("stale edit did not return the stream conflict")
+	}
+	w.happen(w.tenant, 1)
+	w.deliver(w.svc)
+	x := w.status(id)
+	if len(dst.all()) > 0 || !x.Paused || x.Name != "hold" || x.Waiting == 0 {
+		t.Error("a stale save changed the paused destination or released queued events")
+	}
+	page, err := peer.List(t.Context(), second)
+	if err != nil || len(page) != 1 || !page[0].UpdatedAt.Equal(x.UpdatedAt) || !x.UpdatedAt.After(now) {
+		t.Fatal("list and detail must report the same advanced revision")
+	}
+	base.IfUpdatedAt = &x.UpdatedAt
+	next, err := w.svc.Update(t.Context(), first, id, base)
+	if err != nil || next.Paused || !next.UpdatedAt.After(x.UpdatedAt) {
+		t.Fatal("a refreshed editor could not resume delivery")
+	}
+	w.drain(w.svc, id)
+	if len(dst.all()) == 0 || !w.status(id).UpdatedAt.Equal(next.UpdatedAt) {
+		t.Error("delivery should advance the cursor without changing the configuration revision")
+	}
+}

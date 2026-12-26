@@ -7484,6 +7484,11 @@
           "settings": {
             "$ref": "#/components/schemas/ExportSettings"
           },
+          "updated_at": {
+            "description": "Revision of the configuration. Copy unchanged to if_updated_at when updating the stream.",
+            "format": "date-time",
+            "type": "string"
+          },
           "waiting": {
             "description": "Events not yet taken by the receiver",
             "format": "int64",
@@ -7491,6 +7496,7 @@
           }
         },
         "required": [
+          "updated_at",
           "id",
           "name",
           "format",
@@ -7538,6 +7544,11 @@
               "sentinel",
               "syslog"
             ],
+            "type": "string"
+          },
+          "if_updated_at": {
+            "description": "On update, require the configuration revision returned as updated_at. A stale edit returns 409 stream_changed.",
+            "format": "date-time",
             "type": "string"
           },
           "include_names": {

@@ -36,12 +36,14 @@ import (
 
 // Errors mapped to API answers.
 var (
+	ErrChanged  = errors.New("export: the stream changed, reload it before saving")
 	ErrInvalid  = errors.New("export: invalid stream")
 	ErrNotFound = errors.New("export: no such stream")
 	ErrDenied   = errors.New("export: you may not do this")
 )
 
 func init() {
+	api.MapError(ErrChanged, http.StatusConflict, "stream_changed")
 	api.MapError(ErrInvalid, http.StatusBadRequest, "invalid_request")
 	api.MapError(ErrNotFound, http.StatusNotFound, "not_found")
 	api.MapError(ErrDenied, http.StatusForbidden, "forbidden")
@@ -109,22 +111,24 @@ type Settings struct {
 
 // Input creates or changes a stream.
 type Input struct {
-	Name     string   `json:"name" minLength:"1" maxLength:"200"`
-	Format   string   `json:"format" enum:"https,splunk_hec,sentinel,syslog"`
-	Address  string   `json:"address" maxLength:"500" doc:"An https address, or host:port for syslog"`
-	Settings Settings `json:"settings,omitempty"`
-	Classes  []string `json:"classes" minItems:"1" maxItems:"5" nullable:"false"`
-	OCSF     bool     `json:"ocsf,omitempty" doc:"Send each event as an OCSF object"`
-	Names    bool     `json:"include_names,omitempty" doc:"Add names of files, sources and agents"`
-	People   bool     `json:"include_people,omitempty" doc:"Add the names of people"`
-	CAPEM    string   `json:"ca_pem,omitempty" maxLength:"20000" doc:"An authority that signed the receiver's certificate, besides the public ones"`
-	Token    string   `json:"token,omitempty" maxLength:"4000" doc:"Bearer token, Splunk token or client secret; kept sealed and never shown"`
-	TokenRef string   `json:"token_ref,omitempty" maxLength:"500" doc:"Instead of token: env:NAME or file:/path"`
-	Paused   bool     `json:"paused,omitempty"`
+	IfUpdatedAt *time.Time `json:"if_updated_at,omitempty" doc:"On update, require the configuration revision returned as updated_at. A stale edit returns 409 stream_changed."`
+	Name        string     `json:"name" minLength:"1" maxLength:"200"`
+	Format      string     `json:"format" enum:"https,splunk_hec,sentinel,syslog"`
+	Address     string     `json:"address" maxLength:"500" doc:"An https address, or host:port for syslog"`
+	Settings    Settings   `json:"settings,omitempty"`
+	Classes     []string   `json:"classes" minItems:"1" maxItems:"5" nullable:"false"`
+	OCSF        bool       `json:"ocsf,omitempty" doc:"Send each event as an OCSF object"`
+	Names       bool       `json:"include_names,omitempty" doc:"Add names of files, sources and agents"`
+	People      bool       `json:"include_people,omitempty" doc:"Add the names of people"`
+	CAPEM       string     `json:"ca_pem,omitempty" maxLength:"20000" doc:"An authority that signed the receiver's certificate, besides the public ones"`
+	Token       string     `json:"token,omitempty" maxLength:"4000" doc:"Bearer token, Splunk token or client secret; kept sealed and never shown"`
+	TokenRef    string     `json:"token_ref,omitempty" maxLength:"500" doc:"Instead of token: env:NAME or file:/path"`
+	Paused      bool       `json:"paused,omitempty"`
 }
 
 // Stream is one destination and how far it got.
 type Stream struct {
+	UpdatedAt   time.Time  `json:"updated_at" doc:"Revision of the configuration. Copy unchanged to if_updated_at when updating the stream."`
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
 	Format      string     `json:"format"`
@@ -239,6 +243,9 @@ func (s *Service) store(ctx context.Context, p *authn.Principal, id ids.UUID, in
 		now := s.now()
 		action := "export.stream.update"
 		if create {
+			if in.IfUpdatedAt != nil {
+				return fmt.Errorf("%w: if_updated_at only applies to updates", ErrInvalid)
+			}
 			action = "export.stream.create"
 			var n int
 			if err := tx.QueryRow(ctx, "SELECT count(*) FROM export_streams").Scan(&n); err != nil {
@@ -252,6 +259,22 @@ func (s *Service) store(ctx context.Context, p *authn.Principal, id ids.UUID, in
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, pg_snapshot_xmin(pg_current_snapshot()), $15,$16,$16)`,
 				p.Tenant.String(), id.String(), strings.TrimSpace(in.Name), in.Format, in.Address, settings, in.Classes, in.OCSF, in.Names, in.People, in.CAPEM, sealed, in.TokenRef, state, p.ID.String(), now)
 		} else {
+			// Check and advance the revision under the same row lock. Delivery
+			// progress does not change it. Even a slow or frozen host clock
+			// must produce a new revision at PostgreSQL's microsecond precision.
+			if in.IfUpdatedAt != nil {
+				var current time.Time
+				err := tx.QueryRow(ctx, "SELECT updated_at FROM export_streams WHERE id = $1 FOR UPDATE", id.String()).Scan(&current)
+				if db.IsNoRows(err) {
+					return ErrNotFound
+				}
+				if err != nil {
+					return err
+				}
+				if !current.Equal(*in.IfUpdatedAt) {
+					return ErrChanged
+				}
+			}
 			// Bind both credential forms to the same receiver and trust settings.
 			// Compare with the row being updated so a concurrent edit cannot
 			// move a credential after a separate check.
@@ -261,7 +284,7 @@ func (s *Service) store(ctx context.Context, p *authn.Principal, id ids.UUID, in
 			tag, err = tx.Exec(ctx, `UPDATE export_streams SET name = $2, format = $3,
 				secret = CASE WHEN `+keepCredential+` THEN secret ELSE $12 END,
 				secret_ref = CASE WHEN `+keepCredential+` THEN secret_ref ELSE $13 END,
-				address = $4, settings = $5, classes = $6, ocsf = $7, include_names = $8, include_people = $9, ca_pem = $10, state = $11, updated_at = $14,
+				address = $4, settings = $5, classes = $6, ocsf = $7, include_names = $8, include_people = $9, ca_pem = $10, state = $11, updated_at = greatest($14::timestamptz, updated_at + interval '1 microsecond'),
 				attempts = 0, next_attempt_at = NULL, last_error = '' WHERE id = $1`,
 				id.String(), strings.TrimSpace(in.Name), in.Format, in.Address, settings, in.Classes, in.OCSF, in.Names, in.People, in.CAPEM, state, sealed, in.TokenRef, now)
 			if err == nil && tag.RowsAffected() == 0 {
@@ -344,7 +367,7 @@ func (s *Service) Replay(ctx context.Context, p *authn.Principal, id ids.UUID, f
 }
 
 // pending counts the events after a stream's place, up to a bound.
-const streamColumns = `x.id::text, x.name, x.format, x.address, x.settings, x.classes, x.ocsf, x.include_names, x.include_people, x.ca_pem, x.secret IS NOT NULL OR x.secret_ref <> '', x.state = 'paused',
+const streamColumns = `x.id::text, x.updated_at, x.name, x.format, x.address, x.settings, x.classes, x.ocsf, x.include_names, x.include_people, x.ca_pem, x.secret IS NOT NULL OR x.secret_ref <> '', x.state = 'paused',
 	x.delivered, x.dropped, x.dropped_at, x.last_success_at, x.last_error, x.attempts, x.next_attempt_at,
 	(SELECT count(*) FROM (SELECT 1 FROM outbox o WHERE o.class = ANY(x.classes) AND (o.xid, o.seq) > (x.pos_xid, x.pos_seq) LIMIT 100000) c),
 	(SELECT min(o.at) FROM outbox o WHERE o.class = ANY(x.classes) AND (o.xid, o.seq) > (x.pos_xid, x.pos_seq))`
@@ -354,7 +377,7 @@ func (s *Service) scanStream(r interface{ Scan(...any) error }) (*Stream, error)
 	var id string
 	var settings []byte
 	var oldest *time.Time
-	if err := r.Scan(&id, &x.Name, &x.Format, &x.Address, &settings, &x.Classes, &x.OCSF, &x.Names, &x.People, &x.CAPEM, &x.HasToken, &x.Paused, &x.Delivered, &x.Dropped, &x.DroppedAt,
+	if err := r.Scan(&id, &x.UpdatedAt, &x.Name, &x.Format, &x.Address, &settings, &x.Classes, &x.OCSF, &x.Names, &x.People, &x.CAPEM, &x.HasToken, &x.Paused, &x.Delivered, &x.Dropped, &x.DroppedAt,
 		&x.LastSuccess, &x.LastError, &x.Attempts, &x.NextAttempt, &x.Waiting, &oldest); err != nil {
 		return nil, err
 	}
@@ -363,6 +386,7 @@ func (s *Service) scanStream(r interface{ Scan(...any) error }) (*Stream, error)
 		return nil, err
 	}
 	x.ID = ids.Format("exs", u)
+	x.UpdatedAt = x.UpdatedAt.UTC()
 	if oldest != nil {
 		x.LagSeconds = max(0, int64(s.now().Sub(*oldest).Seconds()))
 	}
