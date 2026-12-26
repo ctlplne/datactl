@@ -600,3 +600,109 @@ func TestOnlyAdministratorsChooseDestinations(t *testing.T) {
 		t.Fatalf("the token followed to another address: %+v, %v", x, err)
 	}
 }
+
+func TestStreamCredentialEdits(t *testing.T) {
+	w := newWorld(t)
+	first, second := newSIEM(t), newSIEM(t)
+	admin := w.admin(w.tenant)
+	const variable = "DATACTL_SECRET_TEST_EXPORT"
+	ref := "env:" + variable
+	value := crypto.NewToken("test")
+	t.Setenv(variable, value)
+	base := export.Input{Name: "audit", Format: "https", Address: first.URL, CAPEM: first.ca(), Classes: []string{"audit"}}
+	initial := base
+	initial.TokenRef = ref
+	id := w.stream(w.tenant, initial)
+	edit := func(in export.Input, wantToken bool) {
+		t.Helper()
+		got, err := w.svc.Update(t.Context(), admin, id, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.HasToken != wantToken || got.Paused != in.Paused {
+			t.Errorf("after edit has_token=%t paused=%t, want %t and %t", got.HasToken, got.Paused, wantToken, in.Paused)
+		}
+	}
+	// Check every batch at the receiver, including events queued while paused.
+	// A new service must obtain its credential from the persisted stream.
+	deliver := func(dst *siem, want string) {
+		t.Helper()
+		before := len(dst.all())
+		w.happen(w.tenant, 1)
+		w.drain(w.service(), id)
+		got := dst.all()[before:]
+		if len(got) == 0 {
+			t.Fatal("no delivery to the configured receiver")
+		}
+		for _, r := range got {
+			if r.authorization != want {
+				t.Error("receiver observed the wrong authorization after the edit")
+				break
+			}
+		}
+	}
+	deliver(first, "Bearer "+value)
+	paused := base
+	paused.Paused = true
+	edit(paused, true)
+	n := len(first.all())
+	w.happen(w.tenant, 2)
+	w.deliver(w.svc)
+	if len(first.all()) != n || w.status(id).Waiting == 0 {
+		t.Fatal("pause failed to hold delivery")
+	}
+	// A reference must remain a reference, so rotation during a pause works.
+	rotated := crypto.NewToken("test")
+	t.Setenv(variable, rotated)
+	edit(base, true)
+	deliver(first, "Bearer "+rotated)
+	if targets(first.events(t)) != "n1 n2 n1" {
+		t.Error("missing or repeated event across pause and resume")
+	}
+
+	// Replace a reference with a sealed value and then switch back.
+	sealed := base
+	sealed.Token = crypto.NewToken("test")
+	edit(sealed, true)
+	edit(paused, true)
+	edit(base, true)
+	deliver(first, "Bearer "+sealed.Token)
+	edit(initial, true)
+	deliver(first, "Bearer "+rotated)
+
+	// Change one part of the destination at a time. Both credential forms
+	// must be cleared unless a replacement accompanies the edit.
+	extra, err := crypto.NewSelfSignedTLS([]string{"siem.example"}, time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, credential := range []export.Input{sealed, initial} {
+		edit(credential, true)
+		moved := base
+		moved.Address = second.URL
+		edit(moved, false)
+		deliver(second, "")
+
+		splunk := credential
+		splunk.Format = "splunk_hec"
+		edit(splunk, true)
+		edit(base, false)
+		deliver(first, "")
+
+		withSettings := credential
+		withSettings.Settings.TokenURL = second.URL
+		edit(withSettings, true)
+		edit(base, false)
+		deliver(first, "")
+
+		edit(credential, true)
+		trust := base
+		trust.CAPEM += string(extra.CAPEM)
+		edit(trust, false)
+		deliver(first, "")
+	}
+	replacement := base
+	replacement.Address, replacement.Token = second.URL, crypto.NewToken("test")
+	edit(replacement, true)
+	deliver(second, "Bearer "+replacement.Token)
+}

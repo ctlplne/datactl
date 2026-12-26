@@ -29,7 +29,7 @@ Names are off by default. `include_names` adds paths of objects and names of sou
 
 Add `ca_pem` when an internal authority signed the certificate of the receiver. datactl connects only to the hosts of the stream, follows no redirect and uses no proxy variable. An organisation that does not run the server cannot send to the server itself.
 
-The token is stored sealed, or is a reference (`env:NAME` or `file:/path`). It is never shown again. When the address changes, give the token again.
+Supply either `token` for a sealed value or `token_ref` for a [secret reference](secrets.md) such as `env:DATACTL_SECRET_SIEM` or `file:/etc/datactl/secrets/siem`. Only the organisation that runs the host can use environment variables. The API returns `has_token` and never returns the value or reference. A reference is resolved when a batch is prepared.
 
 With `ocsf`, each event is an OCSF 1.10.0 object:
 
@@ -40,6 +40,16 @@ With `ocsf`, each event is an OCSF 1.10.0 object:
 | audit, change, decision | API Activity (6003) |
 
 Fields without a place in OCSF are under `unmapped`. A test checks the required attributes against a list that was copied by hand from the published schema. The output was not validated with the schema itself or an OCSF tool.
+
+## Edit, pause or resume a stream
+
+Use `PUT /api/v1/export-streams/{id}` with the full configuration. Start from the current settings returned by `GET /api/v1/export-streams/{id}`. Send the input fields only.
+
+- To pause or resume, change `paused` and omit both credential fields. Keep `address`, `format`, `settings` and `ca_pem` unchanged, including a custom Sentinel `token_url` and the exact certificate text. The stream keeps its credential and position. A batch already in flight can finish. New events queue while paused, subject to the [retention limits](#lag-loss-and-replay).
+- To replace either kind of credential, supply just the new `token` or `token_ref`. This removes the previous value or reference.
+- Changing the address, format, any format setting or the trusted certificate text clears the previous credential. Supply the credential for the new configuration in that same update. If you omit it, the reply shows `has_token: false` and an active HTTPS stream can send without an authorization header.
+
+Pause before changing a protected receiver. Confirm the saved destination, `has_token` and the intended event classes before resuming. Check receipt at the destination and watch `waiting` and `last_error`. A saved reference alone does not establish that the server can read it or that the receiver accepts it.
 
 ## Delivery
 

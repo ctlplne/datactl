@@ -252,12 +252,16 @@ func (s *Service) store(ctx context.Context, p *authn.Principal, id ids.UUID, in
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, pg_snapshot_xmin(pg_current_snapshot()), $15,$16,$16)`,
 				p.Tenant.String(), id.String(), strings.TrimSpace(in.Name), in.Format, in.Address, settings, in.Classes, in.OCSF, in.Names, in.People, in.CAPEM, sealed, in.TokenRef, state, p.ID.String(), now)
 		} else {
-			// A token that was given before stays unless another is given. It is
-			// not carried to another address: the new receiver must not get the
-			// old one's credential.
+			// Bind both credential forms to the same receiver and trust settings.
+			// Compare with the row being updated so a concurrent edit cannot
+			// move a credential after a separate check.
+			const keepCredential = `$12::bytea IS NULL AND $13::text = ''
+				AND format = $3 AND address = $4 AND settings = $5::jsonb AND ca_pem = $10`
 			var tag interface{ RowsAffected() int64 }
-			tag, err = tx.Exec(ctx, `UPDATE export_streams SET name = $2, format = $3, secret = CASE WHEN $12::bytea IS NOT NULL THEN $12 WHEN $13 <> '' OR address <> $4 OR settings <> $5::jsonb THEN NULL ELSE secret END,
-				address = $4, settings = $5, classes = $6, ocsf = $7, include_names = $8, include_people = $9, ca_pem = $10, state = $11, secret_ref = $13, updated_at = $14,
+			tag, err = tx.Exec(ctx, `UPDATE export_streams SET name = $2, format = $3,
+				secret = CASE WHEN `+keepCredential+` THEN secret ELSE $12 END,
+				secret_ref = CASE WHEN `+keepCredential+` THEN secret_ref ELSE $13 END,
+				address = $4, settings = $5, classes = $6, ocsf = $7, include_names = $8, include_people = $9, ca_pem = $10, state = $11, updated_at = $14,
 				attempts = 0, next_attempt_at = NULL, last_error = '' WHERE id = $1`,
 				id.String(), strings.TrimSpace(in.Name), in.Format, in.Address, settings, in.Classes, in.OCSF, in.Names, in.People, in.CAPEM, state, sealed, in.TokenRef, now)
 			if err == nil && tag.RowsAffected() == 0 {
