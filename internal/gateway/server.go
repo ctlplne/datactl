@@ -197,7 +197,9 @@ func (g *Gateway) Run(ctx context.Context) {
 	if err := g.report(last, true); err != nil {
 		g.log.Debug("the last report was not delivered", "error", err)
 	}
-	_ = g.spool.close()
+	if err := g.spool.close(); err != nil {
+		g.log.Error("cannot confirm the final decision records on disk", "error", err)
+	}
 }
 
 // Ready reports whether the gateway can decide.

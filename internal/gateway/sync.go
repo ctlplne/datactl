@@ -184,9 +184,9 @@ func (r *refusal) Error() string {
 // sendRecords uploads one batch of records and drops what the control plane has. It
 // reports whether more may follow at once.
 func (g *Gateway) sendRecords(ctx context.Context, n int) (more bool, err error) {
-	recs := g.spool.batch(n)
-	if len(recs) == 0 {
-		return false, nil
+	recs, err := g.spool.forUpload(n)
+	if err != nil || len(recs) == 0 {
+		return false, err
 	}
 	var ok gatewayctl.Accepted
 	_, err = g.call(ctx, http.MethodPost, "/api/v1/gateway/records", gatewayctl.Batch{Copy: g.spool.identity(), Records: recs}, &ok)
@@ -199,7 +199,13 @@ func (g *Gateway) sendRecords(ctx context.Context, n int) (more bool, err error)
 	if err != nil {
 		return false, err
 	}
-	return true, g.spool.ack(ok.Through)
+	// A restored copy can hear a higher watermark than this batch.
+	// Acknowledge only what was actually sent, never concurrent appends.
+	last := recs[len(recs)-1].Seq
+	if ok.Through < last {
+		return false, errors.New("control plane did not confirm the entire decision batch")
+	}
+	return true, g.spool.ack(last)
 }
 
 func (g *Gateway) refreshTrust(ctx context.Context) error {

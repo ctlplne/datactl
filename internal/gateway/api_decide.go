@@ -631,7 +631,7 @@ func (g *Gateway) fill(out *AppDecision, o *outcome, ins *inspection) {
 // recordFinal stores the final record and says whether that worked.
 func (g *Gateway) recordFinal(o *outcome, rel gatewayctl.Release) error {
 	rel.LatencyMS = o.added.Milliseconds()
-	return g.spool.record(gatewayctl.Record{At: o.req.Context.Time, Request: *o.req, Decision: o.dec, Release: rel})
+	return g.spool.recordBeforeRelease(gatewayctl.Record{At: o.req.Context.Time, Request: *o.req, Decision: o.dec, Release: rel})
 }
 
 func (g *Gateway) v1CheckVerdict(w http.ResponseWriter, r *http.Request, s *state, c *caller) {
