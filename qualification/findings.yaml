@@ -318,8 +318,8 @@ findings:
     expected: "For automatic blocking of a class: lower 95% bounds of 0.99 precision and 0.95 recall"
     observed: "On 1,664 documents nobody tuned against: precision 0.909, recall 0.804, F1 0.853 (3,478 right, 349 wrong, 847 missed, counted per class and file); 116 of 353 clean files had a finding"
     impact: "Missed sensitive data and false alerts; no class can be promised for blocking"
-    remaining: "The same documents after round 5 (run blind-20261226-9943e02): precision 0.935, recall 0.797; 64 of 353 clean files had a finding that would expose somebody. Precision rose and recall did not. Next: the causes of missed values, then a measurement on documents that were never measured before."
-    last_replay: blind-20261226-9943e02
+    remaining: "The same documents after round 6 (run blind-20261226-4b0ceae): precision 0.937, recall 0.845; 64 of 353 clean files had a finding that would expose somebody. Next: more formats, the remaining causes of missed values, then a measurement on documents that were never measured before."
+    last_replay: blind-20261226-4b0ceae
     capabilities: [classify.accuracy]
   - id: F-0024
     title: "Console has no screens for large parts of the product"
@@ -788,3 +788,17 @@ findings:
     regression: [internal/explorer.TestTheFirstScreenReadsTheFindingsOnce]
     last_replay: ci-51873903944
     capabilities: [interfaces.api]
+  - id: F-0058
+    title: "Better detectors were not applied to data that had been read before"
+    severity: high
+    status: fixed_unreplayed
+    owner: engineering
+    found: "2026-12-26, measuring the detectors at 4b0ceae"
+    reproduction: "Scan a source, change what a detector finds without changing its version, scan again."
+    expected: "Everything is looked at again when the detectors find something else"
+    observed: "The version of the engine was a constant that nobody raised in six rounds of work on the detectors. A scan reads an unchanged object again only when that version changed, so old findings and old misses would have stayed after an upgrade."
+    impact: "An upgrade would have improved only what was new or changed, and nothing would have said so"
+    fix: "876e951"
+    regression: [lab/documents.TestResultsChangeOnlyWithTheVersionOfTheEngine]
+    remaining: "Needs a recorded run."
+    capabilities: [classify.parse, sources.incremental]

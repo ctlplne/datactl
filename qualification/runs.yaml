@@ -56,12 +56,12 @@ runs:
     date: "2026-12-26"
     source: "https://github.com/ctlplne/datactl/actions/runs/51873903964"
     suites: {chart: success}
-  - id: blind-20261226-9943e02
+  - id: blind-20261226-4b0ceae
     kind: measurement
-    commit: "9943e02"
+    commit: "4b0ceae"
     date: "2026-12-26"
-    source: "datactl-qual documents on the split blind of datactl-lab documents generate, seed not published; the same documents as in the measurement at b0c7505. Only the totals were read. A finding that says that it exposes nobody, such as an address of an example domain, does not count as wrong."
-    measured: {documents: 1664, precision: 0.935, recall: 0.797, clean_documents: 353, clean_documents_with_a_finding: 64}
+    source: "datactl-qual documents on the split blind of datactl-lab documents generate, seed not published; the same documents as in the measurements at b0c7505 and 9943e02 (precision 0.935, recall 0.797). Only the totals were read. A finding that says that it exposes nobody, such as an address of an example domain, does not count as wrong."
+    measured: {documents: 1664, precision: 0.937, recall: 0.845, clean_documents: 353, clean_documents_with_a_finding: 64}
   - id: trial-20261225T173232Z-walkthrough
     kind: trial
     commit: 5876197

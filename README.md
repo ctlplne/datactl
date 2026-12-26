@@ -28,7 +28,7 @@ The [support matrix](docs/reference/support-matrix.md) lists each source and cha
 
 ## What does not work yet
 
-- Classification is not accurate enough to block on: precision 0.935 and recall 0.797 on 1,664 documents nobody tuned against (commit 9943e02).
+- Classification is not accurate enough to block on: precision 0.937 and recall 0.845 on 1,664 documents nobody tuned against (commit 4b0ceae).
 - The console has no screens for the exposure rank, access reviews, privacy requests, SIEM export, cloud accounts, or sites and their workers. Those are API or command line only.
 - No Salesforce, ServiceNow, SQL Server, Oracle, DynamoDB or Kafka connector. No browser or endpoint controls. No records of processing, assessments, consent or retention.
 - No connector or channel was ever used with a real account of a commercial service.
