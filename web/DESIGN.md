@@ -32,4 +32,6 @@ The console belongs to the studio family: warm paper, warm white surfaces, one f
 
 ## Checks
 
-`npm run check` runs the generated type check, TypeScript strict, ESLint (including jsx-a11y) and the unit tests. `npm run e2e` builds the binaries, starts a real server and the lab estate, and drives Chromium (and Firefox and WebKit for the cross browser spec) through the flows, axe on every screen in both themes, and screenshots at 390, 768 and 1440 pixels into `.artifacts/`.
+`npm run check` checks generated types and runs strict TypeScript, ESLint (including jsx-a11y) and the unit tests. `npm run e2e` builds the binaries, starts a real server and the lab estate, and drives Chromium through the flows, including axe checks in both themes. The cross-browser spec also runs Firefox and WebKit.
+
+Set `E2E_SCREENSHOTS=1` to capture screens at 375, 390, 768 and 1440 pixels in both themes. The sign-in spec also captures its own screenshots on normal runs. Set `E2E_SCREENSHOT_DIR` to a separate directory for each candidate to keep prior evidence. Both suites default to `web/.artifacts/`. Capture only reviewed screen states with invented data. Browser traces and automatic failure captures can include live test sessions or one-time tokens and stay disabled. The CI console job retains only the selected sign-in images on failure.

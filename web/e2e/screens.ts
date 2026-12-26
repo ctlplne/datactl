@@ -121,6 +121,19 @@ export async function resolveScreens(admin: Page, analyst: Page): Promise<Screen
   if (asset) s.push({ name: "ai-system", path: `/ai/${asset.id}`, who: "analyst", ready: /What is known, and from where/ });
   if (source) s.push({ name: "activity-feeds", path: `/activity/feeds?source_id=${source?.id}`, who: "admin", ready: /Maintenance windows/ });
   void readState;
+  s.push(
+    { name: "exposure", path: "/exposure", who: "analyst", ready: /Every data object datactl knows/ },
+    { name: "exposure-challenges", path: "/exposure/challenges", who: "analyst", ready: /No challenge|asked by/ },
+    { name: "exposure-weights", path: "/exposure/weights", who: "admin", ready: /How much each factor counts/ },
+    { name: "reviews", path: "/reviews", who: "analyst", ready: /Nothing waits for your decision|What removing it takes away/ },
+    { name: "review-campaigns", path: "/reviews/campaigns", who: "admin", ready: /Start a campaign/ },
+    { name: "sites", path: "/sources/sites", who: "admin", ready: /A site is a place where sources are/ },
+    { name: "settings-export", path: "/settings/export", who: "admin", ready: /Never sent: matched values/ },
+  );
+  const ranked = (await api(analyst, "GET", "/api/v1/exposure?limit=1")).json.items?.[0] as { object_id?: string } | undefined;
+  if (ranked?.object_id) s.push({ name: "exposure-object", path: `/exposure/${ranked.object_id}`, who: "analyst", ready: /What the rank is made of/ });
+  const campaign = (await api(admin, "GET", "/api/v1/reviews?limit=1")).json.items?.[0];
+  if (campaign) s.push({ name: "review-campaign", path: `/reviews/campaigns/${campaign.id}`, who: "admin", ready: /decided/ });
   // E2E_SCREENS narrows the run to screens whose name matches, for a look at the screens just worked on.
   const only = process.env.E2E_SCREENS;
   return only ? s.filter((x) => new RegExp(only).test(x.name)) : s;

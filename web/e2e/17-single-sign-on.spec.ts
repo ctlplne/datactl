@@ -4,7 +4,7 @@ import { createSign, generateKeyPairSync } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
-import { api, axeScan, confirmStepUp, expect, freshCode, person, setTheme, signedInContext, test } from "./helpers";
+import { api, axeScan, confirmStepUp, expect, freshCode, person, screenshotDir as shots, setTheme, signedInContext, test } from "./helpers";
 
 // A provider of our own in this process, so that the page is tested against a real round trip.
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -52,7 +52,6 @@ function startProvider(): Promise<void> {
 
 let ctx: BrowserContext;
 let page: Page;
-const shots = path.resolve(import.meta.dirname, "../.artifacts");
 
 async function stepUp(p: Page): Promise<void> {
   const me = person("admin");
@@ -192,8 +191,14 @@ test.describe.serial("single sign-on in the console", () => {
     const p = await fresh.newPage();
     await p.goto("/signin");
     await expect(p.getByRole("button", { name: /Continue with/ })).toHaveCount(0);
+    const outside = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/v1/sso/offers" && url.searchParams.get("email") === "someone@elsewhere.example";
+    });
     await p.getByLabel("Email address").fill("someone@elsewhere.example");
-    await p.waitForTimeout(600);
+    const offers = await outside;
+    expect(offers.status()).toBe(200);
+    expect((await offers.json()).providers).toHaveLength(0);
     await expect(p.getByRole("button", { name: /Continue with/ })).toHaveCount(0);
     await p.getByLabel("Email address").fill("someone@halden.example");
     await expect(p.getByRole("button", { name: "Continue with Halden sign-in" })).toBeVisible();
@@ -212,6 +217,7 @@ test.describe.serial("single sign-on in the console", () => {
     // An existing local account is never taken over by an address: the page says why.
     await p.getByRole("button", { name: "Continue with Halden sign-in" }).click();
     await expect(p.getByRole("alert")).toContainText("account_exists");
+    await expect(p.getByRole("alert")).toContainText("Ask an administrator to link it");
     await axeScan(p, "sign in after a refusal (390 dark)");
     await p.screenshot({ path: path.join(shots, "sso-signin-refused-390-dark.png"), fullPage: true });
     // The administrator offers the link, and the next sign-in takes it.

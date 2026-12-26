@@ -1,11 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readState, writeState, type Person } from "./state";
 
 export { expect };
+
+// Set E2E_SCREENSHOT_DIR per run to keep earlier captures intact.
+export const screenshotDir = process.env.E2E_SCREENSHOT_DIR
+  ? path.resolve(process.env.E2E_SCREENSHOT_DIR)
+  : path.resolve(import.meta.dirname, "../.artifacts");
 
 /** Every test opens pages on the real server that the global setup started. */
 export const test = base.extend({
@@ -83,7 +88,17 @@ const stateDir = () => path.dirname(process.env.E2E_STATE as string);
 export async function signedInContext(browser: Browser, key: string, size = { width: 1440, height: 900 }): Promise<BrowserContext> {
   const file = path.join(stateDir(), `session-${key}.json`);
   const baseURL = readState().url;
-  if (existsSync(file)) return browser.newContext({ baseURL, storageState: file, viewport: size });
+  // A reviewer can be idle for the entire screen sweep. Check once before
+  // starting a journey. An expired session mid-journey must still fail it.
+  if (existsSync(file)) {
+    const saved = await browser.newContext({ baseURL, storageState: file, viewport: size });
+    const session = await saved.request.get("/api/v1/session", { maxRedirects: 0 });
+    const status = session.status();
+    await session.dispose();
+    if (status === 200) return saved;
+    await saved.close();
+    if (status !== 401) throw new Error(`Checking the saved sign-in returned HTTP ${status}`);
+  }
   const ctx = await browser.newContext({ baseURL, viewport: size });
   const page = await ctx.newPage();
   await signIn(page, person(key));
@@ -98,13 +113,32 @@ export async function axeScan(page: Page, label: string): Promise<void> {
   expect(bad, `axe violations on ${label}`).toEqual([]);
 }
 
+// A running spinner can loop indefinitely. Wait for finite transitions to
+// finish and for the text to be laid out using the installed fonts.
+export async function settledLayout(page: Page): Promise<void> {
+  await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => {
+    await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    return document.fonts.status === "loaded" && !document.getAnimations().some((a) =>
+      (a.pending || a.playState === "running") && Number.isFinite(a.effect?.getComputedTiming().endTime),
+    );
+  })).toBe(true);
+}
+
+export async function capture(page: Page, name: string): Promise<void> {
+  if (!process.env.E2E_SCREENSHOTS) return;
+  mkdirSync(screenshotDir, { recursive: true });
+  await settledLayout(page);
+  await page.screenshot({ path: path.join(screenshotDir, name + ".png"), fullPage: true });
+}
+
 export async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
   await page.evaluate((t) => {
     localStorage.setItem("datactl.theme", t);
     document.documentElement.classList.toggle("dark", t === "dark");
   }, theme);
   // Colours ease between themes; measure contrast once they have settled.
-  await page.waitForTimeout(500);
+  await settledLayout(page);
 }
 
 /** Posts to the API as the page's signed-in person, with the token of their session. Setup shortcuts only. */
