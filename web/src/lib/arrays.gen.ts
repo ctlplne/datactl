@@ -163,6 +163,7 @@ export const arrayKeys: ReadonlySet<string> = new Set([
   "top",
   "transitions",
   "trusted_proxies",
+  "turned_off",
   "unapproved_in_use",
   "unconfirmed",
   "uncovered",

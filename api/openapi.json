@@ -3237,7 +3237,8 @@
             "enum": [
               "denied",
               "throttled",
-              "unreadable"
+              "unreadable",
+              "off"
             ],
             "type": "string"
           }
@@ -8974,6 +8975,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "state": {
+            "description": "unread: datactl was not let look. off: the source says the service is turned off and nothing was seen there",
+            "enum": [
+              "unread",
+              "off"
+            ],
+            "type": "string"
+          },
           "type": {
             "description": "The kind of the object or principal, such as site, bucket or group",
             "type": "string"
@@ -8986,6 +8995,7 @@
           "type",
           "since",
           "reason",
+          "state",
           "objects"
         ],
         "type": "object"
@@ -19160,6 +19170,10 @@
               "null"
             ]
           },
+          "off_note": {
+            "description": "What is off, in one sentence",
+            "type": "string"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SourceState"
@@ -19172,6 +19186,16 @@
           "stores": {
             "format": "int64",
             "type": "integer"
+          },
+          "turned_off": {
+            "description": "Services and regions that the provider says are turned off and where no store was ever seen",
+            "items": {
+              "$ref": "#/components/schemas/BlindSpot"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "types": {
             "additionalProperties": {
@@ -19187,6 +19211,7 @@
           "matters",
           "types",
           "blind_spots",
+          "turned_off",
           "never_looked_for",
           "sources"
         ],

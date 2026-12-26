@@ -15,6 +15,7 @@ What datactl does with each data source and channel, and what that has been trie
 | PostgreSQL | verified | real counterpart | PostgreSQL 16 |
 | S3-compatible storage | verified | real counterpart | MinIO (release of October 2025) |
 | Amazon S3 | implemented | stand-in | Never against AWS. A TLS fake that returns answers shaped like the documentation. |
+| OpenSearch and Elasticsearch | implemented | none | A stand-in written from the vendor documentation. |
 | Amazon Web Services accounts | implemented | stand-in | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
 | Azure subscriptions | implemented | stand-in | Never against Azure. A stand-in written from the documentation. |
 | Google Cloud projects | implemented | stand-in | Never against Google Cloud. A stand-in written from the documentation. |
@@ -28,6 +29,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
 | Google BigQuery | implemented | stand-in | A stand-in written here. Never a project. |
+| Databricks Unity Catalog | implemented | none | A stand-in written here. Never a workspace. |
 | Amazon Redshift | implemented | stand-in | A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse. |
 | Snowflake | implemented | stand-in | A stand-in written here. Never an account. |
 | Google Workspace | implemented | stand-in | A stand-in written here. Never a tenant. |
@@ -41,6 +43,9 @@ What datactl does with each data source and channel, and what that has been trie
 | Slack | implemented | stand-in | A stand-in written here. Never a workspace. |
 | Confluence Cloud | implemented | none | A stand-in written here. Never a site. |
 | Jira Cloud | implemented | none | A stand-in written here. Never a site. |
+| GitHub (GitHub.com, Enterprise Cloud, Enterprise Server) | implemented | none | A stand-in written here. Never an organisation. |
+| GitLab (GitLab.com, Dedicated, self-managed) | implemented | none | A stand-in written here. Never an instance. |
+| Okta | implemented | none | A stand-in written here. Never an organisation. |
 | Box, Dropbox | planned | none | Nothing |
 | Salesforce, ServiceNow | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |
@@ -76,6 +81,16 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real AWS account. |
 | Ledger row | `sources.s3.aws` |
 | Read | [s3.md](../operators/sources/s3.md) |
+
+### OpenSearch and Elasticsearch
+
+| | |
+|---|---|
+| Works | Listing, sampled and complete reads, users, roles, role mappings, API keys, anonymous access, one reviewed change for each product. |
+| Partial | Users of outside realms are not listed. A full read cannot resume. |
+| Missing or unproven | A real Elasticsearch cluster. Snapshot contents. Roles kept in files. |
+| Ledger row | `sources.opensearch` |
+| Read | [opensearch.md](../operators/sources/opensearch.md) |
 
 ### Amazon Web Services accounts
 
@@ -207,6 +222,16 @@ What datactl does with each data source and channel, and what that has been trie
 | Ledger row | `sources.bigquery` |
 | Read | [bigquery.md](../operators/sources/bigquery.md) |
 
+### Databricks Unity Catalog
+
+| | |
+|---|---|
+| Works | Discovery, sampling, access facts with gaps, activity and changes against the stand-in. |
+| Partial | Attribute-based policies, group members and Delta Sharing listings follow assumptions that the reference pages do not settle. |
+| Missing or unproven | A real workspace. The legacy Hive metastore, path access to storage, cloud IAM, policy logic and a scan of changes. |
+| Ledger row | `sources.databricks` |
+| Read | [databricks.md](../operators/sources/databricks.md) |
+
 ### Amazon Redshift
 
 | | |
@@ -306,6 +331,36 @@ What datactl does with each data source and channel, and what that has been trie
 | Missing or unproven | A real site. Boards, filters and product licences are not read. |
 | Ledger row | `sources.jira` |
 | Read | [atlassian.md](../operators/sources/atlassian.md) |
+
+### GitHub (GitHub.com, Enterprise Cloud, Enterprise Server)
+
+| | |
+|---|---|
+| Works | Repositories, files, recent history, issues, releases, owners, members, teams, collaborators, deploy keys, apps, visibility, audit log and change scans against the stand-in. |
+| Partial | Changes of membership wait for a full scan. An app limited to selected repositories is shown as conditional. |
+| Missing or unproven | A real organisation. Wikis, Git LFS content, Actions artifacts and logs, single sign-on and IP allow lists. |
+| Ledger row | `sources.github` |
+| Read | [github.md](../operators/sources/github.md) |
+
+### GitLab (GitLab.com, Dedicated, self-managed)
+
+| | |
+|---|---|
+| Works | Projects, files, history, issues, merge requests, notes, snippets, wikis, memberships, invitations, visibility, keys, tokens and change scans against the stand-in. |
+| Partial | Uploads, packages and artifacts are names and sizes. Some role rights show as possible. |
+| Missing or unproven | A real instance. Protected branches, custom roles, external users and enforced single sign-on. |
+| Ledger row | `sources.gitlab` |
+| Read | [gitlab.md](../operators/sources/gitlab.md) |
+
+### Okta
+
+| | |
+|---|---|
+| Works | People, groups, rules, applications, assignments, API tokens, OAuth clients and the system log against the stand-in. |
+| Partial | Every scan is complete. Sign-on policies are not evaluated. |
+| Missing or unproven | A real organisation. Group assignments of applications cannot be removed. |
+| Ledger row | `sources.okta` |
+| Read | [okta.md](../operators/sources/okta.md) |
 
 ## Channels
 

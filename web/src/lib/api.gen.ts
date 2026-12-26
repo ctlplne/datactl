@@ -5886,7 +5886,7 @@ export interface components {
             source: string;
             source_id: string;
             /** @enum {string} */
-            state: "denied" | "throttled" | "unreadable";
+            state: "denied" | "throttled" | "unreadable" | "off";
         };
         BudgetSpec: {
             /** Format: int64 */
@@ -7648,6 +7648,11 @@ export interface components {
              * @description When a permission read first could not look into it
              */
             since: string;
+            /**
+             * @description unread: datactl was not let look. off: the source says the service is turned off and nothing was seen there
+             * @enum {string}
+             */
+            state: "unread" | "off";
             /** @description The kind of the object or principal, such as site, bucket or group */
             type: string;
         };
@@ -10684,9 +10689,13 @@ export interface components {
             };
             /** @description Kinds of store that no cloud source finds */
             never_looked_for: string[];
+            /** @description What is off, in one sentence */
+            off_note?: string;
             sources: components["schemas"]["SourceState"][];
             /** Format: int64 */
             stores: number;
+            /** @description Services and regions that the provider says are turned off and where no store was ever seen */
+            turned_off: components["schemas"]["BlindSpot"][];
             types: {
                 [key: string]: number;
             };
