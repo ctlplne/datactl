@@ -95,8 +95,20 @@ if [ $rc -eq 0 ] && [ "$before" = "$after" ] && [ "$sum_before" = "$(cat "$P/sha
 # ---------------------------------------------------------------- tampered archive
 copy_dist tamper
 size=$(wc -c <"$WORK/tamper/$ARCHIVE" | tr -d ' ')
-# flip one byte in the middle without changing the size
-printf 'X' | dd of="$WORK/tamper/$ARCHIVE" bs=1 seek=$((size / 2)) conv=notrunc 2>/dev/null
+# A constant replacement may already be the byte at the midpoint.
+offset=$((size / 2))
+octet=$(od -An -tu1 -j "$offset" -N 1 "$DIST/$ARCHIVE" | tr -d '[:space:]')
+case "$octet" in
+	88) replacement=Y ;;
+	'' | *[!0-9]*) bad "read the byte to change"; exit 1 ;;
+	*) replacement=X ;;
+esac
+printf '%s' "$replacement" | dd of="$WORK/tamper/$ARCHIVE" bs=1 seek="$offset" conv=notrunc 2>/dev/null || exit 1
+cmp -s "$DIST/$ARCHIVE" "$WORK/tamper/$ARCHIVE"
+if [ $? -ne 1 ] || [ "$(wc -c <"$WORK/tamper/$ARCHIVE" | tr -d ' ')" != "$size" ]; then
+	bad "create a different archive of exactly the signed size"
+	exit 1
+fi
 out=$(sh "$WORK/tamper/install.sh" --from "$WORK/tamper" --prefix "$WORK/p-tamper" --yes 2>&1)
 rc=$?
 if [ $rc -ne 0 ] && [ ! -e "$WORK/p-tamper" ] && printf '%s' "$out" | grep -q 'SHA-256'; then ok "a tampered archive is refused and nothing is written"; else bad "a tampered archive is refused" "rc=$rc $out"; fi
