@@ -18,21 +18,22 @@ import (
 // Result is what one run measured. The form is stable: fields and metric names
 // are only added. lab/load/README.md describes it.
 type Result struct {
-	Schema   int       `json:"schema"`
-	Started  time.Time `json:"started"`
-	Finished time.Time `json:"finished"`
-	Complete bool      `json:"complete"` // false while the run is going or when it stopped early
-	Pass     bool      `json:"pass"`     // every check held; targets are judged apart
-	Commit   string    `json:"commit"`
-	Product  string    `json:"product"`
-	Machine  Machine   `json:"machine"`
-	Size     Size      `json:"size"`
-	Data     Totals    `json:"data"`
-	Database []Table   `json:"tables"`
-	Phases   []Phase   `json:"phases"`
-	Metrics  []Metric  `json:"metrics"`
-	Checks   []Check   `json:"checks"`
-	Cost     *Cost     `json:"cost,omitempty"`
+	Schema    int       `json:"schema"`
+	Started   time.Time `json:"started"`
+	Finished  time.Time `json:"finished"`
+	Complete  bool      `json:"complete"` // false while the run is going or when it stopped early
+	Pass      bool      `json:"pass"`     // every check held; targets are judged apart
+	Commit    string    `json:"commit"`
+	Product   string    `json:"product"`
+	Machine   Machine   `json:"machine"`
+	Size      Size      `json:"size"`
+	Data      Totals    `json:"data"`
+	Database  []Table   `json:"tables"`
+	Phases    []Phase   `json:"phases"`
+	Metrics   []Metric  `json:"metrics"`
+	Checks    []Check   `json:"checks"`
+	SmallSite SmallSite `json:"small_site"`
+	Cost      *Cost     `json:"cost,omitempty"`
 }
 
 // Machine is where the run happened.
@@ -91,13 +92,17 @@ type Check struct {
 func round(v float64) float64 { return math.Round(v*1000) / 1000 }
 
 func (r *Result) metric(id string, v float64, unit, how string) {
-	r.Metrics = append(r.Metrics, Metric{ID: id, Value: round(v), Unit: unit, How: how})
+	// Preserve the measurement used at quality and latency thresholds.
+	if unit != "share" && unit != "ms" {
+		v = round(v)
+	}
+	r.Metrics = append(r.Metrics, Metric{ID: id, Value: v, Unit: unit, How: how})
 }
 
 // target records a number that has to stay below a limit fixed before the run.
 func (r *Result) target(id string, v float64, unit, how string, below float64) {
 	met := v < below
-	r.Metrics = append(r.Metrics, Metric{ID: id, Value: round(v), Unit: unit, How: how, Target: fmt.Sprintf("below %g %s", below, unit), Limit: &below, Met: &met})
+	r.Metrics = append(r.Metrics, Metric{ID: id, Value: v, Unit: unit, How: how, Target: fmt.Sprintf("below %g %s", below, unit), Limit: &below, Met: &met})
 }
 
 func (r *Result) value(id string) float64 {
@@ -126,7 +131,7 @@ func percentile(sorted []float64, p float64) float64 {
 func sortedMillis(d []time.Duration) []float64 {
 	out := make([]float64, len(d))
 	for i, v := range d {
-		out[i] = float64(v.Microseconds()) / 1000
+		out[i] = float64(v) / float64(time.Millisecond)
 	}
 	slices.Sort(out)
 	return out
@@ -168,6 +173,7 @@ func (r *Result) save(dir string) error {
 	}
 	r.Pass = r.Complete && !slices.ContainsFunc(r.Checks, func(c Check) bool { return !c.Pass }) &&
 		!slices.ContainsFunc(r.Phases, func(p Phase) bool { return p.Error != "" })
+	r.SmallSite = r.objectives()
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
@@ -198,6 +204,24 @@ func (r *Result) Markdown() string {
 	fmt.Fprintf(&b, "%d objects, %.2f GB, %d database rows, gateway %d requests/s for %d min, %d console users. Seed %d.\n\n",
 		r.Data.Objects, float64(r.Data.Bytes)/1e9, r.Size.Rows, r.Size.Rate, r.Size.Minutes, r.Size.Users, r.Size.Seed)
 	fmt.Fprintf(&b, "Machine: %s/%s, %d CPUs, %.1f GiB. Commit %s.\n\n", r.Machine.OS, r.Machine.Arch, r.Machine.CPUs, float64(r.Machine.MemoryBytes)/(1<<30), r.Commit)
+	profile := r.objectives()
+	judgement := map[string]string{
+		"not_evaluated": "The selected workload differs from the reference profile.",
+		"incomplete":    "The reference workload has missing or invalid measurements.",
+		"invalid":       "A functional check or phase failed.",
+		"missed":        "The reference workload missed one or more targets.",
+		"met":           "The measured workload met its targets. Check the host and revision before comparing runs.",
+	}
+	fmt.Fprintf(&b, "## Small-site objectives (%s)\n\n%s\n\n", profile.Protocol, judgement[profile.Verdict])
+	if s := profile.Summary; s != nil {
+		fmt.Fprintf(&b, "Worst view p95 was %g ms. Worst added gateway p99 was %g ms. Minimum object recall by class was %g. Minimum precision was %g.\n\n", s.WorstViewP95, s.WorstGatewayP99, s.MinimumRecall, s.MinimumPrecision)
+	}
+	if len(profile.Missed) > 0 {
+		fmt.Fprintf(&b, "Missed targets include %s.\n\n", strings.Join(profile.Missed, ", "))
+	}
+	if len(profile.Missing) > 0 {
+		fmt.Fprintf(&b, "Missing or invalid evidence includes %s.\n\n", strings.Join(profile.Missing, ", "))
+	}
 	b.WriteString("| Number | Value | Unit | Target | Met |\n|---|---:|---|---|---|\n")
 	for _, m := range r.Metrics {
 		met := ""

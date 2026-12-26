@@ -46,9 +46,27 @@ The run fails when one of these does not hold: the listed objects and their stat
 
 The classes judged are email addresses, telephone numbers, US social security numbers, card numbers and IBANs. Findings of other classes are counted and not judged.
 
+## Measurement protocol
+
+The current protocol is `small-site/v2`. The model reconstructs every 4 KiB prompt from its run and request number. The model still waits 40 ms and gives the same business answer. Its response ID now carries the request marker, which adds a few bytes to the answer. The client checks that ID and the answer text. It rejects an answer for a different request. The model receipt and application receipt must each match one forwarded decision in the control plane. Duplicate complete pairs are ambiguous and excluded from latency samples.
+
+Older results keep their original commit and protocol. For example, revision `a7a9174` used a fixed model response ID and accepted any successful HTTP response. Revision `318a28b` checked the answer text. Neither measured the current receipt and timing protocol. Repeat the complete workload before comparing these measurements.
+
 ## Targets
 
-They were fixed before the first measurement. A missed target is shown in the result and does not fail the run.
+They were fixed before the first measurement. The exit status and `pass` describe the execution and its functional checks. Read `small_site.verdict` separately. A missed latency objective remains a miss even if the workload completed successfully.
+
+The reference workload uses seed 1, 100,000 objects and 1,000,000 database rows, all phases with content inspection, 20 users for 300 seconds, and 50 requests per second for 30 minutes in each gateway phase. The verdict covers the measured objectives for this workload. Check the machine, storage, isolation and commit separately. No result from this harness qualifies a regional or enterprise deployment.
+
+| Verdict | Meaning |
+|---|---|
+| `not_evaluated` | The workload differs from the reference, including a short, partial or metadata-only run |
+| `incomplete` | The run was interrupted or required evidence was missing, duplicated or inconsistent |
+| `invalid` | The measurements were present but a functional check or phase failed |
+| `missed` | A complete, functionally valid run missed one or more targets |
+| `met` | A complete, functionally valid run met every listed target |
+
+The required evidence includes all 18 console views, 6,000 scheduled API requests, 90,000 scheduled requests per gateway phase, both record checks and actual scan overlap. A complete run also needs per-view sample counts, zero API and gateway errors, API p95 and p99, gateway p95 and p99 for each timing component, source and database counters, scan and queue drain durations, bytes skipped, change counts, resource samples, cost estimates and the object counts behind each judged class. Check the reported share of overlap before comparing machines.
 
 | Metric | Target |
 |---|---|
@@ -65,20 +83,27 @@ They were fixed before the first measurement. A missed target is shown in the re
 | Field | Meaning |
 |---|---|
 | `complete`, `pass` | the run reached its end; and every check and phase held |
+| `small_site` | `protocol`, `reference_workload`, `measurements_complete`, `verdict`, `missing` evidence and `missed` targets |
+| `small_site.summary` | worst view p95, worst added gateway p99 and minimum recall and precision for objects by class. Present only for a complete, functionally valid reference measurement, including a missed target |
 | `commit`, `product`, `machine`, `size` | what was measured, where, and how large |
 | `data`, `tables` | totals of the objects and the truth of the tables |
-| `phases[]` | name, start, seconds, load average at both ends, per role (`server`, `gateway`, `postgres`) peak and median memory and processor seconds, and what the object store served |
+| `phases[]` | name, start, seconds, load average at both ends, per role (`server`, `gateway`, `postgres`) sample count, peak and median memory, processor seconds, and what the object store served |
 | `metrics[]` | `id`, `value`, `unit`, `how`, and for a target `target`, `limit` and `met` |
 | `checks[]` | `id`, `pass`, `detail` |
 | `cost` | per 100,000 objects and per million decisions, with the assumptions |
 
+The summary takes the highest p95 across the 18 views and the highest added p99 across the two gateway phases. Each judged class has counts of expected, detected and unexpected objects. The ratios exclude partially read objects and measure whether a class was found on an object. They cannot establish how many individual seeded values were found. A separate value-level measurement is required for that claim.
+
 ## How things are measured
 
-- **Latency** is taken from every single request. A request starts on a fixed schedule whether or not earlier ones came back, and is timed from the moment at which it was due.
+- **Latency** is taken from every single request. A request starts on a fixed schedule whether or not earlier ones came back, and is timed from the moment at which it was due. The report preserves the values used to check latency and quality limits, including measurements close to a threshold.
 - **Added time** of the gateway is that total minus the time that the stand-in measured for itself. It includes the queue, the network, the decision, the durable record and the inspection of the answer. `queue` is the part from due to sent.
+- **Scan overlap** is the intersection of the worker's execution interval with the scheduled traffic window, divided by that window. It excludes time the scan spent queued and work after traffic stopped.
+- **Record delivery** is measured from the last request completion, even if an earlier request finished last. The harness polls the control plane as soon as traffic ends, while the concurrent scan may still be running. Gateway phase duration and resource usage include this polling. The `records_verified` metric counts matched forwarded decisions, two for each valid request. The `records_complete_seconds` metric is published only for a complete set of matched records observed within three minutes. Polling samples are up to 200 ms apart plus query time.
 - **Source load and bytes** are counted by a proxy between `datactl` and the object store.
-- **Memory** is sampled every half second over a process and what it started: the server with its parser processes, the gateway, and PostgreSQL. On Linux it is the proportional set size, so shared pages count once. On macOS it is the resident size, which counts shared pages of PostgreSQL several times.
-- **Processor time** is read the same way. Linux includes processes that have ended; macOS does not, so a figure from macOS leaves out most parser processes.
+- **Memory** is sampled every half second over a process and what it started: the server with its parser processes, the gateway, and PostgreSQL. On Linux the harness uses proportional set size when available and resident size otherwise. On macOS it is the resident size, which counts shared pages of PostgreSQL several times.
+- **Processor time** is read the same way. On Linux the sampled counters include children collected by the parent. On macOS the figures omit most parser processes once they exit. A measured role needs at least two samples in the phase to establish a CPU interval.
+- **Cost** estimates use the full scan and the verified decision count for the gateway running alone. The report omits estimates if this traffic fails delivery or receipt checks, required processor samples are missing, or database growth is unavailable. The estimates describe resource use, with no price or larger-site extrapolation.
 - **Database size** is `pg_database_size`, without the write-ahead log.
 
 ## What it does not measure

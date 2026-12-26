@@ -217,6 +217,7 @@ func (s *site) console(ctx context.Context, d time.Duration) error {
 	for _, name := range slices.Sorted(maps.Keys(byView)) {
 		ms := sortedMillis(byView[name])
 		how := fmt.Sprintf("%d requests of %d users at once, one a second each, timed from the moment it was due", len(ms), len(s.users))
+		s.res.metric("api."+name+".requests", float64(len(ms)), "requests", "completed successfully")
 		s.res.target("api."+name+".p95", percentile(ms, 95), "ms", how, viewLimit)
 		s.res.metric("api."+name+".p50", percentile(ms, 50), "ms", how)
 		s.res.metric("api."+name+".max", percentile(ms, 100), "ms", how)
@@ -226,6 +227,7 @@ func (s *site) console(ctx context.Context, d time.Duration) error {
 		s.res.metric("api.all.p95", percentile(ms, 95), "ms", "every answered view")
 		s.res.metric("api.all.p99", percentile(ms, 99), "ms", "every answered view")
 	}
+	s.res.metric("api.errors", float64(len(all)-len(every)), "requests", "scheduled requests that failed")
 	s.res.metric("api.requests", float64(len(all)), "requests", "scheduled")
 	var bad []string
 	for k, n := range refused {

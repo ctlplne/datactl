@@ -108,6 +108,7 @@ func (s *sampler) take(ctx context.Context) {
 
 // Usage is what one role used in a span of time.
 type Usage struct {
+	Samples     int     `json:"samples"`
 	PeakBytes   int64   `json:"peak_bytes"`
 	SteadyBytes int64   `json:"steady_bytes"` // median of the samples
 	CPUSeconds  float64 `json:"cpu_seconds"`
@@ -152,7 +153,7 @@ func (s *sampler) span(from, to time.Time) map[string]Usage {
 	out := map[string]Usage{}
 	for role, m := range mem {
 		slices.Sort(m)
-		out[role] = Usage{PeakBytes: m[len(m)-1], SteadyBytes: m[len(m)/2], CPUSeconds: round(sum[role])}
+		out[role] = Usage{Samples: len(m), PeakBytes: m[len(m)-1], SteadyBytes: m[len(m)/2], CPUSeconds: round(sum[role])}
 	}
 	return out
 }

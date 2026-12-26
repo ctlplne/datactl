@@ -227,6 +227,9 @@ func (s *site) checkFirstScan(ctx context.Context) error {
 		if hit+extra > 0 {
 			precision = float64(hit) / float64(hit+extra)
 		}
+		s.res.metric("findings.expected."+class, float64(want), "objects", "fully judged objects labeled with the class")
+		s.res.metric("findings.detected."+class, float64(hit), "objects", "labeled objects with a finding of the class")
+		s.res.metric("findings.unexpected."+class, float64(extra), "objects", "judged objects with an unexpected finding that exposed someone")
 		s.res.metric("findings.recall."+class, recall, "share", "objects that hold the class and have a finding of it")
 		s.res.metric("findings.precision."+class, precision, "share", "objects with a finding of the class that hold it")
 		s.res.check("findings."+class, recall >= 0.98 && precision >= 0.98, "%d objects hold it, %d found, recall %.4f (at least 0.98), precision %.4f (at least 0.98); missed: %s; wrong: %s",

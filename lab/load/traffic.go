@@ -3,8 +3,6 @@ package load
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ctlplne/datactl/internal/crypto"
 )
 
 // The gateway is measured against a model stand-in that waits a fixed time.
@@ -56,24 +56,51 @@ func startStandIn() (*standIn, error) {
 
 func (s *standIn) answer(w http.ResponseWriter, r *http.Request) {
 	begin := time.Now()
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		http.Error(w, "read", http.StatusBadRequest)
+	body, err := io.ReadAll(io.LimitReader(r.Body, requestSize+1))
+	key := markerOf(string(body))
+	// Count every arrival, including an interrupted or modified duplicate.
+	s.mu.Lock()
+	x := s.seen[key]
+	x.times++
+	s.seen[key] = x
+	s.mu.Unlock()
+	if err != nil || !originalPrompt(key, body) {
+		http.Error(w, "unexpected prompt", http.StatusBadRequest)
 		return
 	}
-	key := markerOf(string(body))
 	select {
 	case <-time.After(standInDelay):
 	case <-r.Context().Done():
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = io.WriteString(w, `{"id":"cmpl-load","object":"chat.completion","model":"stand-in","choices":[{"index":0,"message":{"role":"assistant","content":"The plan is on schedule."},"finish_reason":"stop"}],"usage":{"prompt_tokens":1000,"completion_tokens":6,"total_tokens":1006}}`)
-	sum := sha256.Sum256(body)
+	_, _ = io.WriteString(w, `{"id":"cmpl-`+key+`","object":"chat.completion","model":"stand-in","choices":[{"index":0,"message":{"role":"assistant","content":"The plan is on schedule."},"finish_reason":"stop"}],"usage":{"prompt_tokens":1000,"completion_tokens":6,"total_tokens":1006}}`)
+	digest := crypto.Digest(body)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	x := s.seen[key]
-	s.seen[key] = served{took: time.Since(begin), digest: "sha256:" + hex.EncodeToString(sum[:]), times: x.times + 1}
+	x = s.seen[key]
+	x.took, x.digest = time.Since(begin), digest
+	s.seen[key] = x
+	s.mu.Unlock()
+}
+
+// Rebuild the scheduled message from its run and ordinal. Echoing a marker
+// alone cannot prove that the gateway delivered the 4 KiB prompt intact.
+func originalPrompt(key string, body []byte) bool {
+	if len(body) != requestSize || len(key) != len(marker)+12 || !strings.HasPrefix(key, marker) {
+		return false
+	}
+	suffix := key[len(marker):]
+	for _, c := range suffix[:2] {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	n, err := strconv.Atoi(suffix[3:])
+	if err != nil || n < 0 {
+		return false
+	}
+	want, bytesSent := prompt(suffix[:2], n)
+	return key == want && bytes.Equal(body, bytesSent)
 }
 
 func markerOf(body string) string {
@@ -103,15 +130,17 @@ func prompt(run string, n int) (key string, body []byte) {
 
 // Sent is one request of the load with what happened to it.
 type Sent struct {
-	Key      string
-	Queue    time.Duration // due to sent
-	Total    time.Duration // due to the whole answer read
-	StandIn  time.Duration
-	Status   int
-	Decision string // the decision on the answer, from its header
-	Digest   string // of the body as the model received it
-	Arrived  int    // how often the model received it
-	Error    string
+	Key       string
+	Due       time.Time     // scheduled start, independent of delivery
+	Queue     time.Duration // due to sent
+	Total     time.Duration // due to the whole answer read
+	StandIn   time.Duration
+	Status    int
+	Decision  string // the decision on the answer, from its header
+	Digest    string // of the body as the model received it
+	AppDigest string // of the answer the application actually received
+	Arrived   int    // how often the model received it
+	Error     string
 }
 
 // drive sends rate requests a second for a time and returns every one.
@@ -134,7 +163,7 @@ func drive(ctx context.Context, url, token, run string, rate int, d time.Duratio
 			}
 		}
 		key, body := prompt(run, i)
-		out[i].Key = key
+		out[i].Key, out[i].Due = key, due
 		select {
 		case free <- struct{}{}:
 		default:
@@ -164,6 +193,10 @@ func drive(ctx context.Context, url, token, run string, rate int, d time.Duratio
 }
 
 func send(ctx context.Context, c *http.Client, url, token string, body []byte, x *Sent) error {
+	if x.Key == "" {
+		// The readiness probe, unlike scheduled traffic, has no entry yet.
+		x.Key = markerOf(string(body))
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -175,7 +208,7 @@ func send(ctx context.Context, c *http.Client, url, token string, body []byte, x
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil {
 		return err
 	}
@@ -188,22 +221,34 @@ func send(ctx context.Context, c *http.Client, url, token string, body []byte, x
 		return errors.New("status " + strconv.Itoa(resp.StatusCode) + " " + p.Datactl.Code)
 	}
 	var answer struct {
+		ID      string
 		Choices []struct {
 			Message struct{ Role, Content string }
 		}
 	}
-	if json.Unmarshal(raw, &answer) != nil || len(answer.Choices) != 1 ||
+	if x.Key == "" || len(raw) > 1<<20 || json.Unmarshal(raw, &answer) != nil || answer.ID != "cmpl-"+x.Key || len(answer.Choices) != 1 ||
 		answer.Choices[0].Message.Role != "assistant" || answer.Choices[0].Message.Content != "The plan is on schedule." {
 		return errors.New("the application did not receive the expected model answer")
 	}
+	x.AppDigest = crypto.Digest(raw)
 	return nil
 }
 
 // latency reports the percentiles of one run of traffic.
 func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
 	var total, standin, queue, added []time.Duration
+	// Only otherwise complete pairs can be latency samples. A partial pair
+	// already counts as an error and cannot displace a matched sample.
+	paired := func(x Sent) bool { return x.Error == "" && x.Arrived == 1 && x.Digest != "" && x.Decision != "" }
+	requests, decisions := map[string]int{}, map[string]int{}
 	for _, x := range sent {
-		if x.Error != "" || x.Arrived != 1 || x.Digest == "" || x.Decision == "" {
+		if paired(x) {
+			requests[x.Digest]++
+			decisions[x.Decision]++
+		}
+	}
+	for _, x := range sent {
+		if !paired(x) || requests[x.Digest] != 1 || decisions[x.Decision] != 1 {
 			failed++
 			continue
 		}
@@ -238,6 +283,6 @@ func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
 		}
 	}
 	r.metric(prefix+".requests", float64(len(sent)), "requests", "scheduled at a fixed rate")
-	r.metric(prefix+".errors", float64(failed), "requests", "missing or duplicate delivery, missing decision, failure or incorrect answer")
+	r.metric(prefix+".errors", float64(failed), "requests", "missing or duplicate delivery or decision, failure or incorrect answer")
 	return failed
 }

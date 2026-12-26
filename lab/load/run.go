@@ -284,6 +284,7 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 		return err
 	}
 	length := time.Duration(s.res.Size.Minutes) * time.Minute
+	var firstDue time.Time
 	recordBytes := func() (float64, error) {
 		return s.number(ctx, "SELECT sum(pg_total_relation_size(inhrelid))::float8 FROM pg_inherits WHERE inhparent = 'datactl.decisions'::regclass")
 	}
@@ -293,6 +294,7 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 			return err
 		}
 		var sent []Sent
+		var drain drainObservation
 		started := time.Now().UTC()
 		if err := s.phase(ctx, name, func() error {
 			var other chan error
@@ -301,10 +303,17 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 				go func() { other <- alongside() }()
 			}
 			sent = drive(ctx, endpoint, s.agentToken, key, s.res.Size.Rate, length, model)
-			if other != nil {
-				return <-other
+			if len(sent) > 0 {
+				firstDue = sent[0].Due
 			}
-			return ctx.Err()
+			return observeDuringScan(other, func() error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				var err error
+				drain, err = s.observeDrain(ctx, started, sent)
+				return err
+			})
 		}); err != nil {
 			return err
 		}
@@ -318,7 +327,7 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 		expected := s.res.Size.Rate * s.res.Size.Minutes * 60
 		s.res.check(name+".errors", failed == 0 && len(sent) == expected,
 			"%d of %d requests failed, expected %d requests, transport and answer errors %v", failed, len(sent), expected, why)
-		if err := s.checkRecords(ctx, name, sent, started); err != nil {
+		if err := s.checkRecords(ctx, name, sent, started, drain); err != nil {
 			return err
 		}
 		bytesAfter, err := recordBytes()
@@ -352,103 +361,80 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 		return err
 	}
 	var beside scanned
-	var begun time.Time
 	if err := run("gateway.with_scan", "s1", func() error {
 		id, err := s.startScan(ctx, again)
 		if err != nil {
 			return err
 		}
-		begun = time.Now()
 		beside, err = s.awaitScan(ctx, id)
 		return err
 	}); err != nil {
 		return err
 	}
 	s.res.metric("gateway.with_scan.scan_seconds", beside.seconds(), "s", "complete scan of the files while the gateway was under load")
-	s.res.metric("gateway.with_scan.overlap", min(1, beside.Finished.Sub(begun).Seconds()/length.Seconds()), "share", "of the load during which the scan ran")
+	s.res.metric("gateway.with_scan.overlap", scanShare(firstDue, length, beside), "share", "share of scheduled traffic overlapping actual worker execution")
 	return nil
 }
 
-// checkRecords holds every request against the records: the decision to send
-// it, found by the digest of what the model received, and the decision on the
-// answer, found by the identifier that came back with it.
-func (s *site) checkRecords(ctx context.Context, name string, sent []Sent, started time.Time) error {
-	begin := time.Now()
-	want := float64(2 * len(sent))
-	for {
-		n, err := s.number(ctx, "SELECT count(*)::float8 FROM datactl.decisions WHERE at >= $1", started)
-		if err != nil {
-			return err
-		}
-		if n >= want || time.Since(begin) > 3*time.Minute {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	s.res.metric(name+".records_complete_seconds", time.Since(begin).Seconds(), "s", "from the last answer until the control plane held every record")
-	rows, err := s.owner.Query(ctx, "SELECT COALESCE(record->'decision'->>'id',''), action, COALESCE(record->'release'->>'digest','') FROM datactl.decisions WHERE at >= $1", started)
+// checkRecords compares each submission with the model's receipt, and the
+// decision header and exact bytes of the response with the application's receipt.
+func (s *site) checkRecords(ctx context.Context, name string, sent []Sent, started time.Time, drain drainObservation) error {
+	rows, err := s.owner.Query(ctx, `SELECT action,COALESCE(record->'decision'->>'id',''),COALESCE(record->'release'->>'digest',''),
+		COALESCE(record->'release'->>'status'='forwarded' AND record->'release'->>'upstream_status'='200',false)
+		FROM datactl.decisions WHERE at >= $1`, started)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	submits, answers := map[string]int{}, map[string]int{}
-	total := 0
+	index := newRecordIndex()
 	for rows.Next() {
 		var id, action, digest string
-		if err := rows.Scan(&id, &action, &digest); err != nil {
+		var forwarded bool
+		if err := rows.Scan(&action, &id, &digest, &forwarded); err != nil {
 			return err
 		}
-		total++
-		switch action {
-		case "model.submit":
-			submits[digest]++
-		case "model.response":
-			answers[id]++
-		}
+		index.add(action, id, digest, forwarded)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	var without, twice int
-	for _, x := range sent {
-		if x.Arrived == 0 || x.Digest == "" || x.Decision == "" {
-			without++
-			continue
-		}
-		for _, n := range []int{submits[x.Digest], answers[x.Decision]} {
-			switch {
-			case n == 0:
-				without++
-			case n > 1:
-				twice++
-			}
-		}
-		if x.Arrived > 1 {
-			twice++
-		}
+	without, twice := index.compare(sent)
+	verified := drain.complete && without == 0 && twice == 0 && index.total == 2*len(sent)
+	s.res.check(name+".records", verified,
+		"%d requests, %d records, requests without a matching pair %d, with duplicates %d, expected count observed within three minutes %t", len(sent), index.total, without, twice, drain.complete)
+	if verified {
+		s.res.metric(name+".records_verified", float64(index.total), "records", "matched forwarded submissions and application responses")
+		s.res.metric(name+".records_complete_seconds", drain.elapsed.Seconds(), "s", "from the final request completion to observing the expected number of subsequently matched records")
 	}
-	s.res.check(name+".records", without == 0 && twice == 0 && total == 2*len(sent),
-		"%d requests, %d records (two each: what was sent and what came back); without a record %d, with more than one %d", len(sent), total, without, twice)
 	return nil
 }
 
 func (s *site) cost(full Phase, files, database scanned) {
 	r := s.res
+	// Extrapolate from the matched delivery records. A scheduled request
+	// with no valid response or receiver evidence cannot pay for two decisions.
+	r.Cost = nil
+	verified := r.value("gateway.alone.records_verified")
+	if verified <= 0 || verified != 2*r.value("gateway.alone.requests") || full.Source == nil || r.Data.Objects == 0 {
+		return
+	}
+	for _, id := range []string{"gateway.alone.errors", "gateway.alone.records"} {
+		if !slices.ContainsFunc(r.Checks, func(c Check) bool { return c.ID == id && c.Pass }) {
+			return
+		}
+	}
+	for _, id := range []string{"database.growth_per_100000_objects_bytes", "gateway.alone.database_bytes_per_million_decisions"} {
+		if !slices.ContainsFunc(r.Metrics, func(m Metric) bool { return m.ID == id && m.Unit == "bytes" && m.Value >= 0 }) {
+			return
+		}
+	}
+	idx := slices.IndexFunc(r.Phases, func(p Phase) bool { return p.Name == "gateway.alone" })
+	if idx < 0 || !measuredUsage(full) || !measuredUsage(r.Phases[idx]) {
+		return
+	}
 	n := float64(r.Data.Objects)
 	per := func(v float64) float64 { return round(v / n * 100_000) }
-	decisions := float64(2*r.Size.Rate*r.Size.Minutes*60) / 1e6
-	gw := func(role string) float64 {
-		for _, p := range r.Phases {
-			if p.Name == "gateway.alone" {
-				return round(p.Usage[role].CPUSeconds / decisions)
-			}
-		}
-		return 0
-	}
+	gw := func(role string) float64 { return round(r.Phases[idx].Usage[role].CPUSeconds * 1e6 / verified) }
 	r.Cost = &Cost{
 		Per100kObjects: map[string]float64{
 			"source_bytes":               per(float64(full.Source.ContentBytes + full.Source.OtherBytes)),
