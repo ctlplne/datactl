@@ -1,3 +1,5 @@
+import { SealedName } from "@/components/SealedName";
+import { Score, WhoChips } from "@/components/exposureBits";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Circle } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -38,10 +40,16 @@ function HomeHeld() {
   const b = useQuery({ queryKey: ["backups"], queryFn: () => api.get<Schemas["Backups"]>("/api/v1/backups"), enabled: can("platform.health"), refetchInterval: 60_000 });
   return (
     <>
-      {q.data?.held ? <Banner tone="caution" title={t("rs.title")} actions={<Link to="/settings/restore" className={linkButtonClass("primary", "sm")}>{t("held.bannerLink")}</Link>}>{t("held.homeBody")}</Banner> : null}
-      {b.data && !b.data.protected ? <Banner tone="bad" title={t("bk.unprotected")} actions={<Link to="/settings/backups" className={linkButtonClass("secondary", "sm")}>{t("bk.title")}</Link>}>{b.data.problems[0] ?? t("bk.unprotectedBody")}</Banner> : null}
+      {q.isEnabled && q.error ? <Unavailable title={t("home.restoreUnknown")} retry={q.refetch} /> : null}
+      {b.isEnabled && b.error ? <Unavailable title={t("home.backupUnknown")} retry={b.refetch} /> : null}
+      {q.isEnabled && q.data?.held ? <Banner tone="caution" title={t("rs.title")} actions={<Link to="/settings/restore" className={linkButtonClass("primary", "sm")}>{t("held.bannerLink")}</Link>}>{t("held.homeBody")}</Banner> : null}
+      {b.isEnabled && b.data && !b.data.protected ? <Banner tone="bad" title={t("bk.unprotected")} actions={<Link to="/settings/backups" className={linkButtonClass("secondary", "sm")}>{t("bk.title")}</Link>}>{b.data.problems[0] ?? t("bk.unprotectedBody")}</Banner> : null}
     </>
   );
+}
+
+function Unavailable({ title, retry }: { title: string; retry: () => void }) {
+  return <Banner tone="caution" title={title} actions={<Button size="sm" onClick={() => retry()}>{t("home.retry")}</Button>} />;
 }
 
 function NeedsYou() {
@@ -51,19 +59,34 @@ function NeedsYou() {
   const changes = useQuery({ queryKey: ["changes-proposed"], enabled: can("changes.approve"), queryFn: () => api.get<Page<unknown>>("/api/v1/changes", { state: "proposed", limit: 100 }), refetchInterval: 30_000 });
   const approvals = useQuery({ queryKey: ["approvals-asked"], enabled: can("changes.approve") && can("access.read"), queryFn: () => api.get<Page<unknown>>("/api/v1/access-approvals", { state: "asked", limit: 100 }), refetchInterval: 30_000 });
   const channels = useQuery({ queryKey: ["channels-failing"], enabled: can("settings.manage"), queryFn: () => api.get<Schemas["NotifyOverview"]>("/api/v1/notify/overview"), refetchInterval: 30_000 });
+  const reviews = useQuery({ queryKey: ["/api/v1/review-items", "waiting"], queryFn: () => api.get<Page<unknown>>("/api/v1/review-items", { state: "open", limit: 100 }), refetchInterval: 30_000 });
   const rows = [
-    { key: "cases", n: cases.data?.items.length ?? 0, to: "/cases?mine=true" },
-    { key: "owners", n: owners.data?.items.length ?? 0, to: "/ownership" },
-    { key: "changes", n: changes.data?.items.length ?? 0, to: "/changes?state=proposed" },
-    { key: "approvals", n: approvals.data?.items.length ?? 0, to: "/approvals?state=asked" },
-    { key: "channels", n: channels.data?.channels.filter((c) => c.status === "failing").length ?? 0, to: "/settings/notifications" },
+    { key: "cases", query: cases, to: "/cases?mine=true" },
+    { key: "owners", query: owners, to: "/ownership" },
+    { key: "reviews", query: reviews, to: "/reviews" },
+    { key: "changes", query: changes, to: "/changes?state=proposed" },
+    { key: "approvals", query: approvals, to: "/approvals?state=asked" },
+    { key: "channels", query: channels, to: "/settings/notifications" },
   ] as const;
-  const live = rows.filter((r) => r.n > 0);
+  // Only completed checks can establish an empty queue. Keep successful
+  // requests useful when a different service has failed.
+  const enabled = rows.filter((r) => r.query.isEnabled);
+  const failed = enabled.filter((r) => r.query.isError);
+  const waiting = enabled.some((r) => r.query.isPending);
+  const live = enabled.map((r) => {
+    const data = r.query.isSuccess ? r.query.data : undefined;
+    if (!data) return { ...r, n: 0, more: false };
+    return "items" in data
+      ? { ...r, n: data.items.length, more: !!data.next }
+      : { ...r, n: data.channels.filter((c) => c.status === "failing").length, more: false };
+  }).filter((r) => r.n > 0);
   return (
     <Card>
       <CardHeader title={t("home.me")} description={t("home.me.intro")} />
       <CardBody className="p-0">
-        {live.length === 0 ? (
+        {failed.length ? <Unavailable title={t("home.me.failed")} retry={() => failed.forEach((r) => void r.query.refetch())} /> : null}
+        {waiting ? <p role="status" aria-label={t("app.loading")} className="p-5 text-body">{t("home.me.waiting")}</p> : null}
+        {!waiting && !failed.length && !live.length ? (
           <div className="p-5">
             <p className="flex items-center gap-2 text-body font-medium">
               <CheckCircle2 className="size-5 text-primary" aria-hidden />
@@ -71,19 +94,48 @@ function NeedsYou() {
             </p>
             <p className="mt-1 text-data text-muted-foreground">{t("home.me.noneBody")}</p>
           </div>
-        ) : (
+        ) : null}
+        {live.length ? (
           <ul aria-label={t("home.me.list")}>
             {live.map((r) => (
               <li key={r.key} className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4 last:border-0">
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-semibold">{tn(`home.me.${r.key}`, r.n)}</p>
+                  {r.more ? <p className="text-data">{t("home.me.more")}</p> : null}
                   <p className="mt-0.5 text-data text-muted-foreground">{t(`home.me.${r.key}Why`)}</p>
                 </div>
                 <Link to={r.to} className={linkButtonClass("primary", "sm")}>{t(`home.me.${r.key}Action`)}</Link>
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}
+
+/** The five most exposed objects: where an analyst starts. */
+function MostExposed() {
+  const q = useQuery({ queryKey: ["/api/v1/exposure", "top"], queryFn: () => api.get<Schemas["PageExposureItem"]>("/api/v1/exposure", { limit: 5 }), refetchInterval: 30_000 });
+  if (q.error) return <Unavailable title={t("home.exposureUnknown")} retry={q.refetch} />;
+  if (!q.data?.items.length) return null;
+  return (
+    <Card>
+      <CardHeader title={t("home.exposed")} actions={<Link to="/exposure" className={linkButtonClass("secondary", "sm")}>{t("home.exposed.all")}</Link>} />
+      <CardBody className="p-0">
+        <ol>
+          {q.data.items.map((i) => (
+            <li key={i.object_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border px-5 py-3 last:border-0">
+              <div className="min-w-0 grow basis-56">
+                <Link to={`/exposure/${i.object_id}`} className="font-medium text-primary underline-offset-2 hover:underline"><SealedName name={i.path} /></Link>
+                <p><WhoChips item={i} /></p>
+              </div>
+              <div className="max-sm:[&>span]:flex max-sm:[&>span]:flex-wrap max-sm:[&>span]:items-center max-sm:[&>span]:gap-2">
+                <Score item={i} />
+              </div>
+            </li>
+          ))}
+        </ol>
       </CardBody>
     </Card>
   );
@@ -104,6 +156,7 @@ export function Home() {
       {q.error ? <Banner tone="caution" actions={<Button size="sm" onClick={() => q.refetch()}>{t("action.retry")}</Button>}>{t("state.staleHome")}</Banner> : null}
       {empty ? <FirstSteps overview={o} /> : null}
       <HomeHeld />
+      {can("access.read") ? <MostExposed /> : null}
       <NeedsYou />
       <Card>
         <CardHeader title={t("home.attention")} />
@@ -120,7 +173,7 @@ export function Home() {
             <ul>
               {o.attention.map((a) => (
                 <li key={a.kind + a.link} className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4 last:border-0">
-                  <div className="flex min-w-0 flex-1 gap-3">
+                  <div className="flex min-w-0 grow basis-56 gap-3">
                     <AlertTriangle className={a.severity === "critical" || a.severity === "high" ? "mt-0.5 size-5 shrink-0 text-risk-critical" : "mt-0.5 size-5 shrink-0 text-caution"} aria-hidden />
                     <div className="min-w-0">
                       <p className="text-body font-semibold">
@@ -186,8 +239,8 @@ export function Home() {
                     <ul className="grid gap-1 sm:grid-cols-2">
                       {o.sensitive.classes.slice(0, 10).map((c) => (
                         <li key={c.class}>
-                          <Link to={`/explore?view=objects&class=${encodeURIComponent(c.class)}`} className="flex items-center justify-between gap-3 rounded-control px-2 py-1.5 text-data hover:bg-muted">
-                            <span className="min-w-0 truncate">{className(c.class)}</span>
+                          <Link to={`/explore?view=objects&class=${encodeURIComponent(c.class)}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control px-2 py-1.5 text-data hover:bg-muted">
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{className(c.class)}</span>
                             <span className="flex shrink-0 items-center gap-2">
                               <TierBadge tier={c.tier} />
                               <Num>{tn("home.unknown.objects", c.objects)}</Num>
