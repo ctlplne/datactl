@@ -189,7 +189,7 @@ func (c *changer) Inspect(ctx context.Context, raw string) (connector.Target, er
 	if t.Op == "mapping" {
 		out.Text = fmt.Sprintf("%s in %s of the role mapping %s", t.Entry, t.Field, t.Role)
 		out.Statement = fmt.Sprintf("PATCH %srolesmapping/%s: replace /%s without %s", securityAPI, t.Role, t.Field, t.Entry)
-		out.Undo = fmt.Sprintf("PATCH %srolesmapping/%s: replace /%s with %s", securityAPI, t.Role, t.Field, t.Entry)
+		out.Undo = fmt.Sprintf("PATCH %srolesmapping/%s: restore %s in /%s", securityAPI, t.Role, t.Entry, t.Field)
 	} else {
 		out.Text = fmt.Sprintf("the privilege %s on %s of the role %s", t.Priv, strings.Join(t.Names, ", "), t.Role)
 		out.Statement = fmt.Sprintf("PUT /_security/role/%s without the privilege %s", t.Role, t.Priv)
@@ -212,8 +212,15 @@ func (c *changer) write(ctx context.Context, t target, d document, present bool)
 	}
 	var err error
 	if t.Op == "mapping" {
+		// OpenSearch can omit an empty array after the last member is
+		// removed. JSON Patch add sets an object member whether or not
+		// it already exists, while replace requires an existing member.
+		op := "replace"
+		if present {
+			op = "add"
+		}
 		err = c.s.c.do(ctx, http.MethodPatch, securityAPI+"rolesmapping/"+url.PathEscape(t.Role), nil,
-			[]any{map[string]any{"op": "replace", "path": "/" + t.Field, "value": with(strs(d.raw[t.Field]), t.Entry)}}, nil)
+			[]any{map[string]any{"op": op, "path": "/" + t.Field, "value": with(strs(d.raw[t.Field]), t.Entry)}}, nil)
 	} else {
 		e := entries(d.raw, t.Names)[0]
 		e["privileges"] = with(strs(e["privileges"]), t.Priv)

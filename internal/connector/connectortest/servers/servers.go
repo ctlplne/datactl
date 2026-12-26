@@ -102,7 +102,9 @@ type defaults struct {
 	images []string
 	port   int
 	data   string
-	env    func(password string) map[string]string
+	// A tmpfs hides the directory and ownership supplied by the image.
+	dataOwner string
+	env       func(password string) map[string]string
 	// prefix is the start of the container name. Empty means "datactl-test-".
 	prefix string
 	// args are passed to the container's command in front of the test's own.
@@ -144,7 +146,7 @@ var kinds = map[string]defaults{
 	// and a sign, or the demo setup of the security plugin refuses it.
 	"opensearch": {
 		images: []string{"opensearchproject/opensearch@sha256:72fe2fc84be8295906b8efca020b46c58ed45c8da60cd9b8b49e1991e38e89a4"},
-		port:   9200, data: "/usr/share/opensearch/data", prefix: "datactl-search-", user: "admin",
+		port:   9200, data: "/usr/share/opensearch/data", dataOwner: "1000", prefix: "datactl-search-", user: "admin",
 		password: func(random string) string { return "Dc1!" + random },
 		env: func(pw string) map[string]string {
 			return map[string]string{"discovery.type": "single-node", "OPENSEARCH_JAVA_OPTS": "-Xms512m -Xmx512m",
@@ -308,7 +310,11 @@ func start(spec Spec) (*Server, error) {
 		if size == "" {
 			size = "1536m"
 		}
-		args = append(args, "--tmpfs", data+":rw,size="+size)
+		mount := data + ":rw,size=" + size
+		if def.dataOwner != "" {
+			mount += ",uid=" + def.dataOwner + ",gid=" + def.dataOwner + ",mode=0700"
+		}
+		args = append(args, "--tmpfs", mount)
 	}
 	for k, v := range env {
 		args = append(args, "-e", k+"="+v)
@@ -348,9 +354,11 @@ func start(spec Spec) (*Server, error) {
 	}
 	s.Port, _ = strconv.Atoi(p)
 	if err := waitReady(s, 3*time.Minute, def.greet); err != nil {
-		logs, _ := dockerOut(15*time.Second, "logs", "--tail", "15", name)
+		// Container logs can contain account details. Keep diagnostic output
+		// to lifecycle state even when the image fails during setup.
+		state, _ := dockerOut(10*time.Second, "inspect", "--format", "{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}", name)
 		s.close()
-		return nil, fmt.Errorf("the %s container %s did not become ready: %w\nlast log lines:\n%s", spec.Kind, name, err, logs)
+		return nil, fmt.Errorf("the %s container %s did not become ready (%s): %w", spec.Kind, name, strings.TrimSpace(state), err)
 	}
 	return s, nil
 }

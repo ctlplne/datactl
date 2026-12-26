@@ -19,7 +19,8 @@ const maxGrants = 500000
 
 // indexRule is one entry of a role about indices.
 type indexRule struct {
-	names []matcher
+	names    []matcher
+	personal bool // exact username substitution, evaluated separately from shared patterns
 	// gives lists the privileges one by one, so that each can be taken out.
 	gives  []privilege
 	query  bool     // documents are restricted by a query
@@ -43,11 +44,12 @@ type role struct {
 
 // collected is what one read of permissions collects before it reports it.
 type collected struct {
-	principals  map[string]*connector.Principal
-	memberships map[string]connector.Membership
-	grants      []connector.Grant
-	gaps        cloudstore.Gaps
-	full        bool // the bound on grants was reached
+	principals    map[string]*connector.Principal
+	memberships   map[string]connector.Membership
+	grants        []connector.Grant
+	gaps          cloudstore.Gaps
+	unlistedUsers bool // external or unreadable accounts can hold a personal index
+	full          bool // the bound on grants was reached
 }
 
 func (a *collected) principal(id, kind, name string) *connector.Principal {
@@ -223,6 +225,7 @@ func visible(fields, only, except []string) []string {
 
 // reach is what a rule gives on one object.
 type reach struct {
+	name       string // the index or alias that matched
 	columns    []string
 	conditions []string
 }
@@ -230,6 +233,9 @@ type reach struct {
 // over lists the objects that a rule covers and what it leaves open there.
 func (t *targets) over(ctx context.Context, r *indexRule, found func(object string, x reach) error) error {
 	match := func(name string) (bool, string) {
+		if r.personal {
+			return true, ""
+		}
 		ok, open := false, ""
 		for _, m := range r.names {
 			if !m.matches(name) {
@@ -274,10 +280,13 @@ func (t *targets) over(ctx context.Context, r *indexRule, found func(object stri
 			if err != nil {
 				return err
 			}
+			x.name = i.name
 			if err := found(i.id, x); err != nil {
 				return err
 			}
-			continue
+			if !r.personal {
+				continue
+			}
 		}
 		// A right on an alias reaches the indices behind it through the alias.
 		for _, alias := range i.aliases {
@@ -289,6 +298,7 @@ func (t *targets) over(ctx context.Context, r *indexRule, found func(object stri
 			if err != nil {
 				return err
 			}
+			x.name = alias
 			if t.filtered(alias) {
 				x.conditions = append(x.conditions, "only the documents that the filter of the alias selects")
 			}
@@ -303,6 +313,7 @@ func (t *targets) over(ctx context.Context, r *indexRule, found func(object stri
 			if err != nil {
 				return err
 			}
+			x.name = al.name
 			if err := found(t.s.aliasID(al.name), x); err != nil {
 				return err
 			}
@@ -315,13 +326,45 @@ func (t *targets) filtered(alias string) bool {
 	return slices.ContainsFunc(t.inv.aliases, func(a aliasInfo) bool { return a.name == alias && a.filtered })
 }
 
-// grantRole reports what a role gives, to the role itself.
+// OpenSearch connects a user to a role directly or through one mapping
+// group. Resolve the intersection once per role, never per index.
+func (a *collected) holders(role string) map[string]bool {
+	holders := map[string]bool{}
+	for _, m := range a.memberships {
+		if m.Group == role {
+			holders[m.Member] = true
+		}
+	}
+	for _, m := range a.memberships {
+		if holders[m.Group] && strings.HasPrefix(m.Member, "search:user:") {
+			holders[m.Member] = true
+		}
+	}
+	return holders
+}
+
+// grantRole keeps shared grants on the role. A grant bound to the login
+// name cannot be shared with the other members of that role.
 func (s *session) grantRole(ctx context.Context, a *collected, t *targets, to string, r *role) error {
+	var holders map[string]bool
 	for i := range r.indices {
 		rule := &r.indices[i]
+		if rule.personal && holders == nil {
+			holders = a.holders(to)
+		}
 		err := t.over(ctx, rule, func(object string, x reach) error {
+			principal := to
+			if rule.personal {
+				principal = userID(x.name)
+				if !holders[principal] {
+					if a.unlistedUsers {
+						a.gaps.Object(object, "a user named after this index or alias may hold the role, but not all users can be listed")
+					}
+					return nil
+				}
+			}
 			for _, p := range rule.gives {
-				a.grant(connector.Grant{Resource: object, Principal: to, Actions: p.actions, Native: p.native,
+				a.grant(connector.Grant{Resource: object, Principal: principal, Actions: p.actions, Native: p.native,
 					Columns: x.columns, Condition: strings.Join(x.conditions, "; "), ChangeRef: p.ref,
 					Attributes: map[string]string{"scope": "this", "role": r.name}})
 			}
@@ -514,7 +557,12 @@ func openRole(name string, r osRole, groups map[string][]string) (*role, bool) {
 	}
 	for _, e := range r.Indices {
 		rule := indexRule{query: strings.TrimSpace(e.DLS) != ""}
+		personal := false
 		for _, p := range e.Patterns {
+			if p == "${user_name}" || p == "${user.name}" {
+				personal = true
+				continue
+			}
 			rule.names = append(rule.names, indexMatcher(p))
 		}
 		for _, f := range e.FLS {
@@ -539,7 +587,13 @@ func openRole(name string, r osRole, groups map[string][]string) (*role, bool) {
 		if len(actions) > 0 {
 			slices.Sort(actions)
 			rule.gives = []privilege{{native: clip(strings.Join(e.Actions, ",")), actions: actions}}
-			out.indices = append(out.indices, rule)
+			if len(rule.names) > 0 {
+				out.indices = append(out.indices, rule)
+			}
+			if personal {
+				rule.names, rule.personal = nil, true
+				out.indices = append(out.indices, rule)
+			}
 		}
 	}
 	slices.Sort(out.repo)
@@ -622,6 +676,7 @@ func (s *session) openAccess(ctx context.Context, a *collected, t *targets) erro
 	case err != nil && !errors.Is(err, connector.ErrDenied) && !errors.Is(err, connector.ErrNotFound):
 		return err
 	}
+	a.unlistedUsers = outside || usersErr != nil
 	if outside {
 		s.note("users of outside realms are not listed; a backend role says that its members are unknown")
 	}

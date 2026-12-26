@@ -293,10 +293,22 @@ func (f *fakeCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ops = nil
 			}
 			for _, op := range ops {
-				if op["op"] != "replace" {
-					f.t.Errorf("%s: %v", request, op)
+				field := strings.TrimPrefix(op["path"].(string), "/")
+				if op["op"] != "replace" && op["op"] != "add" {
+					f.t.Error("unsupported patch operation")
+					fail(w, 400, "")
+					return
 				}
-				doc[strings.TrimPrefix(op["path"].(string), "/")] = op["value"]
+				if _, ok := doc[field]; !ok && op["op"] == "replace" {
+					fail(w, 400, "")
+					return
+				}
+				// The security plugin can omit an empty list from its document.
+				if values, ok := op["value"].([]any); ok && len(values) == 0 {
+					delete(doc, field)
+				} else {
+					doc[field] = op["value"]
+				}
 			}
 			reply(w, m{"status": "OK"})
 			return

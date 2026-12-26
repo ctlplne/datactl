@@ -30,6 +30,9 @@ const (
 	changeGrant   = "remove_grant"
 )
 
+// The real-node test installs the exact grants shown during setup.
+const scanRole = `{"cluster_permissions":["cluster:monitor/main","cluster:monitor/state","cluster:monitor/health","cluster:admin/repository/get"],"index_permissions":[{"index_patterns":["*"],"allowed_actions":["indices:data/read*","indices:admin/mappings/get","indices:admin/aliases/get","indices:admin/data_stream/get","indices:monitor/settings/get","indices:monitor/stats"]}]}`
+
 var descriptor = connector.Descriptor{
 	Kind:    Kind,
 	Title:   "OpenSearch and Elasticsearch",
@@ -58,12 +61,12 @@ var descriptor = connector.Descriptor{
 		{Key: "change_password", Group: "changes", Title: "Password of the user for changes", Secret: true},
 	},
 	Permissions: []connector.Permission{
-		{Operation: "discover", Grant: `OpenSearch: role with cluster_permissions ["cluster:monitor/state","cluster:admin/repository/get"] and index_permissions [{"index_patterns":["*"],"allowed_actions":["indices:data/read*","indices:admin/mappings/get","indices:admin/aliases/get","indices:admin/data_stream/get","indices:monitor/settings/get","indices:monitor/stats"]}]. Elasticsearch: role with cluster ["monitor","monitor_snapshot"] and indices [{"names":["*"],"privileges":["read","view_index_metadata","monitor"]}].`,
+		{Operation: "discover", Grant: `OpenSearch: role ` + scanRole + `. Elasticsearch: role with cluster ["monitor","monitor_snapshot"] and indices [{"names":["*"],"privileges":["read","view_index_metadata","monitor"]}].`,
 			Why: "Lists indices, data streams, aliases, mappings, sizes and snapshot repositories and reads documents.", Revoke: "Delete the role."},
 		{Operation: "permissions", Grant: `OpenSearch: put the role in plugins.security.restapi.roles_enabled and deny it PUT, PATCH, POST and DELETE with restapi.endpoints_disabled. Elasticsearch: cluster ["read_security"].`,
 			Why: "Reads users, roles, role mappings, action groups and API keys. OpenSearch has no documented read-only grant for its security API, so block the writing methods.", Revoke: "Remove the role from roles_enabled, or the privilege."},
 		{Operation: "account", Grant: "A dedicated internal or native user that holds only that role.", Why: "datactl signs in as this user.", Revoke: "Delete the user."},
-		{Operation: "change." + changeMapping, Grant: "OpenSearch: a second user whose role may GET and PATCH the rolesmapping endpoint and nothing else.", Why: "Takes one user or backend role out of one role mapping after approval.", Optional: true},
+		{Operation: "change." + changeMapping, Grant: "OpenSearch: a second user with cluster:monitor/main to identify the cluster and GET and PATCH on the rolesmapping endpoint only.", Why: "Takes one user or backend role out of one role mapping after approval.", Optional: true},
 		{Operation: "change." + changeGrant, Grant: `Elasticsearch: a second user with cluster ["manage_security"].`, Why: "Takes one index privilege out of one role after approval. manage_security is the smallest privilege that writes a role and is as strong as an administrator.", Optional: true},
 	},
 	Operations: []connector.Operation{

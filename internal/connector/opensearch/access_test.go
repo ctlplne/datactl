@@ -539,3 +539,68 @@ func TestLeavingNamesWhatWasSetUp(t *testing.T) {
 		t.Errorf("%q", all)
 	}
 }
+
+func TestUserNamedIndexRightsRequireBothTheNameAndTheRole(t *testing.T) {
+	for _, pattern := range []string{"${user_name}", "${user.name}"} {
+		f := shop(t, false)
+		openGroups(f)
+		for _, name := range []string{"customers", "orders", "old", "ann"} {
+			f.doc("internalusers", name, m{"backend_roles": []string{"staff"}})
+		}
+		f.doc("roles", "personal", m{"index_permissions": []m{{"index_patterns": []string{pattern, "logs"}, "allowed_actions": []string{"read"}}}})
+		f.doc("rolesmapping", "personal", m{"users": []string{"cust*", "orders", "ann"}})
+		s := open(t, f, nil)
+		got := readFacts(t, s)
+		for _, tc := range []struct {
+			who, index string
+			yes, full  bool
+		}{
+			{"customers", "customers", true, true},
+			{"ann", "customers", false, false},
+			{"orders", "orders-2026", true, false},
+			{"customers", "orders-2026", false, false},
+			{"old", "old", false, false},
+			{"ann", "logs", true, true},
+		} {
+			id := s.indexID(tc.index)
+			if tc.index == "logs" {
+				id = s.streamID(tc.index)
+			}
+			if yes, full := got.can(userID(tc.who), id, aRead); yes != tc.yes || full != tc.full {
+				t.Errorf("%s user %s index %s got (%t, %t), want (%t, %t)", pattern, tc.who, tc.index, yes, full, tc.yes, tc.full)
+			}
+		}
+	}
+}
+
+func TestRestoringTheLastMemberOfAMapping(t *testing.T) {
+	for _, field := range []string{"users", "backend_roles"} {
+		f := shop(t, false)
+		f.doc("rolesmapping", "sales", m{field: []string{"staff"}, "hosts": []string{"example.test"}})
+		ctx := t.Context()
+		c, err := New().(connector.ChangeOpener).OpenChanger(ctx, f.config(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		ref := mappingRef("sales", field, "staff")
+		before, err := c.Inspect(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Apply(ctx, ref, before); err != nil {
+			t.Fatal(err)
+		}
+		doc := f.docs["rolesmapping"]["sales"].(m)
+		if _, ok := doc[field]; ok {
+			t.Fatal("expected an absent field after removing the last member")
+		}
+		if err := c.Revert(ctx, ref, before); err != nil {
+			t.Fatal(err)
+		}
+		again, err := c.Inspect(ctx, ref)
+		if err != nil || again.Applied || again.Version != before.Version {
+			t.Error("recovery did not restore the exact membership with other mapping rules intact")
+		}
+	}
+}

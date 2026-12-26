@@ -6,9 +6,11 @@ The `opensearch` connector reads an OpenSearch or an Elasticsearch cluster. The 
 
 | Product | How |
 |---|---|
-| OpenSearch | A stand-in written from the vendor documentation. The CI job `connectors` also runs `TestAgainstARealNode` against the image `opensearchproject/opensearch:2.19.1`, pinned by digest. |
+| OpenSearch | A stand-in and a disposable OpenSearch 2.19.1 node pinned by digest. `TestAgainstARealNode` compares nine user and index combinations with live searches, including a personal index and an alias. It checks a removal and its reversal at the node. |
 | Elasticsearch | A stand-in written from the vendor documentation only. No real cluster was ever used. |
 | Amazon OpenSearch Service | Never run. Requests are signed with Signature Version 4 for the service `es`. |
+
+The test node uses its demo security API role for setup and access inspection. The scan and change accounts are distinct. The test does not establish method restrictions on the security API. Configure those restrictions separately as described below.
 
 ## Settings
 
@@ -27,7 +29,7 @@ The `opensearch` connector reads an OpenSearch or an Elasticsearch cluster. The 
 For OpenSearch, a role for the scan:
 
 ```json
-{"cluster_permissions": ["cluster:monitor/state", "cluster:admin/repository/get"],
+{"cluster_permissions": ["cluster:monitor/main", "cluster:monitor/state", "cluster:monitor/health", "cluster:admin/repository/get"],
  "index_permissions": [{"index_patterns": ["*"], "allowed_actions": ["indices:data/read*", "indices:admin/mappings/get", "indices:admin/aliases/get", "indices:admin/data_stream/get", "indices:monitor/settings/get", "indices:monitor/stats"]}]}
 ```
 
@@ -49,7 +51,7 @@ A check names what is missing and what is more than this.
 | Source | What datactl reports |
 |---|---|
 | Internal and native users, backend roles, roles, role mappings | Identities and memberships. A user of LDAP, SAML or another outside realm is not listed; the group that such users map to says that its members are unknown. |
-| Index patterns, also `?`, `*` and regular expressions | A grant on each index, data stream and alias that matches. A right on an alias reaches the indices behind it, shown as "only through the alias". A pattern that datactl cannot evaluate stays open as a condition. |
+| Index patterns, also `?`, `*` and regular expressions | A grant on each index, data stream and alias that matches. An exact `${user_name}` or `${user.name}` pattern applies only to a role holder with that name. Unknown outside users leave a gap. A right on an alias reaches the indices behind it, shown as "only through the alias". A pattern that datactl cannot evaluate stays open as a condition. |
 | Document level security, field level security, masked fields | A condition, and the columns that can be seen. The query itself is not stored, because it can quote values. |
 | API keys (Elasticsearch) | What the key's own descriptors and the rights of its maker both allow. |
 | Anonymous access | The identity "requests without a credential", found by sending one request without a credential. |
@@ -65,7 +67,7 @@ Only from an audit log that is kept in an index. OpenSearch can write it there i
 
 | Product | Change | Identity for changes |
 |---|---|---|
-| OpenSearch | Take one user or backend role out of one role mapping. | A role that may `GET` and `PATCH` the `rolesmapping` endpoint only. |
+| OpenSearch | Take one user or backend role out of one role mapping. | A role with `cluster:monitor/main` to identify the cluster and `GET` and `PATCH` on `rolesmapping` only. |
 | Elasticsearch | Take one index privilege out of one role of the native realm. The only privilege of an entry is not taken, because removing the entry would drop its query and field rules. | `manage_security`, which is as strong as an administrator. |
 
 Neither product gives a security document a version, and there is no lock. datactl reads the document again just before the write, stops when it is not the reviewed one, and looks again after the write. An edit made in the same second as the change would be lost, and the text that the approver reads says so.

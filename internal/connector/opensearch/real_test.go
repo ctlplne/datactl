@@ -31,6 +31,8 @@ type node struct {
 }
 
 func startNode(t *testing.T) *node {
+	// The fixture replaces mappings on a throwaway node.
+	t.Setenv("DATACTL_TEST_OPENSEARCH_DSN", "")
 	s := servers.Start(t, servers.Spec{Kind: "opensearch"})
 	ca, err := s.Exec(context.Background(), "cat", "/usr/share/opensearch/config/root-ca.pem")
 	if err != nil {
@@ -81,6 +83,7 @@ func TestAgainstARealNode(t *testing.T) {
 	ctx := context.Background()
 	n := startNode(t)
 	pw := n.srv.Password // any strong password; the node is thrown away
+	n.admin("PUT", "/ann", m{})
 	n.admin("PUT", "/customers", m{"mappings": m{"properties": m{"email": m{"type": "keyword"}, "name": m{"type": "text"}}}})
 	n.admin("PUT", "/orders-2026", m{"aliases": m{"orders": m{}}, "mappings": m{"properties": m{"total": m{"type": "double"}}}})
 	n.admin("PUT", "/customers/_doc/c1?refresh=true", m{"email": "ada@example.org", "name": "Ada Invented"})
@@ -91,25 +94,30 @@ func TestAgainstARealNode(t *testing.T) {
 	role("r_customers", "cust*")
 	role("r_orders", "orders")
 	role("r_regex", "/ord.*/")
-	role("r_scan", "*")
-	n.admin("PATCH", "/_plugins/_security/api/roles/r_scan", []m{{"op": "add", "path": "/cluster_permissions", "value": []string{"cluster:monitor/state", "cluster:admin/repository/get", "cluster:monitor/main"}},
-		{"op": "add", "path": "/index_permissions/0/allowed_actions", "value": []string{"read", "indices:admin/mappings/get", "indices:admin/aliases/get", "indices:admin/data_stream/get", "indices:monitor/*"}}})
-	users := []string{"ann", "bo", "cy", "datactl_scan"}
-	for _, u := range users {
-		n.admin("PUT", "/_plugins/_security/api/internalusers/"+u, m{"password": pw, "backend_roles": map[string][]string{"bo": {"sales"}}[u]})
+	n.admin("PUT", "/_plugins/_security/api/roles/r_scan", json.RawMessage(scanRole))
+	n.admin("PUT", "/_plugins/_security/api/roles/r_change", m{"cluster_permissions": []string{"cluster:monitor/main"}})
+	for _, u := range []string{"ann", "bo", "cy", "datactl_scan", "datactl_change"} {
+		// The security plugin expects an array even for an ungrouped user.
+		roles := []string{}
+		if u == "bo" {
+			roles = append(roles, "sales")
+		}
+		n.admin("PUT", "/_plugins/_security/api/internalusers/"+u, m{"password": pw, "backend_roles": roles})
 	}
 	n.admin("PUT", "/_plugins/_security/api/rolesmapping/r_customers", m{"users": []string{"ann"}})
 	n.admin("PUT", "/_plugins/_security/api/rolesmapping/r_orders", m{"backend_roles": []string{"sales"}})
 	n.admin("PUT", "/_plugins/_security/api/rolesmapping/r_regex", m{"users": []string{"c*"}})
 	n.admin("PUT", "/_plugins/_security/api/rolesmapping/r_scan", m{"users": []string{"datactl_scan"}})
-	n.admin("PATCH", "/_plugins/_security/api/rolesmapping/security_rest_api_access", []m{{"op": "add", "path": "/users", "value": []string{"datactl_scan", "ann"}}})
+	n.admin("PUT", "/_plugins/_security/api/rolesmapping/r_change", m{"users": []string{"datactl_change"}})
+	// This role has no initial mapping in the pinned single-node image.
+	n.admin("PUT", "/_plugins/_security/api/rolesmapping/security_rest_api_access", m{"users": []string{"datactl_scan", "datactl_change"}})
 
 	ca := filepath.Join(t.TempDir(), "ca.pem")
 	if err := os.WriteFile(ca, n.ca, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := connector.Config{
-		Settings: map[string]string{"hosts": n.srv.Addr(), "tls_ca": ca, "user": "datactl_scan", "change_user": "ann"},
+		Settings: map[string]string{"hosts": n.srv.Addr(), "tls_ca": ca, "user": "datactl_scan", "change_user": "datactl_change"},
 		Secrets:  func(context.Context, string) (string, error) { return pw, nil },
 		ReadFile: func(_ context.Context, p string) ([]byte, error) { return os.ReadFile(p) },
 		Net:      netx.NewPolicy(netx.Rule{Host: n.srv.Host, Port: n.srv.Port, Purpose: "test node"}),
@@ -135,7 +143,7 @@ func TestAgainstARealNode(t *testing.T) {
 
 	// The node itself is the judge: who can search what.
 	got := readFacts(t, s)
-	indices := map[string]string{"customers": objs["index/customers"].Ref.ID, "orders-2026": objs["index/orders-2026"].Ref.ID}
+	indices := map[string]string{"ann": objs["index/ann"].Ref.ID, "customers": objs["index/customers"].Ref.ID, "orders-2026": objs["index/orders-2026"].Ref.ID}
 	compare := func() {
 		t.Helper()
 		for _, u := range []string{"ann", "bo", "cy"} {
