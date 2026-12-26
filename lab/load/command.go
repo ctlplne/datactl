@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ctlplne/datactl/lab/cli"
@@ -28,7 +29,10 @@ type Options struct {
 	Users       int
 	Rate        int
 	Keep        bool // keep the data of the company after the run
-	Log         io.Writer
+	// Phases is "all" or a list of the parts after the first scan that run.
+	Phases     string
+	APISeconds int // of console use; zero derives it from Minutes
+	Log        io.Writer
 	// MetadataOnly connects the sources to read names and permissions and no
 	// content. Every phase then runs in minutes, on a machine too busy to start
 	// a parser for every object in reasonable time. The checks of content are
@@ -42,10 +46,35 @@ func (o Options) check() error {
 		return errors.New("--product and --work are required")
 	case o.Objects < 50 || o.Rows < 200:
 		return errors.New("use at least 50 objects and 200 rows")
+	case o.APISeconds < 0 || o.APISeconds > 24*60*60:
+		return errors.New("use --api-seconds from 0 through 86400")
 	case o.Minutes < 1 || o.Rate < 1 || o.Users < 5:
 		return errors.New("use at least 1 minute, 1 request a second and 5 users")
 	}
 	return nil
+}
+
+// optionalPhases are the parts that a run may leave out. The company, the
+// installation and the first scan always run.
+var optionalPhases = []string{"verify", "scan", "api", "gateway", "gateway-with-scan"}
+
+// selected reads a list of phases.
+func selected(list string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if list == "" || strings.TrimSpace(list) == "all" {
+		for _, name := range optionalPhases {
+			out[name] = true
+		}
+		return out, nil
+	}
+	for part := range strings.SplitSeq(list, ",") {
+		name := strings.TrimSpace(part)
+		if !slices.Contains(optionalPhases, name) || out[name] {
+			return nil, fmt.Errorf("--phases must be all or distinct names from %s", strings.Join(optionalPhases, ", "))
+		}
+		out[name] = true
+	}
+	return out, nil
 }
 
 // Commands returns `load run` and `load generate`.
@@ -80,13 +109,12 @@ func Commands() []cli.Command {
 			fs.IntVar(&opt.Minutes, "minutes", 30, "length of each of the two runs of gateway traffic; the console is used for ten seconds per minute, at most five minutes")
 			fs.IntVar(&opt.Users, "users", 20, "people who use the console at the same time")
 			fs.IntVar(&opt.Rate, "rate", 50, "gateway requests a second")
+			fs.StringVar(&opt.Phases, "phases", "all", "what runs after the company, the installation and the first scan: all, or a list of "+strings.Join(optionalPhases, ", "))
+			fs.IntVar(&opt.APISeconds, "api-seconds", 0, "how long the console is used; 0 takes ten seconds for each of --minutes, between 20 and 300")
 			fs.BoolVar(&opt.Keep, "keep", false, "keep the company's data in the working directory")
 			fs.BoolVar(&opt.MetadataOnly, "metadata-only", false, "read names and permissions only, to try the harness quickly; findings are not checked and the result says so")
 		},
 		Run: func(ctx context.Context, _ []string) error {
-			if err := opt.check(); err != nil {
-				return err
-			}
 			opt.Log = os.Stdout
 			res, err := Run(ctx, opt)
 			if err != nil {

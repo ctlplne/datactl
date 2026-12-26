@@ -53,6 +53,8 @@ type Size struct {
 	Users      int    `json:"users"`
 	Rate       int    `json:"requests_per_second"`
 	Seed       uint64 `json:"seed"`
+	// Phases are the optional parts that ran, when not all of them did.
+	Phases []string `json:"phases,omitempty"`
 	// MetadataOnly is a trial of the harness: no content was read.
 	MetadataOnly bool `json:"metadata_only,omitempty"`
 }
@@ -185,6 +187,9 @@ func (r *Result) Markdown() string {
 		state = "NOT COMPLETE"
 	case !r.Pass:
 		state = "complete, SOME CHECKS OR PHASES FAILED"
+	}
+	if len(r.Size.Phases) > 0 {
+		state += "; PART OF A RUN: only " + strings.Join(r.Size.Phases, ", ") + " after the first scan"
 	}
 	if r.Size.MetadataOnly {
 		state += "; METADATA ONLY, no content was read"

@@ -187,6 +187,15 @@ func send(ctx context.Context, c *http.Client, url, token string, body []byte, x
 		_ = json.Unmarshal(raw, &p)
 		return errors.New("status " + strconv.Itoa(resp.StatusCode) + " " + p.Datactl.Code)
 	}
+	var answer struct {
+		Choices []struct {
+			Message struct{ Role, Content string }
+		}
+	}
+	if json.Unmarshal(raw, &answer) != nil || len(answer.Choices) != 1 ||
+		answer.Choices[0].Message.Role != "assistant" || answer.Choices[0].Message.Content != "The plan is on schedule." {
+		return errors.New("the application did not receive the expected model answer")
+	}
 	return nil
 }
 
@@ -194,7 +203,7 @@ func send(ctx context.Context, c *http.Client, url, token string, body []byte, x
 func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
 	var total, standin, queue, added []time.Duration
 	for _, x := range sent {
-		if x.Error != "" {
+		if x.Error != "" || x.Arrived != 1 || x.Digest == "" || x.Decision == "" {
 			failed++
 			continue
 		}
@@ -211,6 +220,9 @@ func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
 		{"standin", standin, fmt.Sprintf("measured inside the stand-in, which waits %s", standInDelay)},
 		{"queue", queue, how + ", until the load generator sent it"},
 	} {
+		if len(m.d) == 0 {
+			continue // no samples, so no percentile can meet a target
+		}
 		ms := sortedMillis(m.d)
 		for _, p := range []float64{50, 95, 99, 100} {
 			name := fmt.Sprintf("p%g", p)
@@ -226,6 +238,6 @@ func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
 		}
 	}
 	r.metric(prefix+".requests", float64(len(sent)), "requests", "scheduled at a fixed rate")
-	r.metric(prefix+".errors", float64(failed), "requests", "not sent, not answered or not answered with 200")
+	r.metric(prefix+".errors", float64(failed), "requests", "missing or duplicate delivery, missing decision, failure or incorrect answer")
 	return failed
 }

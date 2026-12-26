@@ -213,3 +213,29 @@ func cellText(v any) string {
 	}
 	return fmt.Sprint(v)
 }
+
+func TestPhasesOfARun(t *testing.T) {
+	all, err := selected("all")
+	if err != nil || len(all) != len(optionalPhases) {
+		t.Fatal(all, err)
+	}
+	some, err := selected("api, gateway")
+	if err != nil || len(some) != 2 || !some["api"] || !some["gateway"] || some["gateway-with-scan"] {
+		t.Fatal(some, err)
+	}
+	for _, list := range []string{"api,everything", "api,", "api,api", "api,all"} {
+		if _, err := selected(list); err == nil {
+			t.Errorf("accepted invalid phase selection %q", list)
+		}
+	}
+	for _, seconds := range []int{-1, 86401} {
+		o := Options{Product: "unused", Work: "unused", Users: 20, Objects: 50, Rows: 200, Rate: 50, Minutes: 1, APISeconds: seconds}
+		if o.check() == nil {
+			t.Fatalf("accepted %d seconds", seconds)
+		}
+	}
+	summary := (&Result{Size: Size{Phases: []string{"gateway"}}}).Markdown()
+	if !strings.Contains(summary, "PART OF A RUN") || !strings.Contains(summary, "only gateway after the first scan") {
+		t.Fatal("a partial run does not identify its scope")
+	}
+}

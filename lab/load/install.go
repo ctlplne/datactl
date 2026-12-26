@@ -28,6 +28,7 @@ import (
 // site is the company and the installation that a run drives.
 type site struct {
 	opt     Options
+	runs    map[string]bool // the optional phases
 	res     *Result
 	data    Data
 	truth   []Object // of the first state, by number

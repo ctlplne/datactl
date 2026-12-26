@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: kind-chart-${{ github.ref }}
-  cancel-in-progress: true
+  group: kind-chart-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name != 'push' && github.run_id || 'branch' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   GOFLAGS: -mod=readonly

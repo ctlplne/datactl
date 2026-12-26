@@ -28,10 +28,16 @@ type Cost struct {
 // the result. The result is saved after every phase, so that a run that is cut
 // short still says what it measured.
 func Run(ctx context.Context, opt Options) (*Result, error) {
+	if err := opt.check(); err != nil {
+		return nil, err
+	}
+	phases, err := selected(opt.Phases)
+	if err != nil {
+		return nil, err
+	}
 	if opt.Log == nil {
 		opt.Log = io.Discard
 	}
-	var err error
 	if opt.Out == "" {
 		opt.Out = filepath.Join(opt.Work, "out")
 	}
@@ -58,10 +64,17 @@ func Run(ctx context.Context, opt Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("datactl version: %w", err)
 	}
+	apiSeconds := opt.APISeconds
+	if apiSeconds == 0 {
+		apiSeconds = min(max(opt.Minutes*10, 20), 300)
+	}
 	res := &Result{Schema: 1, Started: time.Now().UTC(), Commit: opt.Commit, Product: strings.TrimSpace(string(version)), Machine: machine(ctx),
-		Size:   Size{Objects: opt.Objects, Rows: opt.Rows, Minutes: opt.Minutes, APISeconds: min(max(opt.Minutes*10, 20), 300), Users: opt.Users, Rate: opt.Rate, Seed: opt.Seed, MetadataOnly: opt.MetadataOnly},
+		Size:   Size{Objects: opt.Objects, Rows: opt.Rows, Minutes: opt.Minutes, APISeconds: apiSeconds, Users: opt.Users, Rate: opt.Rate, Seed: opt.Seed, MetadataOnly: opt.MetadataOnly},
 		Phases: []Phase{}, Metrics: []Metric{}, Checks: []Check{}}
-	s := &site{opt: opt, res: res, data: Data{Seed: opt.Seed, Objects: opt.Objects}, procs: startSampler(ctx)}
+	if len(phases) < len(optionalPhases) {
+		res.Size.Phases = slices.Sorted(maps.Keys(phases))
+	}
+	s := &site{opt: opt, runs: phases, res: res, data: Data{Seed: opt.Seed, Objects: opt.Objects}, procs: startSampler(ctx)}
 	defer func() {
 		s.close()
 		if !opt.Keep {
@@ -178,12 +191,39 @@ func (s *site) measure(ctx context.Context) error {
 	for _, name := range slices.Sorted(maps.Keys(largest)) {
 		s.res.metric("database.table_bytes."+name, float64(largest[name]), "bytes", "table with its indexes after the first scan")
 	}
-	if err := s.phase(ctx, "verify", func() error {
-		return errors.Join(s.checkFirstScan(ctx), s.checkReaders(ctx))
-	}); err != nil {
-		return err
+	if s.runs["verify"] {
+		if err := s.phase(ctx, "verify", func() error {
+			return errors.Join(s.checkFirstScan(ctx), s.checkReaders(ctx))
+		}); err != nil {
+			return err
+		}
+	}
+	if s.runs["scan"] {
+		if err := s.rescans(ctx, fullFiles); err != nil {
+			return err
+		}
 	}
 
+	// People at the console.
+	if s.runs["api"] {
+		if err := s.phase(ctx, "api", func() error {
+			if err := signInAgain(ctx, append([]*trial.Person{s.admin}, s.users...)...); err != nil {
+				return err
+			}
+			return s.console(ctx, time.Duration(s.res.Size.APISeconds)*time.Second)
+		}); err != nil {
+			return err
+		}
+	}
+	if !s.runs["gateway"] && !s.runs["gateway-with-scan"] {
+		return nil
+	}
+	return s.gatewayRuns(ctx, full, fullFiles, fullDB)
+}
+
+// rescans reads everything again unchanged, then changes one percent and reads
+// that.
+func (s *site) rescans(ctx context.Context, fullFiles scanned) error {
 	// The same scan again with nothing changed.
 	var again, againDB scanned
 	if err := s.phase(ctx, "scan.unchanged", func() (err error) {
@@ -224,20 +264,7 @@ func (s *site) measure(ctx context.Context) error {
 	}
 	s.res.check("changed.bytes", p.Source.ContentBytes == expected, "the store served %d bytes of content, the changed objects hold %d", p.Source.ContentBytes, expected)
 	s.res.metric("scan.changed.of_full", changed.seconds()/max(fullFiles.seconds(), 0.001), "share", "duration of the scan after the changes against the first one")
-	if err := s.checkChanged(ctx, changes, changed); err != nil {
-		return err
-	}
-
-	// People at the console.
-	if err := s.phase(ctx, "api", func() error {
-		if err := signInAgain(ctx, append([]*trial.Person{s.admin}, s.users...)...); err != nil {
-			return err
-		}
-		return s.console(ctx, time.Duration(s.res.Size.APISeconds)*time.Second)
-	}); err != nil {
-		return err
-	}
-	return s.gatewayRuns(ctx, full, fullFiles, fullDB)
+	return s.checkChanged(ctx, changes, changed)
 }
 
 func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB scanned) error {
@@ -288,7 +315,9 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 				why[x.Error]++
 			}
 		}
-		s.res.check(name+".errors", failed == 0, "%d of %d requests failed: %v", failed, len(sent), why)
+		expected := s.res.Size.Rate * s.res.Size.Minutes * 60
+		s.res.check(name+".errors", failed == 0 && len(sent) == expected,
+			"%d of %d requests failed, expected %d requests, transport and answer errors %v", failed, len(sent), expected, why)
 		if err := s.checkRecords(ctx, name, sent, started); err != nil {
 			return err
 		}
@@ -305,8 +334,14 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 		}
 		return nil
 	}
-	if err := run("gateway.alone", "a1", nil); err != nil {
-		return err
+	if s.runs["gateway"] {
+		if err := run("gateway.alone", "a1", nil); err != nil {
+			return err
+		}
+		s.cost(full, fullFiles, fullDB)
+	}
+	if !s.runs["gateway-with-scan"] {
+		return nil
 	}
 	// The same load while a source that was never scanned is read completely.
 	if err := signInAgain(ctx, s.admin); err != nil {
@@ -331,7 +366,6 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 	}
 	s.res.metric("gateway.with_scan.scan_seconds", beside.seconds(), "s", "complete scan of the files while the gateway was under load")
 	s.res.metric("gateway.with_scan.overlap", min(1, beside.Finished.Sub(begun).Seconds()/length.Seconds()), "share", "of the load during which the scan ran")
-	s.cost(full, fullFiles, fullDB)
 	return nil
 }
 
@@ -381,8 +415,9 @@ func (s *site) checkRecords(ctx context.Context, name string, sent []Sent, start
 	}
 	var without, twice int
 	for _, x := range sent {
-		if x.Arrived == 0 {
-			continue // it failed; the errors are checked apart
+		if x.Arrived == 0 || x.Digest == "" || x.Decision == "" {
+			without++
+			continue
 		}
 		for _, n := range []int{submits[x.Digest], answers[x.Decision]} {
 			switch {

@@ -4,7 +4,26 @@ name: Small site under load
 # for: a GitHub-hosted ubuntu-24.04 runner of a public repository, with 4 vCPU,
 # 16 GiB of memory and a local SSD. lab/load/README.md describes the run.
 on:
+  # A smaller size or fewer phases measure one thing without the whole run, for
+  # example objects 20000, phases api,gateway, minutes 3 and api_seconds 120.
+  # A push runs everything at the size of the small site.
   workflow_dispatch:
+    inputs:
+      objects:
+        description: Objects in the object store
+        default: "100000"
+      rows:
+        description: Rows in the database
+        default: "1000000"
+      minutes:
+        description: Minutes of gateway traffic, for each of its two runs
+        default: "30"
+      api_seconds:
+        description: Seconds of console use (0 takes ten for each minute, between 20 and 300)
+        default: "0"
+      phases:
+        description: all, or a list of verify, scan, api, gateway, gateway-with-scan
+        default: all
   push:
     # Branches only, so that a tag never starts it.
     branches: ["**"]
@@ -16,8 +35,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: small-site-${{ github.ref }}
-  cancel-in-progress: true
+  group: small-site-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name != 'push' && github.run_id || 'branch' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   GOFLAGS: -mod=readonly
@@ -53,14 +72,22 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/ctlplne/datactl/internal/version.Commit=$GITHUB_SHA" \
             -o "$RUNNER_TEMP/bin/" ./cmd/datactl ./cmd/datactl-lab
       - name: Run the small site
-        # The working directory holds some gigabytes of invented data.
+        # The working directory holds some gigabytes of invented data. The
+        # inputs reach the script as variables, never as part of its text.
+        env:
+          OBJECTS: ${{ inputs.objects || '100000' }}
+          ROWS: ${{ inputs.rows || '1000000' }}
+          MINUTES: ${{ inputs.minutes || '30' }}
+          API_SECONDS: ${{ inputs.api_seconds || '0' }}
+          PHASES: ${{ inputs.phases || 'all' }}
         run: |
           for dir in /usr/lib/postgresql/*/bin; do pgbin="$dir"; done
           export PATH="$HOME/minio-bin:$pgbin:$PATH"
           df -h "$RUNNER_TEMP"
           "$RUNNER_TEMP/bin/datactl-lab" load run \
             --product "$RUNNER_TEMP/bin/datactl" --postgres-bin "$pgbin" --commit "$GITHUB_SHA" \
-            --work "$RUNNER_TEMP/load" --out "$RUNNER_TEMP/load-out"
+            --work "$RUNNER_TEMP/load" --out "$RUNNER_TEMP/load-out" \
+            --objects "$OBJECTS" --rows "$ROWS" --minutes "$MINUTES" --api-seconds "$API_SECONDS" --phases "$PHASES"
       - name: Put the result into the summary of the job
         if: always()
         run: |

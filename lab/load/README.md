@@ -12,6 +12,10 @@ bin/datactl-lab load run --product bin/datactl --postgres-bin /usr/lib/postgresq
 bin/datactl-lab load run --product bin/datactl --postgres-bin "$PGBIN" --work /tmp/load --objects 2000 --rows 20000 --minutes 1
 ```
 
+For a development measurement, select phases after the initial scan with `--phases api,gateway --minutes 3 --api-seconds 120`. The choices are `verify` (compare the inventory and permissions with the fixture), `scan` (unchanged and changed rescans), `api`, `gateway` and `gateway-with-scan`. The default `all` runs every phase. A value of zero for `--api-seconds` selects ten seconds per minute, with a minimum of twenty seconds and a maximum of five minutes.
+
+The summary labels a partial run and `size.phases` lists the selected phases in JSON. `complete` and `pass` refer only to the selected work. A partial run cannot qualify the small site.
+
 `--metadata-only` connects the sources to read names and permissions and no content. It tries every phase of the harness in minutes on a slow machine, checks no findings and marks the result.
 
 It needs `minio`, `mc`, `initdb` and `pg_ctl`. The numbers that count come from the workflow [`small-site.yml`](../../.github/workflows/small-site.yml), which runs on the machine that the targets are stated for. A run on a busy laptop only shows that the harness works.
@@ -38,7 +42,7 @@ The same seed gives the same bytes. What is true about every object and column i
 
 ## What is checked
 
-The run fails when one of these does not hold: the listed objects and their states equal the truth; findings per judged class have a recall and a precision of at least 0.98; every table column has the judged classes that it holds; the readers of 200 objects and tables equal the accounts that may read them; the second scan reads no content; the changed scan finds exactly the changes and reads exactly their bytes; no view and no gateway request fails; every gateway request has exactly one record of what was sent and one of what came back.
+The run fails when one of these does not hold: the listed objects and their states equal the truth; findings per judged class have a recall and a precision of at least 0.98; every table column has the judged classes that it holds; the readers of 200 objects and tables equal the accounts that may read them; the second scan reads no content; the changed scan finds exactly the changes and reads exactly their bytes; no view fails, every scheduled gateway request reaches the model exactly once, the application receives the expected answer and the control plane has exactly one record each for the submission and response. Missing or invalid deliveries have no successful latency sample. A run with no successful samples reports errors and omits latency percentiles.
 
 The classes judged are email addresses, telephone numbers, US social security numbers, card numbers and IBANs. Findings of other classes are counted and not judged.
 

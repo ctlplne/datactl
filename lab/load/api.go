@@ -221,14 +221,18 @@ func (s *site) console(ctx context.Context, d time.Duration) error {
 		s.res.metric("api."+name+".p50", percentile(ms, 50), "ms", how)
 		s.res.metric("api."+name+".max", percentile(ms, 100), "ms", how)
 	}
-	ms := sortedMillis(every)
-	s.res.metric("api.all.p95", percentile(ms, 95), "ms", "every answered view")
-	s.res.metric("api.all.p99", percentile(ms, 99), "ms", "every answered view")
+	if len(every) > 0 {
+		ms := sortedMillis(every)
+		s.res.metric("api.all.p95", percentile(ms, 95), "ms", "every answered view")
+		s.res.metric("api.all.p99", percentile(ms, 99), "ms", "every answered view")
+	}
 	s.res.metric("api.requests", float64(len(all)), "requests", "scheduled")
 	var bad []string
 	for k, n := range refused {
 		bad = append(bad, fmt.Sprintf("%s (%d times)", strings.TrimSpace(k), n))
 	}
-	s.res.check("api.errors", len(bad) == 0, "%d requests; failed: %s", len(all), some(bad))
-	return nil
+	want := int(d/time.Second) * len(s.users)
+	s.res.check("api.errors", len(bad) == 0 && len(all) == want && want > 0,
+		"completed %d of %d scheduled requests, failed %s", len(all), want, some(bad))
+	return ctx.Err()
 }
