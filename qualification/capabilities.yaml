@@ -825,7 +825,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "OpenSearch and Elasticsearch clusters"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -834,18 +834,23 @@ capabilities:
       - test: internal/connector/opensearch.TestBothProductsAreListedAndRead
         asserts: "indices, data streams, aliases, repositories, columns, samples, full reads and binary values from a stand-in of both products"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/opensearch.TestOpenSearchAccessAgreesWithTheRulesOfThePlugin
         asserts: "random users, mappings and roles: answers equal those of an evaluator written from the documentation"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/opensearch.TestElasticsearchAccessAgreesWithItsRules
         asserts: "random roles and API keys: answers equal those of an evaluator written from the documentation"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/opensearch.TestTheReviewedChangesAreConditionalAndCanBeTakenBack
         asserts: "a change stops after another edit and can be taken back"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/opensearch.TestFromAClusterToFindingsAndAccess
         asserts: "with PostgreSQL: scan, findings in documents and binary values, and access through the API"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against a real Elasticsearch or Amazon OpenSearch Service. The OpenSearch test in CI has not run yet."
     support:
       group: "source"
@@ -895,7 +900,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Apache Kafka brokers"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -904,15 +909,19 @@ capabilities:
       - test: internal/connector/kafka.TestTopicsAreListedAndReadWithoutJoiningAGroup
         asserts: "topics, JSON, text, Avro and Protobuf records, samples and resumed reads, and that no group is joined and no offset committed"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/kafka.TestAccessAgreesWithWhatTheBrokerAllows
         asserts: "random ACLs: answers equal what the in-memory broker lets each user do"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/kafka.TestAnACLIsRemovedOnlyFromTheReviewedStateAndCanBePutBack
         asserts: "one ACL is removed and put back"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/kafka.TestFromATopicToFindingsAndAccess
         asserts: "with PostgreSQL: scan, findings in records and access through the API"
         kind: stand_in
+        run: ci-51880827915
     unproven: "The tests against a real broker in CI have not run with the pinned 4.0.0 image yet. Schema registries, OAUTHBEARER, mutual TLS and delegation tokens were never run against a real service."
     support:
       group: "source"
@@ -1357,7 +1366,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Databricks workspace with Unity Catalog"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1366,12 +1375,15 @@ capabilities:
       - test: internal/connector/databricks.TestDiscoverListsWhatThereIsAndGoesOnFromACursor
         asserts: "catalogue, volumes, shares, the legacy metastore as unsupported, paging and resume"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/databricks.TestReadersAgreeWithASecondEvaluatorOnRandomGrants
         asserts: "the product evaluator agrees with a second one on who can read a table"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/databricks.TestAScanStoresFindingsExplainsAReaderAndTakesTheHistory
         asserts: "in the product, a scan stores findings and grants, a reader is explained and the history reaches the timeline"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against Databricks. The REST API, SQL Statement Execution and system tables are stand-ins written from the reference pages."
     support:
       group: "source"
@@ -1386,7 +1398,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Databricks workspace with Unity Catalog"
     surfaces:
       docs: [docs/operators/sources/databricks.md]
@@ -1394,9 +1406,11 @@ capabilities:
       - test: internal/connector/databricks.TestOnePrivilegeIsRevokedSeenGoneAndGivenBack
         asserts: "one privilege is revoked with an identity of its own, drift is refused, and it is granted again"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/databricks.TestOneRecipientIsRemovedFromOneShare
         asserts: "one recipient leaves one share and is added again"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against Databricks."
   - id: sources.redshift
     title: "Discover a Redshift database, sample rows and tell who can read it"
@@ -1945,7 +1959,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a GitHub organisation"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -1954,24 +1968,31 @@ capabilities:
       - test: internal/connector/github.TestListingAndReading
         asserts: "files, branches, added lines of commits, issues, releases and assets are listed and read, and what is not read says so"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestEffectiveAccessMatchesTheDocumentation
         asserts: "in 60 made-up organisations read, write and admin equal those of an evaluator written separately from the documentation, before and after a removal"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestWhatCannotBeReadIsAGapNotNobody
         asserts: "access that cannot be read is a gap"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestAMissingFieldThatReadersDependOnIsNeverSilent
         asserts: "an answer without a field that readers depend on ends in an error or a gap"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestScanningOnlyReadsAndReportsNoContent
         asserts: "scanning sends only documented reads and reports no content and no key"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestCheckNamesMissingAndExcessPermissions
         asserts: "the check names missing and excess permissions of the app"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestRateLimitsAreWaitedOutOrReported
         asserts: "short rate limits are waited out and long ones reported"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against a GitHub organisation. The connector's documentation lists what GitHub's pages did not confirm."
     support:
       group: "source"
@@ -1986,7 +2007,7 @@ capabilities:
     stage: D2
     roles: [data_engineer, approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a GitHub organisation"
     surfaces:
       docs: [docs/operators/sources/github.md]
@@ -1994,12 +2015,15 @@ capabilities:
       - test: internal/connector/github.TestFromScanToVerifiedChanges
         asserts: "through the product: scan, classify, propose, approve, remove a team, observe and give it back"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestEachChangeAndWhatCanBeTakenBack
         asserts: "a team and a deploy key can be given back; a collaborator and public visibility cannot, and the plan says so"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/github.TestWhatIsNotChanged
         asserts: "a renamed repository, a member, a drifted permission and an unconfirmed write are refused or not called done"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against a GitHub organisation."
   - id: sources.gitlab
     title: "Discover GitLab projects, their history and texts, and who can read them"
@@ -2007,7 +2031,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a GitLab instance"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -2016,21 +2040,27 @@ capabilities:
       - test: internal/connector/gitlab.TestListingAndReading
         asserts: "files, history, issues, merge requests, notes, snippets and wiki pages are read, and what is not read says so"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestEffectiveAccessMatchesTheDocumentation
         asserts: "in 60 made-up groups who reads each part of a project equals an evaluator written separately from the documentation, before and after a removal"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestInternalNotesAndConfidentialIssuesHaveFewerReaders
         asserts: "internal notes and confidential issues are read by fewer, and unsettled rights stay open"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestWhatCannotBeReadIsAGapNotNobody
         asserts: "access that cannot be read is a gap"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestAMissingFieldThatReadersDependOnIsNeverSilent
         asserts: "an answer without a field that readers depend on ends in an error or a gap"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestScanningOnlyReadsAndReportsNoContent
         asserts: "scanning sends only reads and reports no content"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against a GitLab instance. The connector's documentation lists what GitLab's pages did not confirm."
     support:
       group: "source"
@@ -2045,7 +2075,7 @@ capabilities:
     stage: D2
     roles: [data_engineer, approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "a GitLab instance"
     surfaces:
       docs: [docs/operators/sources/gitlab.md]
@@ -2053,12 +2083,15 @@ capabilities:
       - test: internal/connector/gitlab.TestFromScanToVerifiedChanges
         asserts: "through the product: scan, classify, propose, approve, end a membership, observe and give it back"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestEachChangeAndWhatCanBeTakenBack
         asserts: "memberships, invitations and keys can be given back; tokens and visibility cannot, and the plan says so"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/gitlab.TestWhatIsNotChanged
         asserts: "a drifted permission and an unconfirmed write are refused or not called done"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against a GitLab instance."
   - id: sources.okta
     title: "Discover Okta applications and who is assigned to them, and feed people into identity linking"
@@ -2066,7 +2099,7 @@ capabilities:
     stage: D2
     roles: [data_engineer]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "an Okta organisation"
     surfaces:
       console: [/sources, /sources/new, "/sources/:id/*"]
@@ -2075,21 +2108,27 @@ capabilities:
       - test: internal/connector/okta.TestEffectiveAccessMatchesTheDocumentation
         asserts: "in 60 made-up organisations who reaches each application equals an evaluator written separately, before and after a removal"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/okta.TestPeopleWhoLeftAreListedWhateverThePlainListingHolds
         asserts: "deactivated people are asked for separately and listed once"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/okta.TestPeopleAreFedForLinkingWithTheirStates
         asserts: "people carry their state and e-mail address, and tokens and clients are machines"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/okta.TestWhatCannotBeReadIsAGapNotNobody
         asserts: "assignments and members that cannot be listed are gaps"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/okta.TestAMissingFieldThatReadersDependOnIsNeverSilent
         asserts: "an answer without a field that readers depend on ends in an error or a gap"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/okta.TestCheckActivityThrottlingAndRequests
         asserts: "the check names missing scopes, rate limits are waited out and reading sends reads only"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against an Okta organisation. The connector's documentation lists what was not confirmed."
     support:
       group: "source"
@@ -2104,7 +2143,7 @@ capabilities:
     stage: D2
     roles: [data_engineer, approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "an Okta organisation"
     surfaces:
       docs: [docs/operators/sources/okta.md]
@@ -2112,9 +2151,11 @@ capabilities:
       - test: internal/connector/okta.TestFromScanToVerifiedChanges
         asserts: "through the product: scan, link people, propose, approve, remove a membership, observe and give it back"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/connector/okta.TestChangesAreReviewedOnesAlone
         asserts: "a membership that a rule fills, a drifted target and an unconfirmed write are refused or not called done"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Never run against an Okta organisation."
   - id: sources.catalog.collaboration
     title: "Discover Box and Dropbox content and sharing"
@@ -3624,7 +3665,7 @@ capabilities:
     stage: D5
     roles: [privacy_officer, privacy_reviewer, legal_approver, privacy_fulfiller]
     status: implemented
-    evidence: none
+    evidence: stand_in
     counterpart: "Customer databases and file stores"
     surfaces:
       api: [privacy-settings, privacy-settings-set, privacy-rules, privacy-rule-set, privacy-requests, privacy-request-create, privacy-request, privacy-request-open, privacy-identifier-add, privacy-identifier-remove, privacy-check-add, privacy-check-confirm, privacy-request-pause, privacy-request-resume, privacy-request-extend, privacy-request-search, privacy-records, privacy-record, privacy-record-decide, privacy-record-redact, privacy-request-review, privacy-request-submit, privacy-request-return, privacy-request-approve, privacy-request-end, privacy-package, privacy-tasks, privacy-task-complete]
@@ -3633,21 +3674,27 @@ capabilities:
       - test: internal/privacy.TestDeletionOverThreeSources
         asserts: "two people share a name, one deletion runs over three sources with one unavailable, one held and a derived copy, and a restore is noticed; nothing about either person is stored or logged in clear text"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/privacy.TestAccessPackageHoldsOnlyThisPerson
         asserts: "the package holds the records of one of two namesakes, blacks out third parties, opens once with link and code, and approval fails when a source changed"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/privacy.TestThePublicFormAnswersTheSameWhoeverWrites
         asserts: "the public form answers alike for known and unknown people, searches nothing and is rate limited"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/privacy.TestWhoSeesWhatAndWhoMayApprove
         asserts: "security roles see no requests, the queue does not say who asked, and whoever worked on a request cannot approve it"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/privacy.TestDeadlines
         asserts: "business days, holidays, pause, resume and one extension in the chosen time zone"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/privacy.TestWhatARequesterSaidIsDeletedAfterItsTime
         asserts: "sealed values are deleted after the retention time"
         kind: stand_in
+        run: ci-51880827915
     unproven: "Sources are in-memory stand-ins; no run against a real database or file store. No console screen. Codes are not mailed. Recognition of other people in text is incomplete."
   - id: privacy.holds
     title: "Keep data under a legal hold from being deleted"
@@ -3655,7 +3702,7 @@ capabilities:
     stage: D5
     roles: [privacy_officer, legal_approver]
     status: implemented
-    evidence: none
+    evidence: stand_in
     surfaces:
       api: [privacy-holds, privacy-hold-propose, privacy-hold-approve, privacy-hold-end]
       docs: [docs/operators/privacy.md]
@@ -3663,9 +3710,11 @@ capabilities:
       - test: internal/privacy.TestDeletionOverThreeSources
         asserts: "a hold on a source blocks its deletion task, survives the request and reopens the task when it ends"
         kind: stand_in
+        run: ci-51880827915
       - test: internal/privacy.TestAHoldOnAFolderCoversWhatIsInIt
         asserts: "a hold on a container covers records inside it, only after a second person approved it"
         kind: stand_in
+        run: ci-51880827915
     unproven: "A hold acts inside datactl only; it stops no job of a source system. No console screen."
   - id: privacy.consent
     title: "Collect, prove and withdraw consent and verify its effect"

@@ -15,9 +15,9 @@ What datactl does with each data source and channel, and what that has been trie
 | PostgreSQL | verified | real counterpart | PostgreSQL 16 |
 | S3-compatible storage | verified | real counterpart | MinIO (release of October 2025) |
 | Amazon S3 | implemented | stand-in | Never against AWS. A TLS fake that returns answers shaped like the documentation. |
-| OpenSearch and Elasticsearch | implemented | none | A stand-in written from the vendor documentation. |
+| OpenSearch and Elasticsearch | implemented | stand-in | A stand-in written from the vendor documentation. |
 | Amazon DynamoDB | implemented | none | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
-| Apache Kafka | implemented | none | An in-memory broker. The tests against a real broker passed once by hand on an older Apache Kafka image. |
+| Apache Kafka | implemented | stand-in | An in-memory broker. The tests against a real broker passed once by hand on an older Apache Kafka image. |
 | Amazon Web Services accounts | implemented | stand-in | Never against AWS. A stand-in written from the documentation and the AWS SDK. |
 | Azure subscriptions | implemented | stand-in | Never against Azure. A stand-in written from the documentation. |
 | Google Cloud projects | implemented | stand-in | Never against Google Cloud. A stand-in written from the documentation. |
@@ -31,7 +31,7 @@ What datactl does with each data source and channel, and what that has been trie
 | Azure Data Lake Gen2 | implemented | stand-in | A fake written from the documentation |
 | Google Cloud Storage | implemented | emulator | fake-gcs-server 1.52.2 (emulator) and fakes |
 | Google BigQuery | implemented | stand-in | A stand-in written here. Never a project. |
-| Databricks Unity Catalog | implemented | none | A stand-in written here. Never a workspace. |
+| Databricks Unity Catalog | implemented | stand-in | A stand-in written here. Never a workspace. |
 | Amazon Redshift | implemented | stand-in | A stand-in written here, and PostgreSQL 16 for the protocol. Never a warehouse. |
 | Snowflake | implemented | stand-in | A stand-in written here. Never an account. |
 | Google Workspace | implemented | stand-in | A stand-in written here. Never a tenant. |
@@ -45,9 +45,9 @@ What datactl does with each data source and channel, and what that has been trie
 | Slack | implemented | stand-in | A stand-in written here. Never a workspace. |
 | Confluence Cloud | implemented | stand-in | A stand-in written here. Never a site. |
 | Jira Cloud | implemented | stand-in | A stand-in written here. Never a site. |
-| GitHub (GitHub.com, Enterprise Cloud, Enterprise Server) | implemented | none | A stand-in written here. Never an organisation. |
-| GitLab (GitLab.com, Dedicated, self-managed) | implemented | none | A stand-in written here. Never an instance. |
-| Okta | implemented | none | A stand-in written here. Never an organisation. |
+| GitHub (GitHub.com, Enterprise Cloud, Enterprise Server) | implemented | stand-in | A stand-in written here. Never an organisation. |
+| GitLab (GitLab.com, Dedicated, self-managed) | implemented | stand-in | A stand-in written here. Never an instance. |
+| Okta | implemented | stand-in | A stand-in written here. Never an organisation. |
 | Box, Dropbox | planned | none | Nothing |
 | Salesforce, ServiceNow | planned | none | Nothing |
 | Repositories, Kubernetes, CI, queues, streams | planned | none | Nothing |

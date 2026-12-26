@@ -59,12 +59,12 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 | ops | 5 | 0 | 0 | 4 | 9 |
 | ownership | 2 | 0 | 0 | 0 | 2 |
 | policy | 4 | 0 | 0 | 0 | 4 |
-| privacy | 0 | 0 | 0 | 6 | 6 |
+| privacy | 0 | 0 | 2 | 4 | 6 |
 | risk | 1 | 0 | 0 | 0 | 1 |
 | scan | 0 | 0 | 0 | 1 | 1 |
-| sources | 14 | 2 | 22 | 21 | 59 |
+| sources | 14 | 2 | 32 | 11 | 59 |
 | tenancy | 1 | 0 | 0 | 0 | 1 |
-| **all** | 62 | 2 | 42 | 42 | 148 |
+| **all** | 62 | 2 | 54 | 30 | 148 |
 
 Rows in total: 148.
 
@@ -73,7 +73,7 @@ Rows in total: 148.
 | Severity | open | fixed unreplayed | closed | accepted limitation |
 |---|---:|---:|---:|---:|
 | critical | 0 | 0 | 0 | 0 |
-| high | 7 | 1 | 14 | 0 |
+| high | 7 | 0 | 15 | 0 |
 | medium | 0 | 1 | 21 | 0 |
 | low | 1 | 3 | 10 | 0 |
 
@@ -84,7 +84,7 @@ Rows in total: 148.
 | F-0023 | high | Detectors are not accurate enough |
 | F-0024 | high | Console has no screens for large parts of the product |
 | F-0040 | high | No connector or channel has run against a real commercial service |
-| F-0041 | high | No seven-day run, scale run or latency measurement |
+| F-0041 | high | Gateway latency exceeds the small-site target and larger workloads remain unqualified |
 | F-0042 | high | No multi-host failover or disaster recovery has been run |
 | F-0043 | high | No human trial |
 | F-0044 | high | No independent security review |
@@ -103,5 +103,7 @@ Rows in total: 148.
 | ci-51866384389 | e379edb | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
 | ci-51873903944 | a7a9174 | go success, packaging success, connectors success, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
 | ci-51873903964 | a7a9174 | chart success |
-| blind-20261226-4b0ceae | 4b0ceae |  |
+| ci-51880827915 | a1fc5da | go failure, packaging success, connectors failure, directories success, console success, lint success, supply_chain success, walkthrough success, channels success |
+| small-site-51878338466 | a7a9174 | api_requests 6000, changed_s 57.4, full_s 2341.2, gateway_alone_p99_ms 226.99, gateway_request_errors 0, gateway_with_scan_p99_ms 304.874, objects 100000, requests_per_gateway_phase 90000, rows 1e+06, unchanged_content_bytes 0, unchanged_s 27.3, worst_view_p95_ms 1402.202 |
+| blind-20261226-4b0ceae | 4b0ceae | clean_documents 353, clean_documents_with_a_finding 64, documents 1664, precision 0.937, recall 0.845 |
 | trial-20261225T173232Z-walkthrough | 5876197 | 44 steps pass |

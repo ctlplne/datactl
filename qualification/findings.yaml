@@ -559,16 +559,17 @@ findings:
     remaining: "Needs accounts from the owner."
     capabilities: [sources.s3.aws, sources.azureblob, sources.datalake, sources.gcs, notify.email, notify.slack, notify.teams, notify.pagerduty]
   - id: F-0041
-    title: "No seven-day run, scale run or latency measurement"
+    title: "Gateway latency exceeds the small-site target and larger workloads remain unqualified"
     severity: high
     status: open
     owner: engineering
     found: "2026-12-25, commit b0c7505"
-    reproduction: "None exists."
+    reproduction: "Run the small-site workflow with all phases, 100,000 objects, a million rows and 30 minutes of traffic per gateway phase."
     expected: "Declared workload objectives pass under sustained load and faults"
-    observed: "Nothing has run for seven days or at a declared size"
-    impact: "Stability, capacity and added latency are unknown"
-    remaining: "Define workload profiles and run them."
+    observed: "Originally unmeasured. On a7a9174, all 18 API views met their 2 s p95 objective. Gateway p99 added 226.99 ms alone and 304.874 ms while scanning, against a 50 ms target. No request errors or missing decision records were reported. The harness at this revision did not verify the content of successful model replies."
+    impact: "Long delays during inline decisions. Sustained capacity and stability remain unknown."
+    last_replay: small-site-51878338466
+    remaining: "Repeat both gateway phases with answer validation. Run the regional and enterprise profiles, the 24-hour mixed workload and the seven-day endurance exercise."
     capabilities: [ops.endurance]
   - id: F-0042
     title: "No multi-host failover or disaster recovery has been run"
@@ -791,7 +792,7 @@ findings:
   - id: F-0058
     title: "Better detectors were not applied to data that had been read before"
     severity: high
-    status: fixed_unreplayed
+    status: closed
     owner: engineering
     found: "2026-12-26, measuring the detectors at 4b0ceae"
     reproduction: "Scan a source, change what a detector finds without changing its version, scan again."
@@ -800,5 +801,5 @@ findings:
     impact: "An upgrade would have improved only what was new or changed, and nothing would have said so"
     fix: "876e951"
     regression: [lab/documents.TestResultsChangeOnlyWithTheVersionOfTheEngine]
-    remaining: "Needs a recorded run."
+    last_replay: ci-51880827915
     capabilities: [classify.parse, sources.incremental]

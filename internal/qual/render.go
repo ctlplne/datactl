@@ -3,6 +3,7 @@ package qual
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -186,6 +187,9 @@ Counts of rows, not a measure of readiness: rows differ widely in size. An area 
 			if steps[v] > 0 {
 				parts = append(parts, fmt.Sprintf("%d steps %s", steps[v], v))
 			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(r.Measured)) {
+			parts = append(parts, fmt.Sprintf("%s %g", cell(name), r.Measured[name]))
 		}
 		fmt.Fprintf(&b, "| %s | %.7s | %s |\n", r.ID, r.Commit, strings.Join(parts, ", "))
 	}

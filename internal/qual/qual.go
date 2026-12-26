@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -166,10 +168,11 @@ type Run struct {
 	Date   string            `yaml:"date"`
 	Source string            `yaml:"source"` // where the result can be read
 	Suites map[string]string `yaml:"suites"` // ci: job to conclusion
-	// Failed names the packages whose tests failed in a job that failed. The
-	// tests of every other package of that job ran and passed.
-	Failed []string          `yaml:"failed"`
-	Steps  map[string]string `yaml:"steps"` // trial: "scenario/step" to pass, fail or blocked
+	// A failed job can stop before some packages run. Only explicit package
+	// results from its test log count, never the complement of Failed.
+	Failed         []string          `yaml:"failed"`
+	PassedPackages []string          `yaml:"passed_packages"`
+	Steps          map[string]string `yaml:"steps"` // trial: "scenario/step" to pass, fail or blocked
 	// Measured are the totals of a measurement. It proves no capability by
 	// itself; a finding or a page refers to it.
 	Measured map[string]float64 `yaml:"measured"`
@@ -413,8 +416,7 @@ func checkBaseline(file string, b Baseline) []Problem {
 	return c.problems
 }
 
-// passed says whether a test of a suite passed in the run. A failed go job
-// still ran every package, so a test outside the failed ones passed.
+// passed says whether a test of a suite passed in the run.
 func (r Run) passed(suite, test string) bool {
 	dir, _, _ := strings.Cut(test, ".")
 	// Since the release builder has a job of its own, the go job leaves it out.
@@ -424,7 +426,8 @@ func (r Run) passed(suite, test string) bool {
 	if r.Suites[suite] == "success" {
 		return true
 	}
-	return suite == "go" && test != "" && len(r.Failed) > 0 && !slices.Contains(r.Failed, dir)
+	return suite == "go" && r.Suites["go"] == "failure" && test != "" &&
+		slices.Contains(r.PassedPackages, dir) && !slices.Contains(r.Failed, dir)
 }
 
 // proves says whether a proof passed in the run.
@@ -476,8 +479,22 @@ func checkRuns(file string, r Runs, l ledgers) []Problem {
 		for k, v := range x.Steps {
 			c.oneOf(x.ID, "result of "+k, v, []string{"pass", "fail", "blocked"})
 		}
-		if len(x.Failed) > 0 && x.Suites["go"] != "failure" {
-			c.add(x.ID, "failed packages belong to a failed go job")
+		if len(x.Failed)+len(x.PassedPackages) > 0 && (x.Kind != "ci" || x.Suites["go"] != "failure") {
+			c.add(x.ID, "partial package results belong to a failed go job")
+		}
+		packages := map[string]bool{}
+		for _, group := range [][]string{x.Failed, x.PassedPackages} {
+			for _, pkg := range group {
+				if packages[pkg] || pkg == "" || !fs.ValidPath(pkg) || pkg == "." {
+					c.add(x.ID, "invalid or duplicate package result %q", pkg)
+				}
+				packages[pkg] = true
+			}
+		}
+		for k, v := range x.Measured {
+			if strings.TrimSpace(k) == "" || math.IsNaN(v) || math.IsInf(v, 0) {
+				c.add(x.ID, "a measurement needs a name and a finite value")
+			}
 		}
 		if !used[x.ID] {
 			c.add(x.ID, "no proof or finding refers to this run")

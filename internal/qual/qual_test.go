@@ -159,6 +159,9 @@ func TestCheckerFindsHiddenGaps(t *testing.T) {
 		{"suite that did not run the test", caps, "real.TestAgainstTheServer", "real.TestNeedsADatabase", "did not pass in run ci-1"},
 		{"failed trial step", runs, "walk/claim: pass", "walk/claim: fail", "did not pass in run trial-1"},
 		{"failed package", runs, "suites: {go: success, console: success}", "suites: {go: failure, console: success}, failed: [real]", "real.TestAgainstTheServer did not pass"},
+		{"conflicting package results", runs, "suites: {go: success, console: success}", "suites: {go: failure, console: success}, failed: [real], passed_packages: [real]", "duplicate package result"},
+		{"invented partial job", runs, "suites: {go: success, console: success}", "suites: {go: success, console: success}, passed_packages: [real]", "partial package results belong to a failed go job"},
+		{"invalid measurement", runs, "kind: trial, commit: abcdef0, date: \"2026-01-01\", source: x, steps: {walk/claim: pass}", "kind: measurement, commit: abcdef0, date: \"2026-01-01\", source: x, measured: {p99_ms: .nan}", "finite value"},
 		{"proofs that never ran", caps, goodCaps, "version: 1\ncapabilities:\n  - {id: a.b, title: T, section: \"6\", stage: D0, roles: [any], status: implemented, evidence: real, unproven: x, proof: [{test: real.TestAgainstTheServer, asserts: A, kind: real}]}\n", `the strongest that passed is "none"`},
 		{"run nobody cites", runs, "runs:\n", "runs:\n  - {id: ci-0, kind: ci, commit: abcdef0, date: x, source: x, suites: {go: success}}\n", "no proof or finding refers"},
 		{"measurement with steps", runs, "kind: trial, commit: abcdef0", "kind: measurement, measured: {files: 1}, commit: abcdef0", "a measurement needs"},
@@ -277,6 +280,29 @@ func TestWhichJobAProofFollows(t *testing.T) {
 	}
 	if !split.passed("go", "internal/db.TestX") || !before.passed("go", "packaging.TestX") {
 		t.Error("a test of the go job did not count")
+	}
+}
+
+func TestPartialGoJobNeedsPositiveEvidence(t *testing.T) {
+	r := Run{Suites: map[string]string{"go": "failure"}, Failed: []string{"internal/reviews"}}
+	if r.passed("go", "internal/never_run.TestLater") {
+		t.Fatal("a missing package was credited just because another package failed")
+	}
+	r.PassedPackages = []string{"internal/db"}
+	if !r.passed("go", "internal/db.TestX") || r.passed("go", "internal/db/child.TestX") || r.passed("connectors", "internal/db.TestY") {
+		t.Fatal("a recorded result must apply only to the exact package and job")
+	}
+}
+
+func TestScorecardShowsMeasurementsInOrder(t *testing.T) {
+	l := good()
+	l["runs.yaml"] += "  - {id: measurement-1, kind: measurement, commit: abcdef0, date: 2026-01-01, source: x, measured: {p99_ms: 304.874, errors: 0}}\n"
+	got, err := Scorecard(writeRepo(t, l))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "| measurement-1 | abcdef0 | errors 0, p99_ms 304.874 |") {
+		t.Fatal("the scorecard omits or misreports the measured result")
 	}
 }
 
