@@ -317,7 +317,7 @@ func (s *site) gatewayRuns(ctx context.Context, full Phase, fullFiles, fullDB sc
 		}); err != nil {
 			return err
 		}
-		failed := latency(s.res, name, sent, true)
+		failed := latency(s.res, name, sent)
 		why := map[string]int{}
 		for _, x := range sent {
 			if x.Error != "" {

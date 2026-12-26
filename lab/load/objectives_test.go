@@ -41,7 +41,7 @@ func TestLoadDecisionAndReceiptBelongToOnlyOneRequest(t *testing.T) {
 				y.Decision = "decision-2"
 			}
 			r := &Result{}
-			if invalid := latency(r, "gateway", []Sent{x, y}, true); invalid != 2 {
+			if invalid := latency(r, "gateway", []Sent{x, y}); invalid != 2 {
 				t.Errorf("ambiguous %s affected both requests, counted %d errors", repeated, invalid)
 			}
 			for _, m := range r.Metrics {

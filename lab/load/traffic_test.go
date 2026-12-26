@@ -9,7 +9,7 @@ import (
 
 func TestEmptyResponseSetHasNoPassingLatencySample(t *testing.T) {
 	r := &Result{}
-	if failed := latency(r, "gateway", []Sent{{Error: "timeout"}}, true); failed != 1 {
+	if failed := latency(r, "gateway", []Sent{{Error: "timeout"}}); failed != 1 {
 		t.Fatal("the missing response was not counted")
 	}
 	for _, metric := range r.Metrics {
@@ -39,7 +39,7 @@ func TestOnlyIndependentlyMatchedDeliveriesHaveLatencySamples(t *testing.T) {
 		{Arrived: 1, Digest: "receipt"},
 		{Arrived: 1, Decision: "decision"},
 	}
-	if failed := latency(r, "gateway", sent, true); failed != 4 {
+	if failed := latency(r, "gateway", sent); failed != 4 {
 		t.Fatalf("counted %d unmatched requests, expected 4", failed)
 	}
 	if r.value("gateway.requests") != 5 || r.value("gateway.errors") != 4 || r.value("gateway.added.p99") != 50 {

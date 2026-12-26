@@ -91,7 +91,7 @@ func originalPrompt(key string, body []byte) bool {
 	}
 	suffix := key[len(marker):]
 	for _, c := range suffix[:2] {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
 			return false
 		}
 	}
@@ -235,7 +235,7 @@ func send(ctx context.Context, c *http.Client, url, token string, body []byte, x
 }
 
 // latency reports the percentiles of one run of traffic.
-func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
+func latency(r *Result, prefix string, sent []Sent) (failed int) {
 	var total, standin, queue, added []time.Duration
 	// Only otherwise complete pairs can be latency samples. A partial pair
 	// already counts as an error and cannot displace a matched sample.
@@ -275,7 +275,7 @@ func latency(r *Result, prefix string, sent []Sent, targets bool) (failed int) {
 				name = "max"
 			}
 			id := prefix + "." + m.name + "." + name
-			if targets && m.name == "added" && p == 99 {
+			if m.name == "added" && p == 99 {
 				r.target(id, percentile(ms, p), "ms", m.how, 50)
 				continue
 			}

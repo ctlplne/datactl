@@ -87,7 +87,7 @@ func (w *replyWriter) FlushError() error {
 	case "unsupported":
 		return http.ErrNotSupported
 	}
-	w.ResponseRecorder.Flush()
+	w.Flush()
 	return nil
 }
 
